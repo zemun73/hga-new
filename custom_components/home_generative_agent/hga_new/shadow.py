@@ -35,6 +35,7 @@ ORIGINS = (
     "sentinel",
     "undo",
     "automation-writer",
+    "camera",
     "notification",
 )
 _TIMEOUT_S = 1.0
@@ -48,6 +49,7 @@ _AGENT_OF = {
     "sentinel": "sentinel",
     "undo": "sentinel",
     "automation-writer": "iceman",
+    "camera": "iceman",
     "notification": "watchdog",
 }
 

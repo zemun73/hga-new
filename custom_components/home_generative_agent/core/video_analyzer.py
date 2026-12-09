@@ -33,6 +33,10 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from ollama import ResponseError as OllamaResponseError
 from PIL import Image
 
+from custom_components.home_generative_agent.hga_new.shadow import (
+    observe as shadow_observe,
+)
+
 from ..agent.tools import (  # noqa: TID252
     VLM_ERROR_CAPTION,
     VLMPromptOverrides,
@@ -3434,6 +3438,9 @@ class VideoAnalyzer:
         # fire-and-forget dispatch (issue #464).
         try:
             async with asyncio.timeout(_SNAPSHOT_SERVICE_TIMEOUT_SEC):
+                await shadow_observe(
+                    self.hass, "camera", CAMERA_DOMAIN, "snapshot", camera_id
+                )
                 await self.hass.services.async_call(
                     CAMERA_DOMAIN,
                     "snapshot",

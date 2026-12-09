@@ -79,6 +79,10 @@ from psycopg.rows import DictRow, dict_row
 from psycopg_pool import AsyncConnectionPool
 from pydantic import SecretStr
 
+from custom_components.home_generative_agent.hga_new.shadow import (
+    observe as shadow_observe,
+)
+
 from .agent.helpers import normalize_llm_api_value
 from .agent.tools import VLMPromptOverrides, analyze_image
 from .audit.store import AuditStore
@@ -2162,7 +2166,7 @@ def _register_entry_service(  # noqa: PLR0913
     entry.async_on_unload(partial(hass.services.async_remove, DOMAIN, service))
 
 
-def _register_services(hass: HomeAssistant, entry: HGAConfigEntry) -> None:
+def _register_services(hass: HomeAssistant, entry: HGAConfigEntry) -> None:  # noqa: PLR0915
     """Register integration services."""
 
     async def _handle_save_and_analyze_snapshot(call: ServiceCall) -> None:
@@ -2204,6 +2208,7 @@ def _register_services(hass: HomeAssistant, entry: HGAConfigEntry) -> None:
             tmp_name = f"snapshot_{dt_util.utcnow().strftime('%Y%m%d_%H%M%S')}.jpg"
             tmp_path = dst.parent / tmp_name
 
+            await shadow_observe(hass, "camera", CAMERA_DOMAIN, "snapshot", camera_id)
             await hass.services.async_call(
                 CAMERA_DOMAIN,
                 "snapshot",
