@@ -55,6 +55,8 @@ SERVICES = (
     "hga_music",
     "hga_music_status",
     "hga_music_search",
+    "hga_brain",
+    "hga_mcp",
 )
 
 
@@ -669,3 +671,48 @@ async def test_music_services_answer_even_without_music_assistant(
             return_response=True,
         )
     assert rt.status()["music"]["counters"]["requests"] == 1
+
+
+async def test_brain_service_routes_and_lists_agents(
+    hass: HomeAssistant, opencode, hass_admin_user
+) -> None:
+    hass.states.async_set("sensor.pm25", "30")
+    hass.states.async_set("fan.air_purifier", "on", {"percentage": 50})
+    entry = make_entry(
+        hass, opencode["url"], env_pm25="sensor.pm25", env_purifier="fan.air_purifier"
+    )
+    rt = await async_setup_hga_new(hass, entry)
+    assert rt is not None
+    assert rt.environment is not None
+    rt.environment.async_stop()
+    got = await hass.services.async_call(
+        DOMAIN,
+        "hga_brain",
+        {"text": "ugasi svetlo"},
+        blocking=True,
+        return_response=True,
+    )
+    assert got["handled"] is False
+    assert [a["name"] for a in got["agents"]] == ["music", "environment"]
+    got = await hass.services.async_call(
+        DOMAIN,
+        "hga_brain",
+        {"text": "pusti Dire Straits"},
+        blocking=True,
+        return_response=True,
+    )
+    assert got["agent"] == "music"
+    mcp = await hass.services.async_call(
+        DOMAIN, "hga_mcp", {"action": "list"}, blocking=True, return_response=True
+    )
+    assert mcp["servers"] == []
+    assert mcp["allowed"] == []
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            DOMAIN,
+            "hga_mcp",
+            {"action": "allow", "server": "mcp-x", "tool": "t"},
+            blocking=True,
+            return_response=True,
+        )
+    assert rt.status()["orchestrator"]["routes"]["music"] == 1

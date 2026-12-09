@@ -35,9 +35,11 @@ from .config import (
     DEFAULT_PRIMARY_MODEL,
     ENV_FIELDS,
     SERVICE_APPROVE,
+    SERVICE_BRAIN,
     SERVICE_ENVIRONMENT,
     SERVICE_ICEMAN_RUN,
     SERVICE_KILL_SWITCH,
+    SERVICE_MCP,
     SERVICE_MEMORY,
     SERVICE_MUSIC,
     SERVICE_MUSIC_SEARCH,
@@ -54,7 +56,9 @@ from .config import (
 from .environment import EnvEntities, EnvironmentEngine
 from .environment.policy import RULES_SOURCE, AirPolicy
 from .gateway import AuditLog, ToolGateway, ToolPolicy
+from .ha_adapter import HomeAssistantAdapter
 from .iceman import IcemanAgent, IcemanResult, IcemanTask, OpenCodeClient
+from .mcp_manager import McpError, McpManager
 from .memory import KINDS, MemoryStore
 from .model_router import AiohttpTransport, ModelRouter, ProviderError, QuotaTracker
 from .model_router.defaults import build_specs
@@ -66,6 +70,7 @@ from .music.playback import PlaybackOrchestrator
 from .music.recommend import Recommender
 from .music.session import MusicSession
 from .music.taste import MusicMemory
+from .orchestrator import AgentOrchestrator, AgentSpec, BrainReply, is_air_question
 from .types import PermissionLevel
 
 if TYPE_CHECKING:
@@ -95,6 +100,9 @@ class HgaNewRuntime:
     music: MusicAgent | None = None
     music_monitor: MusicMonitor | None = None
     music_adapter: MusicAssistantAdapter | None = None
+    orchestrator: AgentOrchestrator | None = None
+    mcp: McpManager | None = None
+    ha: HomeAssistantAdapter | None = None
     last_task: dict[str, Any] | None = None
     rules: dict[str, Any] = field(default_factory=dict)  # user overrides
     listeners: list[Callable[[], None]] = field(default_factory=list)
@@ -125,6 +133,7 @@ class HgaNewRuntime:
             "pending_approvals": self.gateway.pending_approvals(),
             "last_task": self.last_task,
             "memory": self.memory.counts(),
+            "orchestrator": (self.orchestrator.status() if self.orchestrator else None),
             "music": (
                 {
                     "session": self.music.session.as_dict(),
@@ -315,6 +324,7 @@ async def async_setup_hga_new(
         runtime.environment.async_start()
         entry.async_on_unload(runtime.environment.async_stop)
     _start_music(hass, entry, runtime)
+    _start_orchestrator(hass, runtime)
     holder["rt"] = runtime
     LOGGER.info(
         "HGA NEW started (%s mode, models: %s)",
@@ -348,6 +358,69 @@ def _start_music(
             )
 
     entry.async_on_unload(hass.bus.async_listen("state_changed", changed))
+
+
+def _start_orchestrator(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
+    """Register the agents with the orchestrator and build the adapters."""
+    runtime.ha = HomeAssistantAdapter(hass)
+    runtime.mcp = McpManager(hass, runtime.gateway, runtime.audit)
+    orch = AgentOrchestrator(runtime.audit)
+    runtime.orchestrator = orch
+    music = runtime.music
+    if music is not None:
+
+        async def run_music(text: str) -> BrainReply:
+            reply = await music.handle(text)
+            runtime.notify()
+            return BrainReply(
+                handled=True,
+                text=reply.text,
+                ok=reply.ok,
+                asked=reply.asked,
+                data={"action": reply.action, **reply.data},
+            )
+
+        orch.register(
+            AgentSpec(
+                "music",
+                PermissionLevel.CONTROLLED_EXECUTION,
+                "Music Assistant: search, play, queue, players, taste.",
+                music.wants,
+                run_music,
+                priority=10,
+            )
+        )
+
+    async def run_air(_: str) -> BrainReply:
+        env = runtime.environment
+        last = env.last if env else None
+        if last is None:
+            return BrainReply(
+                handled=True, text="Još nemam očitavanje vazduha.", ok=False
+            )
+        parts = [
+            f"PM2.5 {last.pm25:g}" if last.pm25 is not None else None,
+            f"temperatura {last.temperature:g} °C"
+            if last.temperature is not None
+            else None,
+            f"vlažnost {last.humidity:g} %" if last.humidity is not None else None,
+            f"prečišćivač {last.purifier_pct} %"
+            if last.purifier_pct is not None
+            else None,
+        ]
+        text = ", ".join(p for p in parts if p) + f". Kvalitet: {last.air}."
+        return BrainReply(handled=True, text=text, data=last.as_dict())
+
+    orch.register(
+        AgentSpec(
+            "environment",
+            PermissionLevel.READ_ONLY,
+            "Air, temperature, humidity: answers from the environment engine.",
+            lambda t: runtime.environment is not None and is_air_question(t),
+            run_air,
+            priority=20,
+        )
+    )
 
 
 def _register_services(  # noqa: PLR0915, C901 - one handler per service
@@ -561,6 +634,42 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
             "providers": sorted({i.provider for i in items}),
         }
 
+    async def brain(call: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        if rt.orchestrator is None:
+            msg = "The orchestrator is not running."
+            raise HomeAssistantError(msg)
+        reply = await rt.orchestrator.handle(call.data["text"])
+        return {
+            "handled": reply.handled,
+            "agent": reply.agent,
+            "reply": reply.text,
+            "ok": reply.ok,
+            "asked": reply.asked,
+            "data": reply.data,
+            "agents": rt.orchestrator.status()["agents"],
+        }
+
+    async def mcp_service(call: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        if rt.mcp is None:
+            msg = "The MCP manager is not running."
+            raise HomeAssistantError(msg)
+        action = call.data["action"]
+        if action in {"allow", "disallow"}:
+            who = await _require_admin(hass, call, f"{SERVICE_MCP} {action}")
+            server, tool = call.data.get("server", ""), call.data.get("tool", "")
+            if not server or not tool:
+                msg = "server and tool are required."
+                raise HomeAssistantError(msg)
+            rt.mcp.set_allowed(server, tool, allowed=action == "allow")
+            rt.audit.record("mcp_allow_by", by=who)
+        try:
+            servers = [s.as_dict() for s in await rt.mcp.servers()]
+        except McpError as err:
+            raise HomeAssistantError(str(err)) from err
+        return {"servers": servers, **rt.mcp.status()}
+
     async def opencode_models(_: ServiceCall) -> ServiceResponse:
         rt = runtime()
         try:
@@ -659,6 +768,24 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
                 vol.Optional("limit", default=5): vol.All(
                     vol.Coerce(int), vol.Range(min=1, max=25)
                 ),
+            }
+        ),
+        SupportsResponse.ONLY,
+    )
+    reg(
+        SERVICE_BRAIN,
+        brain,
+        vol.Schema({vol.Required("text"): vol.All(cv.string, vol.Length(max=300))}),
+        SupportsResponse.ONLY,
+    )
+    reg(
+        SERVICE_MCP,
+        mcp_service,
+        vol.Schema(
+            {
+                vol.Required("action"): vol.In(["list", "allow", "disallow"]),
+                vol.Optional("server"): cv.string,
+                vol.Optional("tool"): cv.string,
             }
         ),
         SupportsResponse.ONLY,

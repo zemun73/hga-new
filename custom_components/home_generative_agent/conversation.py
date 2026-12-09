@@ -2631,16 +2631,23 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
         the sentence is not clearly about music.
         """
         rt = getattr(self.entry.runtime_data, "hga_new", None)
-        agent = getattr(rt, "music", None)
-        if agent is None or not agent.wants(user_input.text):
-            return None
-        try:
-            reply = await agent.handle(user_input.text)
-        except Exception:
-            _LOGGER.exception("HGA NEW music turn failed; falling back to the LLM")
-            return None
+        orch = getattr(rt, "orchestrator", None)
+        if orch is not None:
+            brain = await orch.handle(user_input.text, source="voice")
+            if not brain.handled:
+                return None
+            text = brain.text
+        else:
+            agent = getattr(rt, "music", None)
+            if agent is None or not agent.wants(user_input.text):
+                return None
+            try:
+                text = (await agent.handle(user_input.text)).text
+            except Exception:
+                _LOGGER.exception("HGA NEW music turn failed; falling back to the LLM")
+                return None
         rt.notify()
-        intent_response.async_set_speech(reply.text)
+        intent_response.async_set_speech(text)
         return conversation.ConversationResult(
             response=intent_response,
             conversation_id=user_input.conversation_id or ulid.ulid_now(),

@@ -735,3 +735,131 @@ async def test_conversation_hook_answers_music_and_passes_the_rest(hass, ma) -> 
         )
         is None
     )
+
+
+# -- orchestrator, HA adapter, MCP manager -----------------------------------
+
+
+async def test_orchestrator_routes_by_owner_and_reports_the_rest(hass, ma) -> None:
+    from custom_components.home_generative_agent.hga_new.orchestrator import (
+        AgentOrchestrator,
+        AgentSpec,
+        BrainReply,
+        is_air_question,
+    )
+    from custom_components.home_generative_agent.hga_new.types import PermissionLevel
+
+    agent, *_ = build(hass)
+    audit = AuditLog(None)
+    orch = AgentOrchestrator(audit)
+
+    async def run_music(text: str) -> BrainReply:
+        r = await agent.handle(text)
+        return BrainReply(handled=True, text=r.text, ok=r.ok)
+
+    async def run_air(_: str) -> BrainReply:
+        return BrainReply(handled=True, text="PM2.5 12")
+
+    orch.register(
+        AgentSpec(
+            "music",
+            PermissionLevel.CONTROLLED_EXECUTION,
+            "m",
+            agent.wants,
+            run_music,
+            priority=10,
+        )
+    )
+    orch.register(
+        AgentSpec(
+            "environment",
+            PermissionLevel.READ_ONLY,
+            "e",
+            is_air_question,
+            run_air,
+            priority=20,
+        )
+    )
+    r = await orch.handle("pusti Dire Straits na cambridge-u")
+    assert (r.handled, r.agent) == (True, "music")
+    assert ma.played()
+    r = await orch.handle("kolika je vlažnost vazduha")
+    assert (r.handled, r.agent, r.text) == (True, "environment", "PM2.5 12")
+    r = await orch.handle("ugasi svetlo u kuhinji")
+    assert r.handled is False
+    assert orch.routes == {"music": 1, "environment": 1}
+    events = [x["event"] for x in audit.records()]
+    assert events.count("orchestrator_route") == 2
+    assert "orchestrator_unrouted" in events
+
+
+async def test_orchestrator_survives_a_failing_agent(hass) -> None:
+    from custom_components.home_generative_agent.hga_new.orchestrator import (
+        AgentOrchestrator,
+        AgentSpec,
+    )
+    from custom_components.home_generative_agent.hga_new.types import PermissionLevel
+
+    orch = AgentOrchestrator(AuditLog(None))
+
+    async def boom(_: str):
+        msg = "x"
+        raise RuntimeError(msg)
+
+    orch.register(
+        AgentSpec("bad", PermissionLevel.READ_ONLY, "b", lambda _: True, boom)
+    )
+    r = await orch.handle("bilo šta")
+    assert r.handled is False
+    assert r.ok is False
+
+
+async def test_ha_adapter_is_read_only_and_sanitized(hass) -> None:
+    from custom_components.home_generative_agent.hga_new.ha_adapter import (
+        HomeAssistantAdapter,
+    )
+
+    hass.states.async_set(
+        "sensor.t", "21.5", {"unit_of_measurement": "°C", "token": "s"}
+    )
+    hass.states.async_set("sensor.bad", "unavailable")
+    ha = HomeAssistantAdapter(hass)
+    assert ha.number("sensor.t") == 21.5
+    assert ha.number("sensor.bad") is None
+    assert ha.number("sensor.none") is None
+    assert "token" not in ha.state("sensor.t")
+    snap = ha.snapshot(["sensor.t", "sensor.zzz"])
+    assert snap["missing"] == ["sensor.zzz"]
+    assert [e["entity_id"] for e in ha.entities("sensor", available_only=True)] == [
+        "sensor.t"
+    ]
+
+
+async def test_mcp_nothing_is_callable_until_allowed(hass) -> None:
+    from custom_components.home_generative_agent.hga_new.mcp_manager import (
+        McpError,
+        McpManager,
+    )
+    from custom_components.home_generative_agent.hga_new.types import (
+        AgentIdentity,
+        PermissionLevel,
+    )
+
+    audit = AuditLog(None)
+    gw = ToolGateway(hass, ToolPolicy(), audit, execute=True)
+    mgr = McpManager(hass, gw, audit)
+    ident = AgentIdentity("a", PermissionLevel.CONTROLLED_EXECUTION)
+    with pytest.raises(McpError, match="not allowed"):
+        await mgr.call(ident, "mcp-x", "t", {})
+    mgr.set_allowed("mcp-x", "t", allowed=True)
+    with pytest.raises(McpError, match="permission"):
+        await mgr.call(AgentIdentity("r", PermissionLevel.READ_ONLY), "mcp-x", "t", {})
+    gw.set_kill_switch(True, by="t")
+    with pytest.raises(McpError, match="kill switch"):
+        await mgr.call(ident, "mcp-x", "t", {})
+    gw.set_kill_switch(False, by="t")
+    with pytest.raises(McpError, match="unknown server"):
+        await mgr.call(ident, "mcp-x", "t", {})
+    assert await mgr.servers() == []
+    events = [x["event"] for x in audit.records()]
+    assert events.count("mcp_denied") == 3

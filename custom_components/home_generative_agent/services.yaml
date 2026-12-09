@@ -665,3 +665,39 @@ hga_music_search:
         number:
           min: 1
           max: 25
+
+hga_brain:
+  name: HGA NEW - brain
+  description: >-
+    One entry for any request. The orchestrator routes the sentence to the
+    agent that owns it (music, air quality, ...) and answers; a sentence no
+    agent owns is reported as not handled. The chosen agent is audited.
+  fields:
+    text:
+      name: Request
+      required: true
+      example: kolika je vlažnost vazduha
+      selector:
+        text:
+
+hga_mcp:
+  name: HGA NEW - MCP servers
+  description: >-
+    List the MCP servers Home Assistant has and their tools, or allow or
+    disallow a tool for the brain (admin only). No tool is callable until it
+    is allowed.
+  fields:
+    action:
+      name: Action
+      required: true
+      selector:
+        select:
+          options: [list, allow, disallow]
+    server:
+      name: Server id
+      selector:
+        text:
+    tool:
+      name: Tool
+      selector:
+        text:
