@@ -9,6 +9,7 @@ verified state. The OpenCode server is simulated; Home Assistant is real.
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 from typing import Any
@@ -58,6 +59,7 @@ SERVICES = (
     "hga_brain",
     "hga_mcp",
     "hga_tasks",
+    "hga_health",
 )
 
 
@@ -782,5 +784,77 @@ async def test_tasks_service_queues_runs_and_reports(
         )
         assert metrics["totals"]["succeeded"] == 1
         assert rt.status()["tasks"]["health"]["status"] == "ok"
+    finally:
+        await rt.tasks.stop()
+
+
+async def test_health_service_reports_checks_and_repairs(
+    hass: HomeAssistant, opencode, hass_admin_user
+) -> None:
+    entry = make_entry(hass, opencode["url"])
+    rt = await async_setup_hga_new(hass, entry)
+    assert rt is not None
+    assert rt.health is not None
+    admin = Context(user_id=hass_admin_user.id)
+    try:
+        rep = await hass.services.async_call(
+            DOMAIN,
+            "hga_health",
+            {"action": "check"},
+            blocking=True,
+            return_response=True,
+        )
+        assert rep["status"] == "ok"
+        assert {"home_assistant", "memory", "models", "task_engine"} <= set(
+            rep["components"]
+        )
+        assert rt.tasks.schedules["health"].every_s == 60
+        assert rt.status()["health"]["status"] == "ok"
+        with pytest.raises(HomeAssistantError):
+            await hass.services.async_call(
+                DOMAIN,
+                "hga_health",
+                {"action": "recover", "component": "models"},
+                blocking=True,
+                return_response=True,
+            )
+        out = await hass.services.async_call(
+            DOMAIN,
+            "hga_health",
+            {"action": "recover", "component": "models"},
+            blocking=True,
+            context=admin,
+            return_response=True,
+        )
+        assert out["repaired"] is False
+        with pytest.raises(HomeAssistantError):
+            await hass.services.async_call(
+                DOMAIN,
+                "hga_health",
+                {"action": "recover", "component": "zzz"},
+                blocking=True,
+                context=admin,
+                return_response=True,
+            )
+        # kill a worker: the supervisor repairs the engine on its own
+        worker = next(iter(rt.tasks._worker_tasks.values()))
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+        rep = await hass.services.async_call(
+            DOMAIN,
+            "hga_health",
+            {"action": "check"},
+            blocking=True,
+            return_response=True,
+        )
+        assert rep["components"]["task_engine"]["repairs"] == 1
+        hist = await hass.services.async_call(
+            DOMAIN,
+            "hga_health",
+            {"action": "history"},
+            blocking=True,
+            return_response=True,
+        )
+        assert any(h["event"] == "repair_ok" for h in hist["history"])
     finally:
         await rt.tasks.stop()

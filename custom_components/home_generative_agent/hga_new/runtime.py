@@ -38,6 +38,7 @@ from .config import (
     SERVICE_APPROVE,
     SERVICE_BRAIN,
     SERVICE_ENVIRONMENT,
+    SERVICE_HEALTH,
     SERVICE_ICEMAN_RUN,
     SERVICE_KILL_SWITCH,
     SERVICE_MCP,
@@ -59,6 +60,8 @@ from .environment import EnvEntities, EnvironmentEngine
 from .environment.policy import RULES_SOURCE, AirPolicy
 from .gateway import AuditLog, ToolGateway, ToolPolicy
 from .ha_adapter import HomeAssistantAdapter
+from .health import HealthSupervisor
+from .health.components import build_checks
 from .iceman import IcemanAgent, IcemanResult, IcemanTask, OpenCodeClient
 from .mcp_manager import McpError, McpManager
 from .memory import (
@@ -117,6 +120,7 @@ class HgaNewRuntime:
     music_monitor: MusicMonitor | None = None
     music_adapter: MusicAssistantAdapter | None = None
     tasks: TaskEngine | None = None
+    health: HealthSupervisor | None = None
     orchestrator: AgentOrchestrator | None = None
     mcp: McpManager | None = None
     ha: HomeAssistantAdapter | None = None
@@ -160,6 +164,16 @@ class HgaNewRuntime:
                 if self.tasks
                 else None
             ),
+            "health": (
+                {
+                    "status": self.health.overall().value,
+                    "components": {
+                        n: c.level.value for n, c in self.health.checks.items()
+                    },
+                }
+                if self.health
+                else None
+            ),
             "orchestrator": (self.orchestrator.status() if self.orchestrator else None),
             "music": (
                 {
@@ -179,6 +193,8 @@ class HgaNewRuntime:
 
 UPKEEP_INTERVAL_S = 3600
 ENV_GRACE_S = 900
+HEALTH_EVERY_S = 60.0
+HEALTH_STALE_S = 300.0
 _RULE_GROUPS = {
     "purifier": ("bands", "off_below", "probe_interval_s", "hysteresis"),
     "humidifier": ("humidity_off_at", "humidity_levels"),
@@ -356,6 +372,7 @@ async def async_setup_hga_new(
     _start_music(hass, entry, runtime)
     _start_orchestrator(hass, runtime)
     await _start_tasks(hass, entry, runtime)
+    _start_health(hass, runtime)
     holder["rt"] = runtime
     LOGGER.info(
         "HGA NEW started (%s mode, models: %s)",
@@ -561,6 +578,25 @@ async def _start_tasks(
     await engine.async_load()
     engine.start()
     entry.async_on_unload(engine.stop)
+
+
+def _start_health(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
+    """Build the Health Supervisor and run it every minute through the engine."""
+    engine = runtime.tasks
+    if engine is None:
+        return
+    supervisor = HealthSupervisor(runtime.audit, engine.incidents)
+    for check in build_checks(hass, runtime):
+        supervisor.register(check)
+    runtime.health = supervisor
+
+    async def health(_: Task) -> dict[str, Any]:
+        report = await supervisor.run_once()
+        return {"status": report["status"], "score": report["score"]}
+
+    engine.handlers["health"] = health
+    engine.probes["health_supervisor"] = lambda: supervisor.stale(HEALTH_STALE_S)
+    engine.schedule("health", HEALTH_EVERY_S, "health")
 
 
 def _register_services(  # noqa: PLR0915, C901 - one handler per service
@@ -907,6 +943,25 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
             return {"removed": eng.unschedule(call.data.get("name", ""))}
         return {"resolved": eng.incidents.resolve(call.data.get("key", ""))}
 
+    async def health_service(call: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        sup = rt.health
+        if sup is None:
+            msg = "The health supervisor is not running."
+            raise HomeAssistantError(msg)
+        action = call.data["action"]
+        if action == "status":
+            return sup.report()
+        if action == "history":
+            return {"history": sup.recent(call.data["limit"])}
+        if action == "check":
+            return await sup.run_once()
+        await _require_admin(hass, call, f"{SERVICE_HEALTH} {action}")
+        try:
+            return await sup.recover(call.data.get("component", ""))
+        except KeyError as err:
+            raise HomeAssistantError(str(err.args[0])) from err
+
     async def opencode_models(_: ServiceCall) -> ServiceResponse:
         rt = runtime()
         try:
@@ -1068,6 +1123,22 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
                 vol.Optional("key"): cv.string,
                 vol.Optional("limit", default=20): vol.All(
                     vol.Coerce(int), vol.Range(min=1, max=200)
+                ),
+            }
+        ),
+        SupportsResponse.ONLY,
+    )
+    reg(
+        SERVICE_HEALTH,
+        health_service,
+        vol.Schema(
+            {
+                vol.Required("action"): vol.In(
+                    ["status", "check", "history", "recover"]
+                ),
+                vol.Optional("component"): cv.string,
+                vol.Optional("limit", default=20): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=100)
                 ),
             }
         ),

@@ -781,3 +781,28 @@ hga_tasks:
         number:
           min: 1
           max: 200
+
+hga_health:
+  name: HGA NEW - health
+  description: >-
+    The Health Supervisor: status of every component with a score, run a check
+    now, read what it repaired, or run one component's repair (admin). It
+    repairs on its own with growing pauses and gives up, loudly, after three
+    tries.
+  fields:
+    action:
+      name: Action
+      required: true
+      selector:
+        select:
+          options: [status, check, history, recover]
+    component:
+      name: Component
+      selector:
+        text:
+    limit:
+      name: History length
+      selector:
+        number:
+          min: 1
+          max: 100
