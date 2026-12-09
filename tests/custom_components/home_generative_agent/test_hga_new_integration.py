@@ -858,3 +858,45 @@ async def test_health_service_reports_checks_and_repairs(
         assert any(h["event"] == "repair_ok" for h in hist["history"])
     finally:
         await rt.tasks.stop()
+
+
+async def test_grace_mode_is_admin_only_and_survives_a_restart(
+    hass: HomeAssistant, opencode, hass_admin_user
+) -> None:
+    entry = make_entry(hass, opencode["url"])
+    rt = await async_setup_hga_new(hass, entry)
+    assert rt is not None
+    assert rt.health is not None
+    admin = Context(user_id=hass_admin_user.id)
+    try:
+        rep = await hass.services.async_call(
+            DOMAIN,
+            "hga_health",
+            {"action": "status"},
+            blocking=True,
+            return_response=True,
+        )
+        assert rep["grace"]["mode"] == "shadow"  # nothing changes by default
+        assert rep["grace"]["readiness"]["phase"] in {"starting", "steady"}
+        with pytest.raises(HomeAssistantError):
+            await hass.services.async_call(
+                DOMAIN,
+                "hga_health",
+                {"action": "grace", "mode": "enforce"},
+                blocking=True,
+                return_response=True,
+            )
+        out = await hass.services.async_call(
+            DOMAIN,
+            "hga_health",
+            {"action": "grace", "mode": "enforce"},
+            blocking=True,
+            context=admin,
+            return_response=True,
+        )
+        assert out == {"grace_mode": "enforce"}
+        assert rt.health.grace_mode == "enforce"
+        saved = await rt.store.async_load()
+        assert saved["grace_mode"] == "enforce"
+    finally:
+        await rt.tasks.stop()

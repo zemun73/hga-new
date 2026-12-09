@@ -788,14 +788,23 @@ hga_health:
     The Health Supervisor: status of every component with a score, run a check
     now, read what it repaired, or run one component's repair (admin). It
     repairs on its own with growing pauses and gives up, loudly, after three
-    tries.
+    tries. The start-up grace rules (no false alarms while Home Assistant is
+    still loading, causes told apart) run in shadow mode by default: they are
+    compared with the old rules and logged, and change nothing until an admin
+    sets the grace mode to enforce.
+  # Start-up grace rules: shadow by default, see the grace action.
   fields:
     action:
       name: Action
       required: true
       selector:
         select:
-          options: [status, check, history, recover]
+          options: [status, check, history, recover, grace]
+    mode:
+      name: Start-up grace mode (grace action)
+      selector:
+        select:
+          options: [off, shadow, enforce]
     component:
       name: Component
       selector:

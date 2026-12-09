@@ -16,23 +16,62 @@ if TYPE_CHECKING:
 STORAGE_KEY = "home_generative_agent.hga_new_audit"
 STORAGE_VERSION = 1
 _SECRET_KEY = re.compile(
-    r"(api[_-]?key|token|password|passwd|secret|authorization)", re.IGNORECASE
+    r"(api[_-]?key|token|password|passwd|passcode|secret|authorization|credential)",
+    re.IGNORECASE,
 )
+# Whole words in a key that mean "a code that unlocks something": ``code``,
+# ``alarm_code``, ``pin``, ``user_pin``, ``otp``. Keys that merely end in these
+# (``zipcode``, ``alarmcode``) count too; over-hiding a status code is cheap,
+# leaking an alarm code is not.
+_SECRET_WORDS = frozenset(
+    {"code", "pin", "pass", "pwd", "otp", "cvv", "kod", "sifra", "\u0161ifra"}
+)
+_SECRET_SUFFIXES = ("code", "pin", "passcode")
+_KEY_SPLIT = re.compile(r"[^0-9a-z\u0161\u0111\u010d\u0107\u017e]+")
 _BEARER = re.compile(r"(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}")
+# "pin 1234", "PIN je 1234", "password: 1234" (the word alone is enough) ...
+_TEXT_STRONG = re.compile(
+    r"(?P<lead>\b(?:pin|passcode|password|lozinka|\u0161ifra|sifra)\b"
+    r"[\"']?\s*(?:is\b|je\b|[:=-])?\s*[\"']?)(?P<val>\d{3,10})\b",
+    re.IGNORECASE,
+)
+# ... but "code 404" or "Error code: 429" is a status, not a secret: a bare
+# ``code`` needs a separator and at least four digits (alarm codes are 4+).
+_TEXT_WEAK = re.compile(
+    r"(?P<lead>\b(?:code|kod)\b[\"']?\s*(?:is\b|je\b|[:=])\s*[\"']?)"
+    r"(?P<val>\d{4,10})\b",
+    re.IGNORECASE,
+)
 REDACTED = "**redacted**"
 
 
+def _secret_key(key: str) -> bool:
+    lower = key.lower()
+    if _SECRET_KEY.search(lower):
+        return True
+    return bool(
+        set(_KEY_SPLIT.split(lower)) & _SECRET_WORDS or lower.endswith(_SECRET_SUFFIXES)
+    )
+
+
+def redact_text(text: str) -> str:
+    """Hide bearer tokens and PIN / code digits that a sentence gives away."""
+    text = _BEARER.sub(r"\1 " + REDACTED, text)
+    text = _TEXT_STRONG.sub(lambda m: m["lead"] + REDACTED, text)
+    return _TEXT_WEAK.sub(lambda m: m["lead"] + REDACTED, text)
+
+
 def redact(value: Any) -> Any:
-    """Return ``value`` with secret-looking keys and bearer tokens replaced."""
+    """Return ``value`` with secret-looking keys, codes and bearer tokens hidden."""
     if isinstance(value, dict):
         return {
-            k: (REDACTED if _SECRET_KEY.search(str(k)) else redact(v))
+            k: (REDACTED if _secret_key(str(k)) else redact(v))
             for k, v in value.items()
         }
     if isinstance(value, (list, tuple)):
         return [redact(v) for v in value]
     if isinstance(value, str):
-        return _BEARER.sub(r"\1 " + REDACTED, value)
+        return redact_text(value)
     return value
 
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
+from .readiness import Kind, Readiness, classify_sensor
 from .supervisor import Check, CheckResult, Level
 
 if TYPE_CHECKING:
@@ -16,7 +17,9 @@ _UNREADABLE = {"unavailable", "unknown", None}
 ENV_GRACE_S = 900.0
 
 
-def build_checks(hass: HomeAssistant, rt: HgaNewRuntime) -> list[Check]:
+def build_checks(
+    hass: HomeAssistant, rt: HgaNewRuntime, ready: Readiness | None = None
+) -> list[Check]:
     """Return a check for every component this runtime really has."""
     started = time.time()
     checks: list[Check] = [
@@ -42,7 +45,16 @@ def build_checks(hass: HomeAssistant, rt: HgaNewRuntime) -> list[Check]:
                 recover=lambda: _env_fix(rt),
             )
         )
-        checks.append(Check("sensors", lambda: _sensors_probe(hass, rt)))
+        checks.append(
+            Check(
+                "sensors",
+                lambda: _sensors_probe(hass, rt),
+                candidate=(
+                    (lambda: _sensors_candidate(hass, rt, ready)) if ready else None
+                ),
+                candidate_confirm=3,
+            )
+        )
     if rt.music_adapter is not None:
         checks.append(Check("music", lambda: _music_probe(rt)))
     return checks
@@ -146,6 +158,36 @@ def _sensors_probe(hass: HomeAssistant, rt: HgaNewRuntime) -> CheckResult:
             bad.append(f"{role} ({eid})")
     if bad:
         return CheckResult(Level.DEGRADED, "cannot read " + ", ".join(bad))
+    return CheckResult()
+
+
+def _sensor_roles(rt: HgaNewRuntime) -> dict[str, str]:
+    """Return ``entity_id -> role`` for the sensors the environment engine reads."""
+    env = rt.environment
+    if env is None:
+        return {}
+    wanted = {
+        "pm25": env.entities.pm25,
+        "temperature": env.entities.temperature,
+        "humidity": env.entities.humidity,
+        "purifier": env.entities.purifier,
+    }
+    return {eid: role for role, eid in wanted.items() if eid}
+
+
+def _sensors_candidate(
+    hass: HomeAssistant, rt: HgaNewRuntime, ready: Readiness
+) -> CheckResult:
+    """Judge the sensors with the start-up grace and the cause of each gap."""
+    findings: list[str] = []
+    urgent = False
+    for eid, role in _sensor_roles(rt).items():
+        verdict = classify_sensor(hass, eid, role, ready)
+        if verdict.is_finding:
+            findings.append(f"{role} ({eid}): {verdict.kind.value}, {verdict.detail}")
+            urgent = urgent or verdict.kind is Kind.IMPLAUSIBLE
+    if findings:
+        return CheckResult(Level.DEGRADED, "; ".join(findings), urgent=urgent)
     return CheckResult()
 
 

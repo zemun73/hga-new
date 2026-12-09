@@ -60,9 +60,10 @@ from .environment import EnvEntities, EnvironmentEngine
 from .environment.policy import RULES_SOURCE, AirPolicy
 from .gateway import AuditLog, ToolGateway, ToolPolicy
 from .ha_adapter import HomeAssistantAdapter
-from .health import HealthSupervisor
+from .health import HealthSupervisor, Readiness
 from .health.components import build_checks
 from .iceman import IcemanAgent, IcemanResult, IcemanTask, OpenCodeClient
+from .logfilter import install_log_redaction
 from .mcp_manager import McpError, McpManager
 from .memory import (
     KINDS,
@@ -121,6 +122,7 @@ class HgaNewRuntime:
     music_adapter: MusicAssistantAdapter | None = None
     tasks: TaskEngine | None = None
     health: HealthSupervisor | None = None
+    grace_mode: str = "shadow"
     orchestrator: AgentOrchestrator | None = None
     mcp: McpManager | None = None
     ha: HomeAssistantAdapter | None = None
@@ -140,6 +142,7 @@ class HgaNewRuntime:
                 "execute": self.gateway.execute_enabled,
                 "killed": self.gateway.killed,
                 "rules": self.rules,
+                "grace_mode": self.grace_mode,
             }
         )
 
@@ -194,6 +197,7 @@ class HgaNewRuntime:
 UPKEEP_INTERVAL_S = 3600
 ENV_GRACE_S = 900
 HEALTH_EVERY_S = 60.0
+GRACE_MODES = ("off", "shadow", "enforce")
 HEALTH_STALE_S = 300.0
 _RULE_GROUPS = {
     "purifier": ("bands", "off_below", "probe_interval_s", "hysteresis"),
@@ -323,6 +327,7 @@ async def async_setup_hga_new(
     client = OpenCodeClient(url, password, transport)
     router = ModelRouter({"opencode": client}, model_specs(data), QuotaTracker())
     audit = AuditLog(hass)
+    entry.async_on_unload(install_log_redaction())
     await audit.async_load()
     store: Store = Store(hass, STATE_STORAGE_VERSION, STATE_STORAGE_KEY)
     saved = await store.async_load() or {}
@@ -372,7 +377,7 @@ async def async_setup_hga_new(
     _start_music(hass, entry, runtime)
     _start_orchestrator(hass, runtime)
     await _start_tasks(hass, entry, runtime)
-    _start_health(hass, runtime)
+    _start_health(hass, entry, runtime, saved.get("grace_mode"))
     holder["rt"] = runtime
     LOGGER.info(
         "HGA NEW started (%s mode, models: %s)",
@@ -580,14 +585,26 @@ async def _start_tasks(
     entry.async_on_unload(engine.stop)
 
 
-def _start_health(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
+def _start_health(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    runtime: HgaNewRuntime,
+    grace_mode: str | None = None,
+) -> None:
     """Build the Health Supervisor and run it every minute through the engine."""
     engine = runtime.tasks
     if engine is None:
         return
     supervisor = HealthSupervisor(runtime.audit, engine.incidents)
-    for check in build_checks(hass, runtime):
+    ready = Readiness(hass)
+    entry.async_on_unload(ready.close)
+    supervisor.readiness = ready
+    if grace_mode in GRACE_MODES:
+        supervisor.grace_mode = grace_mode
+    runtime.grace_mode = supervisor.grace_mode
+    for check in build_checks(hass, runtime, ready):
         supervisor.register(check)
+    ready.watch(_sensor_ids(runtime))
     runtime.health = supervisor
 
     async def health(_: Task) -> dict[str, Any]:
@@ -597,6 +614,14 @@ def _start_health(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
     engine.handlers["health"] = health
     engine.probes["health_supervisor"] = lambda: supervisor.stale(HEALTH_STALE_S)
     engine.schedule("health", HEALTH_EVERY_S, "health")
+
+
+def _sensor_ids(runtime: HgaNewRuntime) -> list[str]:
+    env = runtime.environment
+    if env is None:
+        return []
+    e = env.entities
+    return [x for x in (e.pm25, e.temperature, e.humidity, e.purifier) if x]
 
 
 def _register_services(  # noqa: PLR0915, C901 - one handler per service
@@ -956,7 +981,17 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
             return {"history": sup.recent(call.data["limit"])}
         if action == "check":
             return await sup.run_once()
-        await _require_admin(hass, call, f"{SERVICE_HEALTH} {action}")
+        who = await _require_admin(hass, call, f"{SERVICE_HEALTH} {action}")
+        if action == "grace":
+            mode = call.data.get("mode")
+            if mode not in GRACE_MODES:
+                msg = "mode must be off, shadow or enforce."
+                raise HomeAssistantError(msg)
+            sup.grace_mode = mode
+            rt.grace_mode = mode
+            await rt.async_save_state()
+            rt.audit.record("health_grace_mode", mode=mode, by=who)
+            return {"grace_mode": mode}
         try:
             return await sup.recover(call.data.get("component", ""))
         except KeyError as err:
@@ -1134,9 +1169,10 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
         vol.Schema(
             {
                 vol.Required("action"): vol.In(
-                    ["status", "check", "history", "recover"]
+                    ["status", "check", "history", "recover", "grace"]
                 ),
                 vol.Optional("component"): cv.string,
+                vol.Optional("mode"): vol.In(["off", "shadow", "enforce"]),
                 vol.Optional("limit", default=20): vol.All(
                     vol.Coerce(int), vol.Range(min=1, max=100)
                 ),

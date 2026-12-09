@@ -50,6 +50,7 @@ class CheckResult:
 
     level: Level = Level.OK
     detail: str = ""
+    urgent: bool = False  # report at once, without waiting for confirmation
 
 
 OK = CheckResult()
@@ -65,7 +66,14 @@ class Check:
     heartbeat_s: float | None = None  # degraded if no beat for this long
     max_attempts: int = 3
     base_backoff_s: float = 60.0
+    # A better judgement of the same thing (start-up grace, causes, debounce).
+    # It is only compared with ``probe`` in shadow mode and only used in
+    # enforce mode, so trying it never changes what is reported.
+    candidate: Callable[[], CheckResult] | None = None
+    candidate_confirm: int = 1  # bad passes in a row before it is a finding
     # runtime state
+    cand_streak: int = 0
+    shadow_state: str = "agree"
     level: Level = Level.OK
     detail: str = ""
     last_beat: float = 0.0
@@ -96,6 +104,9 @@ class HealthSupervisor:
         self.last_run = 0.0
         self.runs = 0
         self.created = clock()
+        self.grace_mode = "shadow"  # off | shadow | enforce
+        self.shadow: dict[str, int] = {"would_suppress": 0, "would_open": 0}
+        self.readiness: Any = None
 
     # -- registering -----------------------------------------------------------
 
@@ -114,17 +125,59 @@ class HealthSupervisor:
 
     # -- the pass ----------------------------------------------------------------
 
-    def _probe(self, check: Check, now: float) -> CheckResult:
+    def _live(self, check: Check) -> CheckResult:
         try:
             raw = check.probe()
         except Exception as err:  # noqa: BLE001 - a broken probe is a finding
             return CheckResult(Level.DEGRADED, f"probe failed: {err}")
         if isinstance(raw, CheckResult):
-            result = raw
-        elif raw:
-            result = CheckResult(Level.DEGRADED, str(raw))
+            return raw
+        return CheckResult(Level.DEGRADED, str(raw)) if raw else OK
+
+    def _candidate(self, check: Check) -> CheckResult:
+        """Run the better judgement; a finding must repeat before it counts."""
+        assert check.candidate is not None  # noqa: S101
+        try:
+            raw = check.candidate()
+        except Exception as err:  # noqa: BLE001
+            raw = CheckResult(Level.DEGRADED, f"probe failed: {err}")
+        if raw.level is Level.OK:
+            check.cand_streak = 0
+            return raw
+        check.cand_streak += 1
+        if raw.urgent or check.cand_streak >= check.candidate_confirm:
+            return raw
+        return CheckResult(Level.OK, f"pending: {raw.detail}")
+
+    def _compare(self, check: Check, live: CheckResult, cand: CheckResult) -> None:
+        """Shadow mode: say (once per episode) where the two judgements differ."""
+        live_bad = live.level is not Level.OK
+        cand_bad = cand.level is not Level.OK
+        if live_bad and not cand_bad:
+            verdict = "would_suppress"
+        elif cand_bad and not live_bad:
+            verdict = "would_open"
         else:
-            result = OK
+            verdict = "agree"
+        if verdict == check.shadow_state:
+            return
+        check.shadow_state = verdict
+        if verdict != "agree":
+            self.shadow[verdict] += 1
+            self._log(
+                f"shadow_{verdict}",
+                check,
+                f"now: {live.detail or 'ok'} | new rule: {cand.detail or 'ok'}",
+            )
+
+    def _probe(self, check: Check, now: float) -> CheckResult:
+        result = self._live(check)
+        if check.candidate is not None and self.grace_mode != "off":
+            cand = self._candidate(check)
+            if self.grace_mode == "enforce":
+                result = cand
+            else:
+                self._compare(check, result, cand)
         if (
             result.level is Level.OK
             and check.heartbeat_s is not None
@@ -299,6 +352,13 @@ class HealthSupervisor:
                 for c in self.checks.values()
             },
             "open_incidents": self.incidents.status()["open"],
+            "grace": {
+                "mode": self.grace_mode,
+                "shadow": dict(self.shadow),
+                "readiness": (
+                    self.readiness.status() if self.readiness is not None else None
+                ),
+            },
         }
 
     def recent(self, limit: int = 20) -> list[dict[str, Any]]:
