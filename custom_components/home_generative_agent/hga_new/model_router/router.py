@@ -1,0 +1,292 @@
+# ruff: noqa: ASYNC109, PLR0913  # timeouts are forwarded to aiohttp by design
+"""
+Pick a model for a task, call it, and fall back without looping forever.
+
+A request goes to the first candidate that serves the task profile, fits the
+request, supports what it needs (tools) and is not cooling down. A failure
+moves to the next candidate with the same messages, so the task keeps its
+state. The number of attempts per request is bounded.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+from dataclasses import dataclass, field
+from enum import StrEnum
+from typing import TYPE_CHECKING, Any, Protocol
+
+from .errors import (
+    AuthError,
+    BadRequestError,
+    ModelGoneError,
+    NoModelAvailableError,
+    ProviderError,
+    RateLimitedError,
+    TransientError,
+)
+
+if TYPE_CHECKING:
+    from .adapters import ChatResult, ModelInfo
+    from .quota import QuotaTracker
+
+
+class TaskProfile(StrEnum):
+    """What a request is for; each model lists the profiles it serves."""
+
+    FAST = "fast"
+    REASONING = "reasoning"
+    CLASSIFY = "classify"
+    SUMMARIZE = "summarize"
+    PLAN = "plan"
+    TOOL_CALLING = "tool_calling"
+
+
+class ChatAdapter(Protocol):
+    """What the router needs from a provider adapter."""
+
+    provider: str
+
+    async def chat(
+        self,
+        model: str,
+        messages: list[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]] | None = None,
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        response_json: bool = False,
+        timeout: float = 60.0,
+    ) -> ChatResult:
+        """Complete one chat request."""
+        ...
+
+
+@dataclass(slots=True)
+class ModelSpec:
+    """
+    One routable model. ``priority``: lower goes first (primary = 0).
+
+    ``supports_tools`` is True/False when known (configured, reported by the
+    provider, or learned from a refusal) and None when unknown; a request
+    that needs tools skips models known not to support them and tries
+    unknown ones last.
+    """
+
+    provider: str
+    model: str
+    profiles: frozenset[TaskProfile]
+    priority: int = 100
+    context_window: int | None = None
+    supports_tools: bool | None = None
+    rpm: int | None = None
+    rpd: int | None = None
+    max_request_tokens: int | None = None
+    timeout_s: float = 60.0
+
+    @property
+    def key(self) -> str:
+        """Return ``provider/model``."""
+        return f"{self.provider}/{self.model}"
+
+
+@dataclass(slots=True)
+class Attempt:
+    """One try (or skip) recorded for audit and diagnostics."""
+
+    model_key: str
+    outcome: str  # ok | skipped | rate_limited | transient | auth | bad_request | gone
+    detail: str | None = None
+
+
+@dataclass(slots=True)
+class RoutedResult:
+    """The answer and how it was obtained."""
+
+    result: ChatResult
+    model_key: str
+    attempts: list[Attempt] = field(default_factory=list)
+
+
+def estimate_tokens(messages: list[dict[str, Any]], tools: list | None = None) -> int:
+    """Rough token count (4 characters per token) for size checks."""
+    size = len(json.dumps(messages, ensure_ascii=False))
+    if tools:
+        size += len(json.dumps(tools, ensure_ascii=False))
+    return size // 4 + 1
+
+
+class ModelRouter:
+    """Route chat requests across adapters with quotas and bounded fallback."""
+
+    def __init__(
+        self,
+        adapters: dict[str, ChatAdapter],
+        specs: list[ModelSpec],
+        quota: QuotaTracker,
+        *,
+        max_attempts: int = 4,
+        max_parallel_per_provider: int = 2,
+    ) -> None:
+        """Only specs whose provider has an adapter are routable."""
+        self._adapters = adapters
+        self._specs = [s for s in specs if s.provider in adapters]
+        self._quota = quota
+        self._max_attempts = max(1, max_attempts)
+        self._sems = {
+            name: asyncio.Semaphore(max(1, max_parallel_per_provider))
+            for name in adapters
+        }
+
+    @property
+    def quota(self) -> QuotaTracker:
+        """Return the tracker (for monitoring)."""
+        return self._quota
+
+    @property
+    def specs(self) -> list[ModelSpec]:
+        """Return the routable specs."""
+        return list(self._specs)
+
+    def add_specs(self, specs: list[ModelSpec]) -> None:
+        """Add specs (e.g. discovered free models), skipping known keys."""
+        known = {s.key for s in self._specs}
+        for spec in specs:
+            if spec.provider in self._adapters and spec.key not in known:
+                self._specs.append(spec)
+                known.add(spec.key)
+
+    def apply_model_list(self, provider: str, models: list[ModelInfo]) -> list[str]:
+        """
+        Check configured models against the provider's list.
+
+        Models missing from the list are disabled; reported capabilities fill
+        in unknown ones. Returns the keys that were disabled.
+        """
+        by_id = {m.model_id: m for m in models}
+        disabled: list[str] = []
+        for spec in self._specs:
+            if spec.provider != provider:
+                continue
+            info = by_id.get(spec.model)
+            if info is None:
+                self._quota.disable(spec.key, "not in provider model list")
+                disabled.append(spec.key)
+                continue
+            if spec.supports_tools is None and info.supports_tools is not None:
+                spec.supports_tools = info.supports_tools
+            if spec.context_window is None and info.context_window:
+                spec.context_window = int(info.context_window)
+        return disabled
+
+    def candidates(
+        self,
+        profile: TaskProfile,
+        *,
+        needs_tools: bool = False,
+        est_tokens: int = 0,
+    ) -> tuple[list[ModelSpec], list[Attempt]]:
+        """Return usable specs in order, and the skips with reasons."""
+        usable: list[ModelSpec] = []
+        skipped: list[Attempt] = []
+        for spec in self._specs:
+            if profile not in spec.profiles:
+                continue
+            if needs_tools and spec.supports_tools is False:
+                skipped.append(Attempt(spec.key, "skipped", "no tool support"))
+                continue
+            limit = spec.max_request_tokens or spec.context_window
+            if limit and est_tokens > limit:
+                skipped.append(
+                    Attempt(spec.key, "skipped", f"request {est_tokens} > {limit}")
+                )
+                continue
+            ok, why = self._quota.can_use(spec.key, rpm=spec.rpm, rpd=spec.rpd)
+            if not ok:
+                skipped.append(Attempt(spec.key, "skipped", why))
+                continue
+            usable.append(spec)
+
+        def order(s: ModelSpec) -> tuple[int, int]:
+            unknown_tools = 1 if needs_tools and s.supports_tools is None else 0
+            return (unknown_tools, s.priority)
+
+        usable.sort(key=order)
+        return usable, skipped
+
+    async def complete(
+        self,
+        profile: TaskProfile,
+        messages: list[dict[str, Any]],
+        *,
+        tools: list[dict[str, Any]] | None = None,
+        max_tokens: int | None = None,
+        temperature: float | None = None,
+        response_json: bool = False,
+    ) -> RoutedResult:
+        """Answer with the first model that succeeds; raise when none does."""
+        est = estimate_tokens(messages, tools)
+        usable, attempts = self.candidates(
+            profile, needs_tools=bool(tools), est_tokens=est
+        )
+        tries = 0
+        for spec in usable:
+            if tries >= self._max_attempts:
+                attempts.append(Attempt(spec.key, "skipped", "attempt budget used"))
+                continue
+            # A parallel request may have cooled this model down meanwhile.
+            ok, why = self._quota.can_use(spec.key, rpm=spec.rpm, rpd=spec.rpd)
+            if not ok:
+                attempts.append(Attempt(spec.key, "skipped", why))
+                continue
+            tries += 1
+            adapter = self._adapters[spec.provider]
+            self._quota.record_request(spec.key)
+            try:
+                async with self._sems[spec.provider]:
+                    result = await adapter.chat(
+                        spec.model,
+                        messages,
+                        tools=tools,
+                        max_tokens=max_tokens,
+                        temperature=temperature,
+                        response_json=response_json,
+                        timeout=spec.timeout_s,
+                    )
+            except RateLimitedError as err:
+                wait = self._quota.record_rate_limit(spec.key, err.retry_after)
+                attempts.append(
+                    Attempt(spec.key, "rate_limited", f"cooldown {wait:.0f}s")
+                )
+                continue
+            except AuthError as err:
+                # The key is per provider: every model of it is unusable.
+                for other in self._specs:
+                    if other.provider == spec.provider:
+                        self._quota.disable(other.key, f"auth: {err}")
+                attempts.append(Attempt(spec.key, "auth", str(err)[:200]))
+                continue
+            except ModelGoneError as err:
+                self._quota.disable(spec.key, f"model gone: {err}")
+                attempts.append(Attempt(spec.key, "gone", str(err)[:200]))
+                continue
+            except BadRequestError as err:
+                if tools and "tool" in str(err).lower():
+                    spec.supports_tools = False
+                self._quota.record_transient(spec.key, f"bad request: {err}")
+                attempts.append(Attempt(spec.key, "bad_request", str(err)[:200]))
+                continue
+            except (TransientError, ProviderError) as err:
+                self._quota.record_transient(spec.key, str(err))
+                attempts.append(Attempt(spec.key, "transient", str(err)[:200]))
+                continue
+            tokens = (result.prompt_tokens or 0) + (result.completion_tokens or 0)
+            self._quota.record_success(
+                spec.key, tokens=tokens or None, latency_s=result.latency_s
+            )
+            if tools and result.tool_calls and spec.supports_tools is None:
+                spec.supports_tools = True
+            attempts.append(Attempt(spec.key, "ok"))
+            return RoutedResult(result=result, model_key=spec.key, attempts=attempts)
+        msg = f"no model could answer the {profile.value} request"
+        raise NoModelAvailableError(msg, attempts)

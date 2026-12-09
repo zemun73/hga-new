@@ -1,0 +1,38 @@
+# Home Assistant integration testing requirements
+
+homeassistant==2026.12.0
+pytest-homeassistant==2026.12.0
+# Match HA core's openai_conversation pin for this HA version: the STT platform
+# runs against core's SDK, and its constructor rules change between releases.
+openai==3.26.0
+# HA's tts component imports mutagen at module import; pin to core's tts manifest.
+mutagen==1.48.1
+# ...and HA's ffmpeg component (imported by tts); pin to core's ffmpeg manifest.
+ha-ffmpeg==3.2.2
+# The network audit's zwave adapter reads Z-Wave JS node and controller objects;
+# its tests build the real ones. Pin to core's zwave_js manifest.
+zwave-js-server-python==0.75.0
+# The UPnP/IGD adapter reads the ssdp component's discovery cache through its
+# public helper, and its tests hold a upnp config entry, so both core
+# components must import. Pin to core's ssdp and upnp manifests.
+async-upnp-client==0.49.0
+getmac==0.9.6
+
+pytest==9.*
+pytest-asyncio==1.*
+
+colorlog==6.12.0
+PyTurboJPEG==1.8.3
+# HGA reads the Assist pipeline's streaming threshold from
+# assist_pipeline.pipeline, which imports these; pin to core's assist_pipeline manifest.
+pymicro-vad==1.0.1
+pyspeex-noise==1.0.2
+
+# From HA 2026.12, intent.llm (whose LLM_INTENTS the audit tests read) imports
+# the conversation component at module import; pin to core's conversation manifest.
+hassil==3.13.1
+home-assistant-intents==2026.12.1
+gazetteer-matcher==1.1.0
+
+# Supervisor snapshot tests import the hassio component.
+aiohasupervisor==0.11.0

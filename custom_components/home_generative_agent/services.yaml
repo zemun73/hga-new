@@ -1,0 +1,530 @@
+enroll_person:
+  name: Enroll Person
+  description: Enroll a new person into the face database from an image file. Only an administrator can run it.
+  fields:
+    name:
+      name: Person name
+      description: Display name for the person to enroll
+      required: true
+      example: "Eva"
+      selector:
+        text:
+    file_path:
+      name: File path
+      description: Path to image file inside Home Assistant /media
+      required: true
+      example: "/media/faces/eva_face.jpg"
+      selector:
+        text:
+
+save_and_analyze_snapshot:
+  name: Save & analyze snapshot
+  description: Capture a snapshot, run AI analysis, and publish the latest event for the selected cameras.
+  target:
+    entity:
+      domain: camera
+  fields:
+    protect_minutes:
+      name: Protect minutes
+      description: Protect the published latest file from pruning for this many minutes (if your analyzer respects this).
+      default: 30
+      selector:
+        number:
+          min: 0
+          max: 180
+          step: 1
+          unit_of_measurement: min
+          mode: box
+
+get_audit_records:
+  name: Get audit records
+  description: Return the latest sentinel audit records (read-only).
+  fields:
+    limit:
+      name: Limit
+      description: Maximum number of records to return.
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 200
+          step: 1
+          mode: box
+
+get_discovery_records:
+  name: Get discovery records
+  description: Return the latest sentinel discovery records (read-only).
+  fields:
+    limit:
+      name: Limit
+      description: Maximum number of records to return.
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 200
+          step: 1
+          mode: box
+
+trigger_sentinel_discovery:
+  name: Trigger sentinel discovery
+  description: Run one Sentinel discovery cycle immediately using the current snapshot.
+
+promote_discovery_candidate:
+  name: Promote discovery candidate
+  description: Promote a discovery candidate into a proposal draft.
+  fields:
+    candidate_id:
+      name: Candidate ID
+      description: Candidate ID from discovery output.
+      required: true
+      example: "c1"
+      selector:
+        text:
+    notes:
+      name: Notes
+      description: Optional notes to attach to the draft.
+      required: false
+      selector:
+        text:
+
+get_proposal_drafts:
+  name: Get proposal drafts
+  description: Return the latest proposal drafts (read-only).
+  fields:
+    limit:
+      name: Limit
+      description: Maximum number of records to return.
+      default: 50
+      selector:
+        number:
+          min: 1
+          max: 200
+          step: 1
+          mode: box
+
+preview_rule_proposal:
+  name: Preview rule proposal
+  description: Evaluate a proposal draft against the current snapshot without registering the rule.
+  fields:
+    candidate_id:
+      name: Candidate ID
+      description: Candidate ID from a stored proposal draft.
+      required: true
+      example: "c1"
+      selector:
+        text:
+
+approve_rule_proposal:
+  name: Approve rule proposal
+  description: Approve a proposal draft by candidate ID and register a deterministic rule if supported.
+  fields:
+    candidate_id:
+      name: Candidate ID
+      description: Candidate ID from discovery output.
+      required: true
+      example: "c1"
+      selector:
+        text:
+    notes:
+      name: Notes
+      description: Optional approval notes.
+      required: false
+      selector:
+        text:
+
+reject_rule_proposal:
+  name: Reject rule proposal
+  description: Reject a proposal draft by candidate ID.
+  fields:
+    candidate_id:
+      name: Candidate ID
+      description: Candidate ID from discovery output.
+      required: true
+      example: "c1"
+      selector:
+        text:
+    notes:
+      name: Notes
+      description: Optional rejection notes.
+      required: false
+      selector:
+        text:
+
+get_dynamic_rules:
+  name: Get dynamic rules
+  description: Return dynamic rule registry records including enabled/disabled state.
+  fields:
+    limit:
+      name: Limit
+      description: Maximum number of records to return.
+      default: 200
+      selector:
+        number:
+          min: 1
+          max: 500
+          step: 1
+          mode: box
+
+deactivate_dynamic_rule:
+  name: Deactivate dynamic rule
+  description: Disable a dynamic deterministic rule without removing it.
+  fields:
+    rule_id:
+      name: Rule ID
+      description: Rule ID to deactivate.
+      required: true
+      example: "open_entry_at_night_while_away_window"
+      selector:
+        text:
+
+reactivate_dynamic_rule:
+  name: Reactivate dynamic rule
+  description: Re-enable a previously deactivated dynamic deterministic rule.
+  fields:
+    rule_id:
+      name: Rule ID
+      description: Rule ID to reactivate.
+      required: true
+      example: "open_entry_at_night_while_away_window"
+      selector:
+        text:
+
+patch_dynamic_rule:
+  name: Patch dynamic rule params
+  description: >
+    Merge a partial params dict into an existing dynamic rule.
+    Only the supplied keys are updated; omitted keys are left unchanged.
+    Use this to correct Discovery hallucinations (wrong entity, bad threshold, etc.)
+    without removing and re-approving the rule.
+  fields:
+    rule_id:
+      name: Rule ID
+      description: ID of the rule to patch.
+      required: true
+      example: "washing_machine_phantom_load_away"
+      selector:
+        text:
+    params:
+      name: Params patch
+      description: Key/value pairs to merge into the rule's params field.
+      required: true
+      example: '{"threshold": 5}'
+      selector:
+        object:
+
+sentinel_set_autonomy_level:
+  name: Set sentinel autonomy level
+  description: >
+    Set the runtime autonomy level for the sentinel engine (admin-only, TTL-bounded).
+    Level 0 = passive (finding alerts silenced); 1 = notify only; 2 and 3 = notify,
+    with a dry run of automatic actions when it is turned on in Sentinel's
+    Advanced setup (Sentinel does not act on its own yet). With a configured
+    level of 2 or 3, setting a level under 2 stops automatic actions and the
+    dry run until level 2 or 3 is set here again or the configured level
+    changes. The override reverts to
+    the level set in Sentinel's Advanced setup when its duration runs out, on a
+    restart, or when that setting changes; a raised level also ends on a reload.
+    With the level-increase PIN on, only a level above both the current one and
+    the configured one needs the PIN: returning to the configured level does not,
+    unless that resumes automatic actions that were stopped.
+  fields:
+    level:
+      name: Autonomy level
+      description: "New autonomy level: 0 (passive), 1 (notify), 2 or 3 (notify; automatic actions as a dry run only)."
+      required: true
+      example: 1
+      selector:
+        number:
+          min: 0
+          max: 3
+          step: 1
+          mode: box
+    pin:
+      name: PIN
+      description: PIN required, when a level-increase PIN is set in Sentinel setup, to raise the level above both the current level and the configured autonomy level. Returning to the configured level after lowering it needs no PIN, unless that resumes automatic actions that were stopped.
+      required: false
+      selector:
+        text:
+
+sentinel_get_baselines:
+  name: Get sentinel baselines
+  description: >
+    Return raw baseline statistics for all tracked entities regardless of sample
+    count. Includes entities still in the build-up phase. Returns entity_id →
+    metric → {value, sample_count, updated_at, freshness} mapping.
+  fields: {}
+
+sentinel_reset_baseline:
+  name: Reset sentinel baseline
+  description: >
+    Delete baseline data for one entity or all entities. Use after a device
+    replacement, firmware update, or any event that makes historical baseline
+    data invalid. A confirmation notification is fired after deletion.
+  fields:
+    entity_id:
+      name: Entity ID
+      description: >
+        Entity to reset (e.g. sensor.hvac_power). Omit to reset all entities.
+      required: false
+      example: "sensor.hvac_power"
+      selector:
+        entity:
+          domain:
+            - sensor
+            - number
+            - input_number
+
+sentinel_reset_auth_inventory:
+  name: Reset sentinel auth inventory
+  description: >
+    Clear the persistent inventory of Home Assistant users and access tokens
+    that the network security audit compares against. The next Sentinel run
+    records the current users and tokens as known without alerting, exactly
+    like the first run after installation. The inventory never contains token
+    values or raw IP addresses.
+  fields: {}
+
+sentinel_get_network_inventory:
+  name: Get sentinel device inventory
+  description: >
+    Return the Zigbee, Z-Wave, Bluetooth, and Matter devices and the router
+    clients Sentinel knows for this home, with when each was first seen and
+    whether it is trusted. The inventory holds device registry ids,
+    pseudonymized client keys, and names only, never radio, MAC, or IP
+    addresses.
+  fields: {}
+
+sentinel_trust_network_device:
+  name: Trust sentinel inventory device
+  description: >
+    Mark known devices as recognized. Admin only. Devices appear in the
+    inventory on the Sentinel run after they are paired or first seen by
+    the router. A router client with no Home Assistant device is named by
+    its inventory key (from Get sentinel device inventory).
+  fields:
+    device_id:
+      name: Device
+      description: The Home Assistant devices to mark as trusted.
+      required: false
+      selector:
+        device:
+          multiple: true
+    device_key:
+      name: Inventory key
+      description: >
+        Inventory keys to mark as trusted, such as router:3fa2c1b0, for
+        clients that have no Home Assistant device.
+      required: false
+      selector:
+        text:
+          multiple: true
+
+sentinel_untrust_network_device:
+  name: Untrust sentinel inventory device
+  description: >
+    Mark known devices as not recognized. Admin only.
+  fields:
+    device_id:
+      name: Device
+      description: The Home Assistant devices to mark as untrusted.
+      required: false
+      selector:
+        device:
+          multiple: true
+    device_key:
+      name: Inventory key
+      description: Inventory keys to mark as untrusted, such as router:3fa2c1b0.
+      required: false
+      selector:
+        text:
+          multiple: true
+
+sentinel_reset_network_inventory:
+  name: Reset sentinel device inventory
+  description: >
+    Clear the inventory of paired radio devices and router clients. Admin
+    only. The next Sentinel run records every device it sees as known
+    without alerting, exactly like the first run after installation.
+  fields: {}
+
+run_network_audit:
+  name: Run network security audit
+  description: >
+    Run the network and Home Assistant security checks now and return the
+    findings by severity, the checks that ran, and the checks that could not
+    run with the reason. Read-only: nothing is notified, stored, or changed,
+    and finding cooldowns are untouched. Requires Sentinel with the network
+    and Home Assistant security audit enabled.
+  fields: {}
+
+get_memories:
+  name: Get memories
+  description: List who has long-term memories, and one person's memories. Admin only.
+  fields:
+    user:
+      name: User
+      description: Whose memories to return. Leave empty to list people only.
+      example: "Alice"
+      selector:
+        text:
+
+update_memory:
+  name: Update memory
+  description: Change the text of one long-term memory. Admin only.
+  fields:
+    user:
+      name: User
+      description: Whose memory it is.
+      required: true
+      selector:
+        text:
+    memory_id:
+      name: Memory ID
+      description: The memory to change.
+      required: true
+      selector:
+        text:
+    content:
+      name: Content
+      description: The new text of the memory.
+      required: true
+      selector:
+        text:
+          multiline: true
+    context:
+      name: Context
+      description: Optional background for the memory.
+      selector:
+        text:
+
+delete_memory:
+  name: Delete memory
+  description: Delete one long-term memory. Admin only.
+  fields:
+    user:
+      name: User
+      description: Whose memory it is.
+      required: true
+      selector:
+        text:
+    memory_id:
+      name: Memory ID
+      description: The memory to delete.
+      required: true
+      selector:
+        text:
+
+move_memory:
+  name: Move memory
+  description: Move one long-term memory to another person. Admin only.
+  fields:
+    user:
+      name: User
+      description: Whose memory it is now.
+      required: true
+      selector:
+        text:
+    memory_id:
+      name: Memory ID
+      description: The memory to move.
+      required: true
+      selector:
+        text:
+    to_user:
+      name: To user
+      description: Who should have the memory.
+      required: true
+      selector:
+        text:
+
+hga_iceman_run:
+  name: HGA NEW - ICEMAN task
+  description: >-
+    Give ICEMAN a task on the listed entities. ICEMAN asks OpenCode's free model
+    (iceman-free, then big-pickle) for a plan and runs each action through the
+    Tool Gateway (permission levels, protected entities, approvals, hourly
+    budget, state verification). In observe mode nothing is switched. Only the
+    listed entities' states are sent to the model, and only they can be acted on.
+  fields:
+    goal:
+      name: Goal
+      description: What to do, in plain words.
+      required: true
+      example: "Ugasi lampu 3"
+      selector:
+        text:
+          multiline: true
+    entity_id:
+      name: Entities
+      description: The entities ICEMAN may read and act on (at most 20).
+      required: true
+      selector:
+        entity:
+          multiple: true
+    language:
+      name: Language
+      description: >-
+        Language of ICEMAN's answer, sr (Serbian, Latin script) or en. Empty:
+        the language the goal is written in, else Home Assistant's language.
+      required: false
+      selector:
+        select:
+          options:
+            - sr
+            - en
+    notes:
+      name: Rules and memory
+      description: Extra rules or remembered facts for this task.
+      required: false
+      selector:
+        text:
+          multiple: true
+
+hga_approve:
+  name: HGA NEW - approve action
+  description: Run an action that waits for approval (locks, alarm, covers, unknown tools). Admin only.
+  fields:
+    call_id:
+      name: Call ID
+      description: The call_id from hga_status or the HGA NEW status sensor.
+      required: true
+      selector:
+        text:
+
+hga_reject:
+  name: HGA NEW - reject action
+  description: Drop an action that waits for approval. Admin only.
+  fields:
+    call_id:
+      name: Call ID
+      required: true
+      selector:
+        text:
+
+hga_kill_switch:
+  name: HGA NEW - kill switch
+  description: Stop every agent action at once (anyone), or allow them again (admin only). Survives restarts.
+  fields:
+    "on":
+      name: "On"
+      required: true
+      selector:
+        boolean:
+
+hga_set_mode:
+  name: HGA NEW - mode
+  description: Observe (record what would be done) or execute (really act). Execute needs an admin. Survives restarts.
+  fields:
+    mode:
+      name: Mode
+      required: true
+      selector:
+        select:
+          options:
+            - observe
+            - execute
+
+hga_status:
+  name: HGA NEW - status
+  description: Return mode, kill switch, models, quotas, pending approvals and the last task.

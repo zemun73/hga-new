@@ -1,0 +1,727 @@
+{
+  "common": {
+    "feature_overwrite_warning": "⚠️ Features are already configured. Choosing **Basic setup** will overwrite your current provider assignments with recommended defaults.",
+    "sentinel_overwrite_warning": "⚠️ Sentinel is already configured. Choosing **Basic setup** will overwrite your current settings with recommended defaults. Your entity exclusions and camera-to-entry links are kept.",
+    "no_model_provider_notice": "No model provider is configured. A default model will be assigned once available.",
+    "no_capable_model_provider_notice": "None of your model providers support this feature. Add another Model Provider of a supported type - a provider can be added for each service you use, and each feature can point at a different one.",
+    "supported_provider_types_label": "Supported here:",
+    "basic_database_unreachable": "Not configured. Basic setup could not connect to or sign in to the default PostgreSQL database (`localhost`, port `5432`, database `ha_db`, user `ha_user`) just now, so it saved no database settings. Until a database is added, conversation history is kept in memory only, and long-term memory, face recognition and the Sentinel baseline detector are off. Start the **PostgreSQL with pgvector** app, or have your own database's settings ready, then run **+ Setup** again and choose **Advanced setup**: after the feature steps, its last step tests the database and saves it.",
+    "basic_database_existing_unreachable": "Configured, but it cannot connect just now, so the integration cannot finish setting up until the database answers. Basic setup left your Database settings unchanged. Start the **PostgreSQL with pgvector** app if you use it, or correct the settings with **+ Setup** and **Advanced setup**: after the feature steps, its last step tests them and saves them over these. To run on in-memory storage instead, delete the Database entry.",
+    "basic_database_legacy": "Not configured as a Database entry. The integration uses database settings saved before Database entries existed, so Basic setup saved none over them and did not test them. To replace them, run **+ Setup** again and choose **Advanced setup**: after the feature steps, its last step tests the database and saves it.",
+    "basic_database_existing_invalid": "Configured, but the saved Database settings are incomplete, so the integration cannot finish setting up. Basic setup left them unchanged. Correct them with **+ Setup** and **Advanced setup**: after the feature steps, its last step tests them and saves them over these. Or delete the Database entry to run on in-memory storage."
+  },
+  "config": {
+    "step": {
+      "user": {
+        "title": "Home Generative Agent",
+        "description": "Default features are being created. Next, run **Setup** to enable/configure features and the database, then add a **Model Provider**."
+      }
+    },
+    "error": {
+      "cannot_connect": "Can't reach the service. Check keys/URLs and try again.",
+      "invalid_auth": "Invalid API key.",
+      "invalid_pin": "PIN must be 4-10 digits.",
+      "tool_excluded_and_included": "A tool cannot be both excluded and always included. Remove it from one of the two lists.",
+      "unknown": "Unexpected error."
+    }
+  },
+  "config_subentries": {
+    "database": {
+      "entry_type": "service",
+      "abort": {
+        "reconfigure_successful": "Database configuration updated successfully."
+      },
+      "initiate_flow": {
+        "reconfigure": "Reconfigure Database",
+        "user": "Setup Database"
+      },
+      "step": {
+        "set_options": {
+          "title": "Database setup",
+          "description": "Enter the necessary parameters for the databse",
+          "data": {
+            "username": "Database username",
+            "password": "Database password",
+            "host": "Database host",
+            "port": "Database port (optional)",
+            "db_name": "Database name",
+            "db_params": "Database connection params (optional)"
+          }
+        }
+      },
+      "error": {
+        "cannot_connect": "Could not connect to the database. Check the database settings and try again.",
+        "invalid_auth": "Invalid authorization.",
+        "invalid_uri": "URI could not be generated.",
+        "unknown": "Unexpected error."
+      }
+    },
+    "model_provider": {
+      "entry_type": "service",
+      "abort": {
+        "reconfigure_successful": "Model provider updated."
+      },
+      "initiate_flow": {
+        "reconfigure": "Reconfigure Model Provider",
+        "user": "Add Model Provider"
+      },
+      "step": {
+        "deployment": {
+          "title": "Deployment",
+          "description": "Choose where this provider runs. **Edge** is self-hosted on your own network (Ollama, OpenAI Compatible). **Cloud** is a hosted API (OpenAI, Gemini, Anthropic). This choice only decides which provider types the next step offers - you can add as many providers as you like, of either kind, and point each feature at a different one.",
+          "data": {
+            "deployment": "Deployment"
+          }
+        },
+        "provider": {
+          "title": "Provider",
+          "description": "Select a provider type and name. Add a separate provider for each service you want to use - for example Anthropic for Conversation and Gemini for Embeddings, since Anthropic has no embeddings endpoint.",
+          "data": {
+            "provider_type": "Provider",
+            "name": "Provider name"
+          },
+          "data_description": {
+            "name": "Leave the name blank to have it named after the provider type you pick."
+          }
+        },
+        "settings": {
+          "title": "Provider settings",
+          "description": "Configure the provider endpoint or credentials.",
+          "data": {
+            "base_url": "Base URL",
+            "api_key": "API key",
+            "gemini_api_key": "Gemini API key",
+            "anthropic_api_key": "Anthropic API key"
+          },
+          "data_description": {
+            "api_key": "Required for OpenAI. For OpenAI Compatible providers, leave blank or enter 'none' if the endpoint requires no authentication."
+          }
+        }
+      },
+      "error": {
+        "cannot_connect": "Can't reach the provider.",
+        "invalid_auth": "Invalid credentials.",
+        "unknown": "Unexpected error."
+      }
+    },
+    "stt_provider": {
+      "entry_type": "service",
+      "abort": {
+        "reconfigure_successful": "STT provider updated."
+      },
+      "initiate_flow": {
+        "reconfigure": "Reconfigure STT Provider",
+        "user": "Add STT Provider"
+      },
+      "step": {
+        "provider": {
+          "title": "Speech-to-Text Provider",
+          "description": "Select a provider type and name.",
+          "data": {
+            "provider_type": "Provider",
+            "name": "Provider name"
+          }
+        },
+        "credentials": {
+          "title": "Credentials",
+          "description": "Choose how to authenticate the STT provider. Local providers connect to an OpenAI-compatible server URL instead.",
+          "data": {
+            "openai_provider_subentry_id": "Reuse OpenAI model provider",
+            "api_key": "API key",
+            "base_url": "Server URL"
+          },
+          "data_description": {
+            "api_key": "Required for OpenAI. Optional for local servers that need no authentication.",
+            "base_url": "OpenAI-compatible endpoint of the local STT server, e.g. a Speaches instance. A missing /v1 suffix is added automatically."
+          }
+        },
+        "model": {
+          "title": "Model & advanced options",
+          "description": "Select a model and optional advanced settings.",
+          "data": {
+            "model_name": "Model",
+            "language": "Language (optional)",
+            "prompt": "Prompt (optional)",
+            "temperature": "Temperature (optional)",
+            "translate": "Translate to English",
+            "response_format": "Response format",
+            "request_format": "Request format",
+            "extra_body": "Extra request body (JSON, optional)"
+          },
+          "data_description": {
+            "prompt": "Vocabulary hints sent with the audio, such as names the model gets wrong. Whether it has any effect depends on the server. OpenAI uses it. Some OpenAI-compatible servers accept it and ignore it (OpenRouter does), and the JSON request format, offered for OpenAI-compatible servers, does not send it. No error is shown when it is ignored.",
+            "request_format": "How the audio is sent. Multipart upload is OpenAI's own shape and works everywhere. JSON with base64 audio is OpenRouter's native transcription shape - pick it only if your server documents it. It has no translations endpoint and ignores the Prompt field above.",
+            "extra_body": "A JSON object merged into the request body, for fields HGA does not expose. On OpenRouter this is where provider options such as keyword biasing go, and those need the JSON request format. See the STT section of the documentation for a worked example. Leave blank if unsure."
+          }
+        }
+      },
+      "error": {
+        "cannot_connect": "Can't reach the provider.",
+        "invalid_auth": "Invalid credentials.",
+        "invalid_model": "Select a valid model.",
+        "not_supported": "Provider not supported yet.",
+        "unknown": "Unexpected error.",
+        "invalid_extra_body": "Extra request body must be a JSON object.",
+        "reserved_extra_body_key": "Extra request body cannot set stream, file or input_audio - Home Generative Agent controls those."
+      }
+    },
+    "tts_provider": {
+      "entry_type": "service",
+      "abort": {
+        "reconfigure_successful": "TTS provider updated."
+      },
+      "initiate_flow": {
+        "reconfigure": "Reconfigure TTS Provider",
+        "user": "Add TTS Provider"
+      },
+      "step": {
+        "provider": {
+          "title": "Text-to-Speech Provider",
+          "description": "Select a provider type and name.",
+          "data": {
+            "provider_type": "Provider",
+            "name": "Provider name"
+          }
+        },
+        "credentials": {
+          "title": "Credentials",
+          "description": "Choose how to authenticate the TTS provider. Local providers connect to an OpenAI-compatible server URL instead.",
+          "data": {
+            "openai_provider_subentry_id": "Reuse OpenAI model provider",
+            "api_key": "API key",
+            "base_url": "Server URL"
+          },
+          "data_description": {
+            "api_key": "Required for OpenAI. Optional for local servers that need no authentication.",
+            "base_url": "OpenAI-compatible endpoint of the local TTS server, e.g. a Speaches instance. A missing /v1 suffix is added automatically."
+          }
+        },
+        "model": {
+          "title": "Model, voice & advanced options",
+          "description": "Select a model and voice, and optional advanced settings.\n\nOpenAI providers only: OpenAI shuts down all of its speech models (gpt-4o-mini-tts, tts-1, tts-1-hd) on 2027-01-06, and a provider of type OpenAI stops speaking on that date. Local providers are not affected.",
+          "data": {
+            "model_name": "Model",
+            "voice": "Voice",
+            "speed": "Speed",
+            "instructions": "Voice instructions (optional)"
+          },
+          "data_description": {
+            "voice": "OpenAI: alloy, ash, ballad, cedar, coral, echo, fable, marin, nova, onyx, sage, shimmer, or verse. Local: a voice id the server's model provides, e.g. af_heart for Kokoro.",
+            "speed": "Playback speed multiplier, 0.25 to 4.0. 1.0 is normal speed.",
+            "instructions": "How the voice should sound, e.g. tone or pacing. Used only by OpenAI gpt-4o-mini-tts models; ignored elsewhere."
+          }
+        }
+      },
+      "error": {
+        "cannot_connect": "Can't reach the provider.",
+        "invalid_auth": "Invalid credentials.",
+        "invalid_model": "Select a valid model.",
+        "not_supported": "Provider not supported yet.",
+        "unknown": "Unexpected error."
+      }
+    },
+    "sentinel": {
+      "entry_type": "service",
+      "abort": {
+        "reconfigure_successful": "Sentinel configuration updated."
+      },
+      "error": {
+        "invalid_camera_entry_links": "Must be a JSON object mapping camera entity IDs to lists of entry entity IDs, e.g. a \"camera.driveway\" key with the value [\"lock.front_door\"].",
+        "invalid_pin": "PIN must be 4-10 digits.",
+        "pin_required": "Enter a PIN, or uncheck \"Require PIN for autonomy level increases\". No PIN is stored, so every level increase would be refused.",
+        "quiet_hours_incomplete": "Set both quiet hours start and end (or set both to Disabled).",
+        "invalid_quiet_hours": "Quiet hours must be local hours between 0 and 23.",
+        "invalid_rule_entity_exclusions": "Must be a JSON object mapping an anomaly type (or \"*\" for all types) to lists of entity IDs or glob patterns (* and ? wildcards only, lowercase entity-ID characters), each containing a dot and at least one literal character, e.g. an \"appliance_power_duration\" key with the value [\"sensor.ac_power\"], or a \"camera_entry_unsecured\" key with the value [\"camera.map_*\"]. Match-all entries such as \"*\" or \"*.*\" are not allowed — use the \"*\" type key instead."
+      },
+      "initiate_flow": {
+        "reconfigure": "Reconfigure Sentinel",
+        "user": "Configure Sentinel"
+      },
+      "step": {
+        "setup_mode": {
+          "title": "Sentinel Setup",
+          "description": "Choose how to configure Sentinel monitoring.{overwrite_warning}",
+          "data": {
+            "setup_mode": "Setup type"
+          }
+        },
+        "basic_settings": {
+          "title": "Sentinel",
+          "description": "Configure the essential Sentinel settings. All other options use recommended defaults.",
+          "data": {
+            "sentinel_enabled": "Enable anomaly alerting",
+            "sentinel_daily_digest_enabled": "Enable daily digest notification",
+            "sentinel_daily_digest_time": "Daily digest time (HH:MM:SS)",
+            "sentinel_persistent_record": "Also keep each pushed alert's full text in Home Assistant notifications",
+            "critical_action_pin": "Level-increase PIN (optional, 4-10 digits)",
+            "notify_service": "Notify service (optional)"
+          }
+        },
+        "settings": {
+          "title": "Sentinel",
+          "description": "Configure proactive Sentinel monitoring and discovery.",
+          "data": {
+            "sentinel_enabled": "Enable anomaly alerting",
+            "sentinel_interval_seconds": "Sentinel interval (seconds)",
+            "sentinel_cooldown_minutes": "Sentinel cooldown per type (minutes)",
+            "sentinel_entity_cooldown_minutes": "Sentinel cooldown per entity (minutes)",
+            "sentinel_pending_prompt_ttl_minutes": "Pending prompt TTL (minutes)",
+            "sentinel_discovery_enabled": "Enable discovery (requires anomaly alerting)",
+            "sentinel_discovery_interval_seconds": "Discovery interval (seconds)",
+            "sentinel_discovery_max_records": "Max discovery records to retain",
+            "sentinel_triage_enabled": "Enable LLM triage of findings",
+            "sentinel_triage_timeout_seconds": "Triage timeout (seconds)",
+            "sentinel_triage_max_per_run": "Triage calls per run (most)",
+            "sentinel_response_language": "Finding explanation language (optional)",
+            "sentinel_baseline_enabled": "Enable baseline collection (requires anomaly alerting)",
+            "sentinel_baseline_update_interval_minutes": "Baseline update interval (minutes)",
+            "sentinel_baseline_freshness_threshold_seconds": "Baseline freshness threshold (seconds)",
+            "sentinel_baseline_weekly_patterns": "Enable day-of-week baselines (reduces weekend false positives)",
+            "sentinel_baseline_dow_min_samples": "DOW baseline minimum samples (weeks of data per slot)",
+            "sentinel_baseline_min_samples": "Baseline minimum samples before deviation alerts fire",
+            "sentinel_baseline_sustained_minutes": "Cyclical load gate: minutes above threshold before alerting (0 = disabled)",
+            "sentinel_appliance_power_threshold_w": "Appliance power rule: power threshold (W)",
+            "sentinel_appliance_duration_min": "Appliance power rule: duration before alert (minutes)",
+            "sentinel_away_plugs": "Plugs to watch while everyone is away",
+            "sentinel_away_plug_delay_min": "Plug rule: minutes everyone must be away before the alert",
+            "sentinel_network_enabled": "Enable network and Home Assistant security audit",
+            "sentinel_network_offline_device_min": "Security device offline threshold (minutes)",
+            "sentinel_network_unknown_device_grace_min": "New network device grace period (minutes)",
+            "sentinel_network_guest_idle_days": "Guest Wi-Fi idle threshold (days)",
+            "sentinel_network_audit_share_details": "Share security audit details with the chat model",
+            "sentinel_ha_token_stale_days": "Stale long-lived token threshold (days)",
+            "sentinel_auth_ip_retention_days": "Auth inventory address retention (days)",
+            "explain_enabled": "Enable LLM explanations for sentinel findings",
+            "sentinel_require_pin_for_level_increase": "Require PIN for autonomy level increases",
+            "sentinel_autonomy_level": "Autonomy level",
+            "sentinel_runtime_override_ttl_minutes": "Autonomy override duration (minutes)",
+            "sentinel_auto_exec_canary_mode": "Dry run of automatic actions",
+            "sentinel_auto_execute_allowed_services": "Automatic actions allowed",
+            "sentinel_auto_execute_max_actions_per_hour": "Most automatic actions per hour",
+            "sentinel_daily_digest_enabled": "Enable daily digest notification",
+            "sentinel_daily_digest_time": "Daily digest time (HH:MM:SS)",
+            "sentinel_persistent_record": "Also keep each pushed alert's full text in Home Assistant notifications",
+            "sentinel_outdoor_temperature_entity": "Outdoor temperature entity (shown when heating or cooling explains a power alert)",
+            "sentinel_quiet_hours_start": "Quiet hours start (suppresses selected severities)",
+            "sentinel_quiet_hours_end": "Quiet hours end",
+            "sentinel_quiet_hours_severities": "Quiet hours suppressed severities",
+            "sentinel_camera_entry_links": "Camera entry links (JSON, optional)",
+            "sentinel_rule_entity_exclusions_all": "Exclude entities from all Sentinel rules (optional)",
+            "sentinel_rule_entity_exclusions": "Advanced: per-rule entity exclusions (JSON, optional)",
+            "critical_action_pin": "Sentinel level-increase PIN (optional)",
+            "notify_service": "Sentinel Notify Service (optional)"
+          },
+          "data_description": {
+            "sentinel_outdoor_temperature_entity": "Optional. A weather entity or an outdoor temperature sensor for the temperature shown when heating or cooling explains a power alert. Left empty, the first weather entity is used.",
+            "explain_enabled": "Let a model write the wording of each alert instead of using the rule's own fixed summary. This only changes how an alert reads -- never whether you get it, which is what LLM triage above decides. It costs one model call per alert actually sent, and runs after triage, so a suppressed finding never reaches it. The Home Assistant & network security alerts and the alarm-disarm alerts always keep their exact wording and are not affected. Set the finding explanation language below to have that wording written in another language. Off by default.",
+            "sentinel_response_language": "Language for the LLM-authored finding explanation shown in notifications, e.g. 'Czech'. Leave empty for English. Discovery candidate title/summary and triage decision/reason_code/summary are unaffected -- those are parsed by code and always stay in English.",
+            "sentinel_rule_entity_exclusions_all": "Pick entities Sentinel should ignore everywhere -- e.g. a touch panel's template lock that only mirrors another entity's state. Excluded entities are dropped from every rule's findings and no longer wake Sentinel, so a real anomaly involving them is only caught on the next poll (default 5 minutes). Don't exclude a camera, lock, or alarm panel you still want instant alerts from.",
+            "sentinel_rule_entity_exclusions": "For excluding an entity from one specific rule only (not all of them), and for glob patterns such as camera.map_*, which the picker above cannot hold. Expects a JSON object whose keys are anomaly types and whose values are lists of entity IDs; the \"*\" key means all rules. See the Sentinel docs for examples. Most people won't need this -- use the picker above instead.",
+            "sentinel_triage_enabled": "Run one extra LLM call per finding that may suppress low-value alerts. Needs a configured chat model and Sentinel autonomy level 1 or higher -- at level 0 the switch has no effect. The model can only suppress or pass a finding -- it never changes, creates or acts on one, and any error or timeout passes the finding through. Off by default.",
+            "sentinel_triage_timeout_seconds": "How long to wait for the triage call before passing the finding through unchanged.",
+            "sentinel_triage_max_per_run": "Most findings one Sentinel run sends to the triage model; the rest of that run's findings pass through untriaged. The same limit bounds a run's explanation calls. Bounds the load a run puts on a local model shared with chat; a cloud model, or a server marked uncontended, is never limited. Default 5.",
+            "sentinel_network_enabled": "Runs the Home Assistant & network security rules on every Sentinel cycle and lets the chat agent run them on demand: administrator accounts and access tokens, entities exposed to voice assistants, add-on ports, radio pairings, UPnP at the router and, with a router integration, the devices on your network. Nothing scans the network -- every fact comes from what Home Assistant already knows. Off, these rules show as inactive on the health sensor and the audit tool reports that they are turned off. On by default.",
+            "sentinel_network_offline_device_min": "How long a lock, alarm panel, or camera may be unavailable before Sentinel reports it. Default 30 minutes.",
+            "sentinel_network_unknown_device_grace_min": "Minutes to wait after a device new to your network is first seen before Sentinel reports it, so a device that comes and goes is still reported but never the instant it appears. Needs a router integration. Default 5; 0 reports on first sight.",
+            "sentinel_network_guest_idle_days": "Days the guest Wi-Fi may stay enabled with no guest connected before Sentinel suggests turning it off. Needs a router integration that reports the guest network (eero today). Default 7.",
+            "sentinel_network_audit_share_details": "On, the chat agent's security audit gives the chat model the findings' details (device names, ports, token names) so it can explain them. Off, the model gets only counts, severities, and fixed titles, and the full report goes to a Home Assistant persistent notification when an administrator asked (a voice satellite or a non-admin account gets the digest only). Network addresses are redacted either way. On by default.",
+            "sentinel_ha_token_stale_days": "Age in days past which a long-lived access token is reported. Home Assistant does not record when a long-lived token is used, so age is the only fact available and the alert suggests rotating old tokens. Default 90.",
+            "sentinel_auth_ip_retention_days": "How long an address seen using an access token stays in the security audit's inventory. Addresses are stored as one-way hashes, never in the clear, and at most 20 are kept per token. Default 90 days.",
+            "sentinel_autonomy_level": "The level Sentinel runs at when no override is set, kept across restarts and Basic setup. 0 is passive: finding alerts and the daily digest stop; findings are still recorded. A change seen meanwhile (a new device, admin or token, public IP or port mapping) alerts when you raise the level, and a condition still true alerts again once its cooldown ends. Baseline and one-time setup notices still appear. 1 notifies. Levels 2 and 3 are for automatic actions. Sentinel does not act on its own yet: these levels notify like level 1, and with the dry run below turned on, an alert also says what Sentinel would have done. The Sentinel health sensor's autonomy_level attribute shows the level in force. A level set with the sentinel_set_autonomy_level service ends after the override duration, a restart, or a change to this setting.",
+            "sentinel_runtime_override_ttl_minutes": "How long a level set with the sentinel_set_autonomy_level service lasts before Sentinel returns to the configured autonomy level. A restart also ends it.",
+            "sentinel_auto_exec_canary_mode": "At autonomy level 2 or 3, an alert gains a line saying what Sentinel would have done on its own. Nothing is run: Sentinel does not act on its own yet. Only an action allowed below is reported, and never one on anything a Critical Action PIN rule covers. An alert with that line skips LLM triage. A plug is reported once per trip away, as it would be switched off once. Setting level 0 or 1 with the sentinel_set_autonomy_level service stops the dry run until level 2 or 3 is set with that service again (with the PIN, when the level-increase PIN is on) or the autonomy level above is changed. Off by default.",
+            "sentinel_auto_execute_allowed_services": "The actions Sentinel may take on its own. Today there is one: turning off the plugs on the list above once everyone has been away. An action that is not selected is left to you, and the dry run does not report it. Empty by default.",
+            "sentinel_auto_execute_max_actions_per_hour": "The most automatic actions in any hour. Past it, the action is left to you and the alert is handled like any other. The dry run counts what it would have run.",
+            "sentinel_away_plugs": "Optional. Smart plugs (switch entities) that should not stay on in an empty home, such as a tumble drier or an iron. A listed plug that is still on once everyone has been away for the time below raises an alert. Nothing off this list is reported. Needs at least one person entity; a person whose state is unknown or unavailable is not counted as away. Leave empty to turn the rule off."
+          }
+        }
+      }
+    },
+    "feature": {
+      "entry_type": "service",
+      "abort": {
+        "reconfigure_successful": "Feature updated.",
+        "setup_complete": "Setup completed.",
+        "no_provider_for_basic_setup": "No model provider is configured. Add a **Model Provider** first, then retry setup."
+      },
+      "error": {
+        "no_providers": "No model providers are configured.",
+        "cannot_connect": "Could not connect to the database. Check settings and try again.",
+        "invalid_auth": "Invalid authorization.",
+        "invalid_uri": "URI could not be generated.",
+        "unknown": "Unexpected error.",
+        "ollama_model_not_installed": "Model {model} is not installed on Ollama at {url}. Run `ollama pull {model}` there, or choose an installed model. If the server has it under another name, or you are about to pull it, submit again to save it anyway.",
+        "ollama_embedding_dims_mismatch": "Model {model} produces {dims}-dimension embeddings on Ollama at {url}, but the memory store holds {expected}-dimension vectors, so its embeddings would fail to save. Choose an embedding model that produces {expected}-dimension vectors (the configuration docs list common ones). If you are sure the server reports the size wrong, submit again to save it anyway.",
+        "ollama_fallback_embedding_dims_mismatch": "Ollama at {url} produces {dims}-dimension embeddings with {model}, but the memory store holds {expected}-dimension vectors, so that fallback's embeddings would fail to save. If the primary's copy of {model} has the right size, that server has a different build of it: run `ollama pull {model}` there. Otherwise, remove that server from the fallback providers. If you are sure the server reports the size wrong, submit again to save it anyway."
+      },
+      "initiate_flow": {
+        "reconfigure": "Reconfigure Feature",
+        "user": "Setup"
+      },
+      "step": {
+        "setup_mode": {
+          "title": "Setup",
+          "description": "Choose a setup type. Basic setup enables all features with recommended defaults. Advanced setup gives you full control over each feature.{overwrite_warning}",
+          "data": {
+            "setup_mode": "Setup type"
+          }
+        },
+        "setup_status": {
+          "title": "Setup complete",
+          "description": "Setup is done.\n\n**Features enabled:** {features_enabled}{skipped_section}\n\n**Database:** {database_status}\n\n**Next steps:**\n- Run **Configure Sentinel** to enable anomaly monitoring.\n- Add an **STT Provider** for voice input.\n- Go to **Settings → Voice Assistants** to add Home Generative Agent as your voice assistant."
+        },
+        "feature_enable": {
+          "title": "Feature setup",
+          "description": "**Conversation** is always enabled. Enable or disable optional features below.",
+          "data": {
+            "camera_image_analysis": "Camera Image Analysis",
+            "conversation_summary": "Conversation Summary",
+            "embedding": "Embeddings",
+            "sentinel_model": "Sentinel Model"
+          },
+          "data_description": {
+            "embedding": "Embedding model for semantic memory and tool search. When off, the provider is chosen automatically (the Conversation provider if it supports embeddings).",
+            "sentinel_model": "A model of its own for Sentinel's triage, discovery and explanations, so they can run on a small model or a second Ollama server instead of sharing the Conversation model with voice and chat. When off, Sentinel runs on the Conversation model."
+          }
+        },
+        "feature_provider": {
+          "title": "Choose model provider",
+          "description": "Select a model provider for {feature_name}.",
+          "data": {
+            "model_provider_id": "Model provider"
+          }
+        },
+        "feature_model": {
+          "title": "{feature_name}",
+          "description": "Configure model settings for this feature. {provider_notice}",
+          "data": {
+            "model_name": "Model",
+            "fallback_provider_ids": "Fallback providers",
+            "temperature": "Temperature",
+            "top_p": "Top P",
+            "keepalive_s": "Ollama keepalive (seconds or Never unload (-1))",
+            "context_size": "Ollama context size (tokens)",
+            "reasoning": "Thinking / reasoning",
+            "reasoning_budget": "Thinking budget (tokens)"
+          },
+          "data_description": {
+            "top_p": "Leave empty for the default. On an OpenAI-compatible server, empty keeps the model's own value. Not sent to OpenAI reasoning models (GPT-5, the o-series, Responses API models) or to a Gemini 3 model at its default temperature.",
+            "fallback_provider_ids": "Ordered list of fallback providers. The first available provider is used if the primary fails.",
+            "reasoning": "Controls model thinking for the selected chat model. Provider default leaves the server/model behavior unchanged; Off and On set it explicitly; effort levels are passed to providers that support them. Settings are remembered per model name, so switching models restores each model's configuration.",
+            "reasoning_budget": "Optional thinking-token budget for providers that support one (OpenAI-compatible servers such as llama.cpp, Gemini, Anthropic). Leave empty for the provider default."
+          }
+        },
+        "database": {
+          "title": "Database setup",
+          "description": "Enter the necessary parameters for the database.",
+          "data": {
+            "username": "Database username",
+            "password": "Database password",
+            "host": "Database host",
+            "port": "Database port (optional)",
+            "db_name": "Database name",
+            "db_params": "Database connection params (optional)"
+          }
+        },
+        "instructions": {
+          "title": "Add a model provider",
+          "description": "No model provider is configured yet. Add one from **Model Provider**."
+        }
+      }
+    },
+    "hga_new": {
+      "entry_type": "service",
+      "initiate_flow": {
+        "user": "Add HGA NEW (ICEMAN)",
+        "reconfigure": "Reconfigure HGA NEW"
+      },
+      "abort": {
+        "already_configured": "HGA NEW is already configured. Reconfigure the existing one instead.",
+        "reconfigure_successful": "HGA NEW configuration updated."
+      },
+      "error": {
+        "cannot_connect": "Cannot reach the OpenCode app at this URL. Check the URL and the app's LAN server settings, or tick \"Skip connection test\".",
+        "invalid_auth": "OpenCode refused the password (user opencode).",
+        "invalid_url": "Enter a URL starting with http:// or https://.",
+        "password_too_short": "The OpenCode LAN password has at least 16 characters."
+      },
+      "step": {
+        "user": {
+          "title": "HGA NEW: connect ICEMAN to OpenCode",
+          "description": "ICEMAN uses OpenCode's free models (iceman-free first, big-pickle as fallback). They are only available through the OpenCode app, so HGA NEW talks to the app's LAN server. During a model's free period the provider may keep and use what is sent to it; ICEMAN sends only the state of the entities named in a task. HGA NEW starts in observe mode: nothing is switched until an admin sets execute mode.",
+          "data": {
+            "opencode_url": "OpenCode server URL",
+            "opencode_password": "OpenCode LAN password",
+            "primary_model": "Primary model",
+            "fallback_model": "Fallback model",
+            "max_actions_per_hour": "Most actions per hour",
+            "skip_connection_test": "Skip connection test"
+          },
+          "data_description": {
+            "opencode_url": "The app's server URL (its \"OpenCode server URL\" option), without a path.",
+            "opencode_password": "The app's \"LAN password\". Leave empty when reconfiguring to keep the stored one.",
+            "primary_model": "OpenCode model id, e.g. iceman-free.",
+            "fallback_model": "Used when the primary is busy or unavailable, e.g. big-pickle. Empty for none.",
+            "max_actions_per_hour": "The Tool Gateway refuses further actions in the same hour.",
+            "skip_connection_test": "Save without contacting OpenCode (for example while Home Assistant cannot reach it yet)."
+          }
+        },
+        "reconfigure": {
+          "title": "HGA NEW: OpenCode connection",
+          "description": "ICEMAN uses OpenCode's free models (iceman-free first, big-pickle as fallback). They are only available through the OpenCode app, so HGA NEW talks to the app's LAN server. During a model's free period the provider may keep and use what is sent to it; ICEMAN sends only the state of the entities named in a task. HGA NEW starts in observe mode: nothing is switched until an admin sets execute mode.",
+          "data": {
+            "opencode_url": "OpenCode server URL",
+            "opencode_password": "OpenCode LAN password",
+            "primary_model": "Primary model",
+            "fallback_model": "Fallback model",
+            "max_actions_per_hour": "Most actions per hour",
+            "skip_connection_test": "Skip connection test"
+          },
+          "data_description": {
+            "opencode_url": "The app's server URL (its \"OpenCode server URL\" option), without a path.",
+            "opencode_password": "The app's \"LAN password\". Leave empty when reconfiguring to keep the stored one.",
+            "primary_model": "OpenCode model id, e.g. iceman-free.",
+            "fallback_model": "Used when the primary is busy or unavailable, e.g. big-pickle. Empty for none.",
+            "max_actions_per_hour": "The Tool Gateway refuses further actions in the same hour.",
+            "skip_connection_test": "Save without contacting OpenCode (for example while Home Assistant cannot reach it yet)."
+          }
+        }
+      }
+    }
+  },
+  "selector": {
+    "setup_mode": {
+      "options": {
+        "basic": "Basic setup",
+        "advanced": "Advanced setup"
+      }
+    },
+    "db_params": {
+      "fields": {
+        "key": {
+          "name": "Key",
+          "description": "Connection parameter name (for example: sslmode, connect_timeout)"
+        },
+        "value": {
+          "name": "Value",
+          "description": "Connection parameter value (for example: disable, 30)"
+        }
+      }
+    },
+    "stt_request_format": {
+      "options": {
+        "multipart": "Multipart upload (default)",
+        "json_base64": "JSON with base64 audio"
+      }
+    },
+    "voice_ack_timing": {
+      "options": {
+        "turn_start": "As soon as the agent starts",
+        "tool_call": "Before the first tool call"
+      }
+    },
+    "sentinel_autonomy_level": {
+      "options": {
+        "0": "0 – Passive (no finding alerts)",
+        "1": "1 – Notify (default)",
+        "2": "2 – Notify (automatic actions: dry run only)",
+        "3": "3 – Notify (automatic actions: dry run only)"
+      }
+    },
+    "sentinel_auto_execute_allowed_services": {
+      "options": {
+        "switch_turn_off": "Turn off a listed plug left on while everyone is away (switch.turn_off)"
+      }
+    }
+  },
+  "exceptions": {
+    "invalid_config_entry": {
+      "message": "Invalid config entry provided. Got {config_entry}"
+    },
+    "pgvector_not_permitted": {
+      "message": "The pgvector extension is not enabled in PostgreSQL database {database}, and user {user} is not allowed to enable it. Enable it once as a superuser, connected to {database}: CREATE EXTENSION IF NOT EXISTS vector; then reload the integration. {user} does not need to be a superuser itself. If you already enabled pgvector, check that it was in {database}: an extension applies only to the database it was created in."
+    },
+    "pgvector_not_available": {
+      "message": "The PostgreSQL server holding database {database} does not have the pgvector extension installed. Run PostgreSQL with pgvector (the PostgreSQL with pgvector app, or an image such as pgvector/pgvector), then reload the integration."
+    },
+    "database_unreachable": {
+      "message": "Cannot reach the PostgreSQL database yet: {error}. Home Assistant will keep retrying; check that the database is running and that the Database settings (host, port, user, password, database name) are correct."
+    },
+    "database_file_missing": {
+      "message": "The PostgreSQL server could not load an extension library: {error}. This usually means a PostgreSQL upgrade on the database server removed the pgvector library while the extension stayed enabled. Reinstall pgvector for the server's PostgreSQL version. Home Assistant will keep retrying, and the integration starts on its own once the server can load the library."
+    },
+    "database_invalid_settings": {
+      "message": "The Database settings were rejected before connecting: {error}. Fix the extra connection parameters (or other Database settings) in the Database subentry; the integration reloads when you save them."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Home Generative Agent Options",
+        "description": "Configure global behavior and prompts.",
+        "data": {
+          "face_api_url": "Face recognition API URL (optional)",
+          "prompt": "Instructions",
+          "vlm_response_language": "Camera description language (optional)",
+          "vlm_prompt_extra": "Additional camera analysis instructions (optional)",
+          "llm_hass_api": "Control Home Assistant",
+          "video_analyzer_mode": "Video analyzer mode",
+          "video_analyzer_uniqueness_enabled": "Enable perceptual-hash frame filter (dHash)",
+          "video_analyzer_event_recording_enabled": "Analyze Ring event recordings (ring-mqtt, Ring Protect)",
+          "video_analyzer_motion_camera_map": "Motion sensor → camera overrides (optional)",
+          "notify_service": "Video Analyzer Notify Service (optional)",
+          "video_analyzer_notification_cooldown_s": "Camera notification cooldown (seconds)",
+          "video_analyzer_house_notification_cooldown_s": "House notification cooldown (seconds)",
+          "face_recognition": "Enable face recognition",
+          "manage_context_with_tokens": "Context management method",
+          "max_tokens_in_context": "Max tokens in chat context",
+          "max_messages_in_context": "Max messages in chat context",
+          "critical_action_pin_enabled": "Require critical action PIN",
+          "critical_action_pin": "Critical action PIN (required to unlock/arm/open sensitive devices)",
+          "schema_first_yaml": "Schema-first JSON for YAML requests",
+          "stt_filters_section": "Speech input filters",
+          "stt_hallucination_patterns": "Ignored STT substrings",
+          "stt_hallucination_exact_patterns": "Ignored exact STT phrases",
+          "voice_tool_acknowledgement": "Spoken acknowledgement (voice only)",
+          "voice_tool_acknowledgement_timing": "When to speak the acknowledgement",
+          "speaker_sensors": "Speaker recognition sensors",
+          "memory_max_per_person": "Max memories per person",
+          "tool_retrieval_limit": "Tool retrieval limit",
+          "tool_relevance_threshold": "Tool relevance threshold",
+          "tool_exclusions": "Excluded tools",
+          "tool_inclusions": "Always-included tools"
+        },
+        "data_description": {
+          "prompt": "Instruct how the LLM should respond. This can be a template.",
+          "vlm_response_language": "Language for VLM camera image descriptions, e.g. 'Czech'. Leave empty for English. The internal 'Scene unchanged.' reply always stays in English.",
+          "vlm_prompt_extra": "Extra instructions appended to the VLM camera analysis prompt, e.g. 'Ignore cars in the driveway'. They never replace the built-in rules.",
+          "video_analyzer_notification_cooldown_s": "0 turns it off. After a camera notification sounds, later ones from that camera within this many seconds (600 at most) replace the same notification quietly with the latest caption and image, instead of sounding again. With face recognition on, the first unknown person in that period still sounds. Works only with a single companion-app notify service (notify.mobile_app_...).",
+          "video_analyzer_house_notification_cooldown_s": "0 turns it off. One event seen by several cameras makes each camera notify. After a camera notification sounds, a notification from any camera within this many seconds (60 at most) still posts its own card, but quietly, and that camera then stays quiet for its camera notification cooldown, or this many seconds if longer, counted from that sound. With the camera cooldown off, every camera, including the one that sounded, is quiet for this many seconds. With face recognition on, the first unknown person in that period still sounds. Start around 15 seconds: each camera's video is analyzed separately, so one event can reach the cameras 10 to 30 seconds apart. Works only with a single companion-app notify service (notify.mobile_app_...); verified on iOS only.",
+          "schema_first_yaml": "When enabled, YAML requests are answered with strict JSON that is converted to YAML.",
+          "stt_hallucination_patterns": "One substring per line. If an STT transcript contains any entry, it is ignored before the LLM runs. Matching is case-insensitive.",
+          "stt_hallucination_exact_patterns": "One phrase per line. If the entire STT transcript equals any entry, it is ignored before the LLM runs. Matching is case-insensitive.",
+          "voice_tool_acknowledgement": "Said by a voice satellite while the agent works on a request, so a slow question is not met with silence (for example \"One moment.\"). Only on voice turns, at most once per reply; the next option sets when. Needs HGA's text-to-speech engine or another streaming one. Write it in your assistant's language. Leave empty to turn it off.",
+          "voice_tool_acknowledgement_timing": "As soon as the agent starts covers the whole wait, including a local model's time before its first word, but is also said before a reply that needs no tools (so prefer neutral wording such as \"One moment.\"). Before the first tool call is said only on turns that use tools, after the model has started.",
+          "speaker_sensors": "Sensors that name the person a voice satellite recognized, from any integration (for example the “Speaker” sensor of Pulsar). Each sensor must belong to the satellite's device and applies only to requests from it. The agent is told who is speaking, for personalization only, and each voice keeps its own history; a voice whose name matches a person also uses that person's memories. Leave empty to turn it off.",
+          "memory_max_per_person": "How many long-term memories one person may keep. 0 means unlimited. At the limit the assistant says it is full and saves nothing new; updating an existing memory still works. Manage memories with the HGA memory card.",
+          "tool_retrieval_limit": "The maximum number of tools to retrieve based on semantic similarity to the user's query.",
+          "tool_relevance_threshold": "The minimum semantic similarity score (0.0 to 1.0) required for a tool to be retrieved.",
+          "tool_exclusions": "Tools ticked here are never offered to the model and never executed, even if it asks for one by name. Leave empty to expose every tool of every selected API. Tools a server adds later are available by default.",
+          "tool_inclusions": "Tools ticked here are always offered to the model: they are appended after vector-based tool retrieval, on top of the retrieval limit. Useful for general-purpose tools, such as web search, that similarity search may not select. The model still decides whether to use them. A tool cannot be both excluded and always included.",
+          "video_analyzer_uniqueness_enabled": "Skip visually near-identical frames before VLM analysis. Warning: enabling this removes inter-frame motion context that the summary model uses to narrate movement. Only enable if a static scene generates excessive duplicates and you accept that motion continuity may be lost.",
+          "video_analyzer_event_recording_enabled": "When a ring-mqtt event_select entity publishes a signed recordingUrl with a new eventId, download the event's MP4, extract up to 8 frames with ffmpeg and analyze those instead of the retained interval snapshot, which on battery cameras can be up to 10 minutes older than the event. Needs a Ring Protect subscription (cameras without a recordingUrl keep using snapshots) and the ffmpeg binary the official Home Assistant image ships.",
+          "video_analyzer_motion_camera_map": "One override per line: binary_sensor.X_motion: camera.Y — use this when automatic resolution picks the wrong camera. Leave blank to rely on device-based and name-based resolution."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Can't reach the service. Check keys/URLs and try again.",
+      "invalid_pin": "PIN must be 4-10 digits.",
+      "llm_api_required": "Select at least one API. The agent needs an LLM API to answer.",
+      "llm_api_admin_only": "Every selected API is for admin users only, so a voice satellite or a user who is not an admin would get no answer. Select Assist or another API as well.",
+      "pin_required": "Enter a PIN, or turn off the critical action PIN.",
+      "tool_excluded_and_included": "A tool cannot be both excluded and always included. Remove it from one of the two lists.",
+      "unknown": "Unexpected error."
+    }
+  },
+  "issues": {
+    "database_not_configured": {
+      "title": "Home Generative Agent is running without a database",
+      "description": "This entry has no Database subentry, so it is running with in-memory storage only. Conversation history is lost on every reload or restart, long-term memory (conversation summaries, camera activity recall, alarm-arming consent) and face recognition (the person gallery) are unavailable, and the Sentinel baseline anomaly detector is off. Sentinel rules, notifications, and the audit trail keep working.\n\nThe Database subentry is created by **+ Setup** on the integration page: **Basic** creates it with the recommended defaults if it can connect to them, and **Advanced** ends with a **Database setup** step that tests the connection before saving. This state is reached by not running **+ Setup** after adding the integration, by **Basic** setup when it could not connect to the default database, or by closing the Advanced wizard at that final step (the features are saved before it, so the entry still loads).\n\nTo fix it, open **Settings → Devices & services → Home Generative Agent**, click **+ Setup**, choose **Advanced**, step through the features, and complete the **Database setup** form. With the bundled PostgreSQL with pgvector app the defaults (`localhost`, port `5432`, database `ha_db`, user `ha_user`) are correct. This issue clears as soon as the entry loads with a Database subentry."
+    },
+    "pin_bypassed_by_local_intents": {
+      "title": "Critical action PIN is not protecting spoken commands",
+      "description": "Affected voice assistant pipelines: {pipelines}.\n\nThese use Home Generative Agent as their conversation agent and have **Prefer handling commands locally** enabled. Home Assistant then matches simple commands against its own built-in sentences and runs them itself, unlocking a lock included, before the agent is ever called. The agent never sees the command, so the critical action PIN cannot hold it for confirmation.\n\nTo fix it, open **Settings → Voice assistants**, edit each pipeline listed above and turn **Prefer handling commands locally** off.\n\nIf a lock or cover should never be voice-operable at all, also stop exposing it under **Settings → Voice assistants → Expose**. That is the only control that covers sentence triggers and non-agent paths as well."
+    },
+    "unknown_person_rules_inert_no_face": {
+      "title": "Sentinel's unknown-person rules cannot fire",
+      "description": "Affected rules:\n\n{rules}\n\n**Why this is showing:** face recognition is switched off, so nothing produces the result these rules need.\n\n**To turn it on:** set the face-service URL and enable face recognition in the integration's options, make sure the entry has a Database subentry (the person gallery lives there), and set a video analyzer mode — faces are only recognised while the analyzer is processing snapshots. The notice clears on the next reload once it works.\n\nThese rules trigger only on a face-recognition result saying a person was seen but not recognised, and only the face-recognition pipeline produces it. Nothing errors and nothing is logged when it is missing, and the rules still count as active on the `sentinel_health` sensor, because from Sentinel's side they simply never match.\n\nSentinel's other rules are unaffected: unlocked locks, open entries, appliance and battery checks, and the Home Assistant & network security audit.\n\n**For camera coverage without face recognition**, approve a `motion_detected_*` rule from Sentinel's rule discovery — those alert on motion while nobody is home, or at night, and need no face service.\n\nIf you meant to run without these rules, ignore this notice — it is a statement about coverage, not a fault."
+    },
+    "unknown_person_rules_inert_no_gallery": {
+      "title": "Sentinel's unknown-person rules cannot fire",
+      "description": "Affected rules:\n\n{rules}\n\n**Why this is showing:** face recognition is switched on, but this entry has no database, so there is no person gallery to recognise anyone against. Face recognition is disabled at startup as a result.\n\n**To fix it:** add a Database subentry with **+ Setup** on the integration page. Baseline anomaly detection is off for the same reason and will start working again too. The notice clears on the next reload.\n\nThese rules trigger only on a face-recognition result saying a person was seen but not recognised, and only the face-recognition pipeline produces it. Nothing errors and nothing is logged when it is missing, and the rules still count as active on the `sentinel_health` sensor, because from Sentinel's side they simply never match.\n\nSentinel's other rules are unaffected: unlocked locks, open entries, appliance and battery checks, and the Home Assistant & network security audit.\n\n**For camera coverage without face recognition**, approve a `motion_detected_*` rule from Sentinel's rule discovery — those alert on motion while nobody is home, or at night, and need no face service.\n\nIf you meant to run without these rules, ignore this notice — it is a statement about coverage, not a fault."
+    },
+    "unknown_person_rules_inert_no_analyzer": {
+      "title": "Sentinel's unknown-person rules cannot fire",
+      "description": "Affected rules:\n\n{rules}\n\n**Why this is showing:** face recognition is switched on and the database is present, but the video analyzer is turned off. Faces are only recognised while the analyzer is processing camera snapshots, so nothing ever produces the result.\n\n**To fix it:** set a video analyzer mode other than *disable* in the integration's options. The notice clears on the next reload.\n\nThese rules trigger only on a face-recognition result saying a person was seen but not recognised, and only the face-recognition pipeline produces it. Nothing errors and nothing is logged when it is missing, and the rules still count as active on the `sentinel_health` sensor, because from Sentinel's side they simply never match.\n\nSentinel's other rules are unaffected: unlocked locks, open entries, appliance and battery checks, and the Home Assistant & network security audit.\n\n**For camera coverage without face recognition**, approve a `motion_detected_*` rule from Sentinel's rule discovery — those alert on motion while nobody is home, or at night, and need no face service.\n\nIf you meant to run without these rules, ignore this notice — it is a statement about coverage, not a fault."
+    },
+    "ollama_embedding_model_missing": {
+      "title": "Ollama embedding model {model} is not installed",
+      "description": "Home Generative Agent creates embeddings on Ollama with **{model}**, but Ollama at {url} does not have that model, so embedding requests there fail. Each request then moves on to the next embedding provider in the fallback chain, if one is configured; a fallback with a different embedding model makes memory search less accurate. When that server is the primary and no other provider can embed, long-term memory search returns nothing and tool retrieval falls back to keyword matching, so the agent may say it cannot see tools or scripts you have exposed to it. On a fallback server, the chain skips it, so it gives no cover when the primary is down.\n\nTo fix it, run `ollama pull {model}` on each server listed. If Ollama is the provider of the **Embeddings** feature (**Settings → Devices & services → Home Generative Agent**), you can instead pick a model that is installed there. Then reload the integration; this issue clears on the first reload after the model is installed."
+    },
+    "ollama_embedding_dims_mismatch": {
+      "title": "Ollama embedding model {model} has the wrong vector size",
+      "description": "Home Generative Agent creates embeddings on Ollama with **{model}**, which produces {dims}-dimension vectors on {url}. The memory store was created for {expected}-dimension vectors and keeps that size, so every embedding write fails. Long-term memory search returns nothing and tool retrieval falls back to keyword matching, so the agent may say it cannot see tools or scripts you have exposed to it.\n\nTo fix it, choose an embedding model that produces {expected}-dimension vectors in the **Embeddings** feature (**Settings → Devices & services → Home Generative Agent**) and pull it on the server; the configuration docs list common Ollama embedding models by size. Then reload the integration; this issue clears on the first reload after the change."
+    },
+    "ollama_fallback_embedding_dims_mismatch": {
+      "title": "Ollama embedding fallback {model} has the wrong vector size",
+      "description": "The **Embeddings** feature falls back to Ollama at {url}, which embeds with **{model}** and produces {dims}-dimension vectors there. The memory store was created for {expected}-dimension vectors and keeps that size, so if this fallback takes over, its embedding writes fail and long-term memory search and tool retrieval stop working until the primary provider is back.\n\nThe primary's copy of **{model}** has the right size, so that server has a different build of it: run `ollama pull {model}` there so the two match, or remove that server from the fallback providers of the **Embeddings** feature (**Settings → Devices & services → Home Generative Agent**). Then reload the integration; this issue clears on the first reload after the change."
+    },
+    "embedding_dims_mismatch": {
+      "title": "Embedding provider {providers} has the wrong vector size",
+      "description": "The **Embeddings** feature embeds with **{providers}**, which produces {dims}-dimension vectors. The memory store was created for {expected}-dimension vectors and keeps that size, so every embedding write fails: long-term memory search returns nothing and tool retrieval falls back to keyword matching.\n\nTo fix it, either:\n- choose a provider or model that produces {expected}-dimension vectors in the **Embeddings** feature (**Settings → Devices & services → Home Generative Agent**); or\n- move the memory store to this provider's size (sizes above 2000 cannot be stored): for an OpenAI-compatible provider, first set its embedding dimensions setting (`openai_compatible_embedding_dims`) to {dims} (other providers always use {default_dims}); then drop the `store_vectors` table in the database (`DROP TABLE store_vectors;`) and reload the integration, which creates it again at that size. Existing memories and camera captions stay stored but no longer show up in search, since nothing embeds them again.\n\nThis issue clears on the first reload after the change."
+    },
+    "embedding_fallback_other_model": {
+      "title": "Embedding fallback {providers} is not used",
+      "description": "The **Embeddings** feature lists **{providers}** as a fallback for the primary provider **{primary}**, but only another Ollama server, behind an Ollama primary, can be an embedding fallback. The memory store holds one model's vectors: every Ollama server embeds with the same configured model, and Home Generative Agent checks that each one holds the same build of it. Any other fallback either adds no failover or could mix models in the store. A second OpenAI or Gemini provider shares the primary's client and settings, so it would only call the primary again. Another OpenAI-compatible server can serve other weights under the same model name, and a provider of another type embeds with a different model; mixed models make memory search return wrong results, or fail every write when the vector sizes differ. Home Generative Agent therefore leaves it out: if the primary provider is down, memory search and tool retrieval stop working until it is back.\n\nTo clear this issue, open the **Embeddings** feature (**Settings → Devices & services → Home Generative Agent**) and save it: {providers} is no longer offered as a fallback, so saving removes it. This issue clears on the first reload after the change."
+    },
+    "embedding_model_changed": {
+      "title": "Memory store holds another embedding model's vectors",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Re-embed the memory store with {current}",
+            "description": "The memory store's vectors (memories, camera captions, the tool index) were made with **{recorded}**, but Home Generative Agent now embeds with **{current}**. Vectors of different models cannot be compared, so memory search returns wrong results until the store is re-embedded.\n\nSubmit to re-embed every stored vector with {current}. It runs in the background and pauses after each batch for as long as the batch took, leaving the server time for conversations, so a large store can take many hours (about one embedding call per 64 stored memories and captions). Memory search and saving keep working meanwhile. A restart or reload resumes it where it stopped, the log shows its progress, and if it stops (the provider stays down, for example) this issue comes back so you can start it again. Once it finishes, the store is recorded as {current}'s.\n\nSwitching the Embeddings feature (or the provider's embedding model) back does not clear this issue: memories and captions saved since the change were embedded with {current}, so the store needs re-embedding either way. To go back, switch back, reload, and submit this repair then, which re-embeds the store with the model you switched back to."
+          }
+        },
+        "abort": {
+          "not_ready": "The re-embed cannot start: Home Generative Agent is not loaded or has no database, its embedding provider is not answering, or its Ollama server does not say which build of the model it serves. Try again once that is fixed."
+        }
+      }
+    },
+    "embedding_fallback_other_build": {
+      "title": "Embedding fallback {providers} holds another build of {model}",
+      "description": "The Ollama server of the embedding fallback **{providers}** holds a different build of **{model}** (another pull or quantization) than the primary provider **{primary}** (or, while the primary is down, than the build the memory store was filled with). Different builds embed differently, so Home Generative Agent leaves this fallback out: mixing their vectors would make memory search return wrong results.\n\nTo use it again, pull the same build on both servers (for example run `ollama pull {model}` on each) and reload Home Generative Agent. This issue clears on a reload that reads both builds and finds them the same."
+    },
+    "embedding_fallback_held_unread": {
+      "title": "Embedding fallback {providers} can't stand in for the primary",
+      "description": "Home Generative Agent can't read which build of **{model}** the Ollama server of the embedding fallback **{providers}** holds: it didn't answer, or it doesn't name its weights in `/api/show` (some Ollama-compatible proxies don't). A fallback of another build would mix models in the memory store, so this one stays held: while the primary **{primary}** is down, saving memories and camera captions fails, and memory search falls back to recent memories.\n\nTo use it, point the fallback at a server that answers and names its weights (a plain Ollama server does), holding the same build of {model} as the primary (for example run `ollama pull {model}` on each). This issue clears once its build is read and matches, which is checked each time the primary fails and on a reload."
+    },
+    "embedding_fallback_held_no_reference": {
+      "title": "Embedding fallback {providers} has no build to be compared with",
+      "description": "Home Generative Agent can't compare the build of **{model}** the embedding fallback **{providers}** holds with the memory store's: the build the primary **{primary}** serves is unknown (it was down at startup, or its server doesn't name its weights in `/api/show`), and the store's record names no build the fallback's matches. A fallback of another build would mix models in the memory store, so this one stays held: while the primary is down, saving memories and camera captions fails, and memory search falls back to recent memories.\n\nTo use it, pull the same build on both servers (for example run `ollama pull {model}` on each), use servers that name their weights (a plain Ollama server does), and reload Home Generative Agent once the primary is back. If the primary answered at startup, its build is read again every 5 minutes, and the fallback is checked as soon as it is read; this issue then clears."
+    },
+    "llm_api_admin_only_selection": {
+      "title": "The agent's selected LLM APIs load for admin users only",
+      "description": "The **Control Home Assistant** selection holds only {apis}, which Home Assistant loads only for a conversation started by an admin user. A voice satellite, an automation, or a user who is not an admin gets \"No LLM APIs could be loaded\".\n\nTo fix it, open **Settings → Devices & services → Home Generative Agent → Configure** and also select **Assist** or another API under **Control Home Assistant**. This issue clears when the entry reloads with a selection every conversation can load."
+    },
+    "retired_openai_model": {
+      "title": "A feature runs an OpenAI model that OpenAI is shutting down",
+      "description": "On the date shown, OpenAI starts rejecting every request to these models, and the feature stops working:\n\n{features}\n\nEach line names the feature, the model it runs now, the model to pick instead, and OpenAI's shutdown date. Setup saved the default model of the time into each feature, so updating Home Generative Agent did not change it.\n\nTo fix it, open **Settings → Devices & services → Home Generative Agent**, open each feature listed (for example **Conversation**), and pick the model shown after the arrow. This issue clears when the entry reloads with no feature on these models."
+    },
+    "retired_openai_model_shut_down": {
+      "title": "A feature's OpenAI model has been shut down: its requests are failing",
+      "description": "OpenAI has shut these models down and now rejects every request to them, so these features are not working:\n\n{features}\n\nEach line names the feature, the model it runs, the model to pick instead, and the date OpenAI shut it down.\n\nTo fix it, open **Settings → Devices & services → Home Generative Agent**, open each feature listed (for example **Conversation**), and pick the model shown after the arrow. This issue clears when the entry reloads with no feature on these models."
+    },
+    "retired_openai_compatible_model": {
+      "title": "A feature on an OpenAI-compatible provider runs an OpenAI model that OpenAI is shutting down",
+      "description": "These features, or their fallbacks, reach OpenAI's own API through a provider of type **OpenAI Compatible**, with a model OpenAI stops serving on the date shown:\n\n{features}\n\nEach line names the feature and its provider (in parentheses, or after ↪ when the provider is the feature's fallback), the model it runs, the model to pick instead, and OpenAI's shutdown date. A provider of type OpenAI Compatible always uses Chat Completions, while the GPT-6 models need OpenAI's Responses API for tool calls with reasoning, and only a provider of type **OpenAI** uses it. So picking the new model on the same provider is not enough.\n\nTo fix it, open **Settings → Devices & services → Home Generative Agent** and add a Model Provider of type **OpenAI** with your API key, if you have none. Then open each feature listed (for example **Conversation**), choose that provider in place of the one in parentheses, and pick the model shown after the arrow. For a line with ↪, set the feature's fallbacks so the provider after ↪ is not among them, or delete that provider. A feature you turned off still runs its model on the provider setup picks for it, and a feature with no provider chosen falls back to any capable provider: add the feature back, or choose its provider and fallbacks, or delete the listed provider. This issue clears when the entry reloads with no feature on these models."
+    },
+    "retired_openai_compatible_model_shut_down": {
+      "title": "A feature on an OpenAI-compatible provider runs an OpenAI model that has been shut down: its requests are failing",
+      "description": "OpenAI has shut these models down and now rejects every request to them, so these features, or their fallbacks, are not working. They reach OpenAI's own API through a provider of type **OpenAI Compatible**:\n\n{features}\n\nEach line names the feature and its provider (in parentheses, or after ↪ when the provider is the feature's fallback), the model it runs, the model to pick instead, and the date OpenAI shut it down. A provider of type OpenAI Compatible always uses Chat Completions, while the GPT-6 models need OpenAI's Responses API for tool calls with reasoning, and only a provider of type **OpenAI** uses it. So picking the new model on the same provider is not enough.\n\nTo fix it, open **Settings → Devices & services → Home Generative Agent** and add a Model Provider of type **OpenAI** with your API key, if you have none. Then open each feature listed (for example **Conversation**), choose that provider in place of the one in parentheses, and pick the model shown after the arrow. For a line with ↪, set the feature's fallbacks so the provider after ↪ is not among them, or delete that provider. A feature you turned off still runs its model on the provider setup picks for it, and a feature with no provider chosen falls back to any capable provider: add the feature back, or choose its provider and fallbacks, or delete the listed provider. This issue clears when the entry reloads with no feature on these models."
+    },
+    "retired_openai_model_proxy": {
+      "title": "A feature may run an OpenAI model that OpenAI is shutting down",
+      "description": "These features run on an OpenAI-compatible server, under the name of a model that OpenAI shuts down, or has shut down, on the date shown:\n\n{features}\n\nIf that server forwards requests to OpenAI (for example LiteLLM or OpenRouter), its requests to these models fail from that date. Home Generative Agent cannot tell from here. A server that serves a model of its own under this name is not affected, and Azure OpenAI retires models on its own dates.\n\nEach line names the feature, the model it runs now, the OpenAI model to pick instead, and OpenAI's shutdown date. If the server forwards to OpenAI, open **Settings → Devices & services → Home Generative Agent**, open each feature listed (for example **Conversation**), and pick the model shown after the arrow, under the name your server gives it. A provider of type OpenAI Compatible always uses Chat Completions, and the GPT-6 models need OpenAI's Responses API for tool calls with reasoning, so for **Conversation** a provider of type **OpenAI** may be needed. If the server does not forward to OpenAI, choose **Ignore**. This issue clears when no feature runs these model names on a compatible server."
+    },
+    "retired_openai_tts_model": {
+      "title": "A text-to-speech provider uses an OpenAI speech model that OpenAI is shutting down",
+      "description": "On the date shown, OpenAI starts rejecting every request to these speech models, and these text-to-speech providers stop speaking:\n\n{features}\n\nEach line names the TTS provider, the model it uses, and OpenAI's shutdown date. OpenAI's replacement runs only on its Realtime API, which Home Generative Agent's text-to-speech does not use yet, so there is no other OpenAI model to pick.\n\nTo keep speech working, open **Settings → Devices & services → Home Generative Agent**, add a TTS provider of type **Local** (for example a Speaches server with Kokoro), and select it under **Settings → Voice assistants** in each Assist pipeline that uses the providers listed. Then delete each provider listed (open it under Home Generative Agent and choose **Delete**). This issue clears as soon as no TTS provider that calls OpenAI uses these models."
+    },
+    "retired_openai_tts_model_shut_down": {
+      "title": "A text-to-speech provider's OpenAI speech model has been shut down: it is not speaking",
+      "description": "OpenAI has shut these speech models down and now rejects every request to them, so these text-to-speech providers are not speaking:\n\n{features}\n\nEach line names the TTS provider, the model it uses, and the date OpenAI shut it down. OpenAI's replacement runs only on its Realtime API, which Home Generative Agent's text-to-speech does not use yet, so there is no other OpenAI model to pick.\n\nTo restore speech, open **Settings → Devices & services → Home Generative Agent**, add a TTS provider of type **Local** (for example a Speaches server with Kokoro), and select it under **Settings → Voice assistants** in each Assist pipeline that uses the providers listed. Then delete each provider listed (open it under Home Generative Agent and choose **Delete**). This issue clears as soon as no TTS provider that calls OpenAI uses these models."
+    }
+  }
+}

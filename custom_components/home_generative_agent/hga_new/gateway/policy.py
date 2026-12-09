@@ -1,0 +1,108 @@
+"""
+Which permission level and risk each tool needs.
+
+Rules match ``domain.service`` first, then ``domain.*``. Anything unmatched
+needs APPROVAL_REQUIRED: an agent can never act on an unknown tool on its own
+grant. Protected entities are refused outright, whatever the grant (spec:
+WiZ lights and the Cambridge amplifier automation stay untouched).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from fnmatch import fnmatchcase
+from typing import TYPE_CHECKING
+
+from ..types import PermissionLevel, Risk  # noqa: TID252
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+P = PermissionLevel
+
+
+@dataclass(frozen=True, slots=True)
+class ToolRule:
+    """Required level and risk for one tool pattern."""
+
+    level: PermissionLevel
+    risk: Risk
+
+
+_CONTROL = ToolRule(P.CONTROLLED_EXECUTION, Risk.LOW)
+_CONTROL_MED = ToolRule(P.CONTROLLED_EXECUTION, Risk.MEDIUM)
+_APPROVAL_HIGH = ToolRule(P.APPROVAL_REQUIRED, Risk.HIGH)
+_APPROVAL_CRIT = ToolRule(P.APPROVAL_REQUIRED, Risk.CRITICAL)
+_ADMIN = ToolRule(P.ADMINISTRATIVE, Risk.CRITICAL)
+
+DEFAULT_RULES: dict[str, ToolRule] = {
+    "light.*": _CONTROL,
+    "switch.turn_on": _CONTROL_MED,
+    "switch.turn_off": _CONTROL_MED,
+    "switch.toggle": _CONTROL_MED,
+    "fan.*": _CONTROL,
+    "humidifier.*": _CONTROL,
+    "climate.*": _CONTROL_MED,
+    "media_player.*": _CONTROL,
+    "music_assistant.*": _CONTROL,
+    "notify.*": ToolRule(P.RECOMMENDATION, Risk.LOW),
+    "persistent_notification.create": ToolRule(P.RECOMMENDATION, Risk.LOW),
+    "scene.turn_on": _CONTROL_MED,
+    "cover.*": _APPROVAL_HIGH,
+    "valve.*": _APPROVAL_HIGH,
+    "vacuum.*": _CONTROL_MED,
+    "lock.*": _APPROVAL_CRIT,
+    "alarm_control_panel.*": _APPROVAL_CRIT,
+    "siren.*": _APPROVAL_CRIT,
+    "camera.*": _APPROVAL_HIGH,
+    "automation.*": _ADMIN,
+    "script.*": _ADMIN,
+    "scene.create": _ADMIN,
+    "scene.apply": _ADMIN,
+    "homeassistant.*": _ADMIN,
+    "hassio.*": _ADMIN,
+    "recorder.*": _ADMIN,
+    "input_boolean.*": _ADMIN,
+    "input_number.*": _ADMIN,
+    "input_select.*": _ADMIN,
+    "input_text.*": _ADMIN,
+    "input_datetime.*": _ADMIN,
+    "shell_command.*": _ADMIN,
+    "rest_command.*": _ADMIN,
+    "python_script.*": _ADMIN,
+}
+
+UNKNOWN_RULE = _APPROVAL_HIGH
+
+# Entities and patterns no agent may act on (spec section 31).
+DEFAULT_PROTECTED: tuple[str, ...] = (
+    "light.wiz_*",
+    "automation.gha_pojacalo_prema_stanju_strimera_cambridge_axn10",
+)
+
+
+class ToolPolicy:
+    """Rules plus protected entities; both overridable from configuration."""
+
+    def __init__(
+        self,
+        rules: dict[str, ToolRule] | None = None,
+        protected: Iterable[str] = DEFAULT_PROTECTED,
+    ) -> None:
+        """Merge ``rules`` over the defaults."""
+        self._rules = {**DEFAULT_RULES, **(rules or {})}
+        self._protected = tuple(protected)
+
+    def rule_for(self, domain: str, service: str) -> ToolRule:
+        """Return the rule for ``domain.service``."""
+        return (
+            self._rules.get(f"{domain}.{service}")
+            or self._rules.get(f"{domain}.*")
+            or UNKNOWN_RULE
+        )
+
+    def protected_hits(self, entity_ids: Iterable[str]) -> list[str]:
+        """Return the entities that match a protected pattern."""
+        return [
+            e for e in entity_ids if any(fnmatchcase(e, p) for p in self._protected)
+        ]

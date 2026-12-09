@@ -1,0 +1,429 @@
+# ruff: noqa: S101, S105, ANN202, ARG001
+"""
+HGA NEW wired into Home Assistant: subentry flow, services, status sensor.
+
+End to end inside a test Home Assistant: service call -> ICEMAN -> real HTTP
+to a local fake OpenCode V2 server -> plan -> Tool Gateway -> HA service ->
+verified state. The OpenCode server is simulated; Home Assistant is real.
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+from typing import Any
+
+import pytest
+from aiohttp import web
+from aiohttp.test_utils import TestServer
+from homeassistant.config_entries import ConfigSubentryData
+from homeassistant.core import Context, HomeAssistant, ServiceCall
+from homeassistant.exceptions import HomeAssistantError
+from pytest_homeassistant.common import MockConfigEntry
+
+from custom_components.home_generative_agent.const import DOMAIN
+from custom_components.home_generative_agent.flows.hga_new_subentry_flow import (
+    HgaNewSubentryFlow,
+)
+from custom_components.home_generative_agent.hga_new.config import (
+    CONF_FALLBACK_MODEL,
+    CONF_MAX_ACTIONS_PER_HOUR,
+    CONF_OPENCODE_PASSWORD,
+    CONF_OPENCODE_URL,
+    CONF_PRIMARY_MODEL,
+    CONF_SKIP_CONNECTION_TEST,
+    SUBENTRY_TYPE_HGA_NEW,
+)
+from custom_components.home_generative_agent.hga_new.runtime import (
+    async_setup_hga_new,
+    model_specs,
+)
+from custom_components.home_generative_agent.hga_new.sensor import HgaNewStatusSensor
+
+PASSWORD = "a-lan-password-of-20"
+SERVICES = (
+    "hga_iceman_run",
+    "hga_approve",
+    "hga_reject",
+    "hga_kill_switch",
+    "hga_set_mode",
+    "hga_status",
+)
+
+
+def _plan(*actions: dict[str, Any]) -> str:
+    return json.dumps(
+        {
+            "summary": "Gasim lampu 3.",
+            "facts": ["lampa 3 je upaljena"],
+            "assumptions": [],
+            "actions": list(actions),
+            "needs_user": None,
+        }
+    )
+
+
+def fake_opencode(state: dict[str, Any]) -> web.Application:
+    """Serve a local stand-in for the OpenCode V2 LAN API (documented routes)."""
+    expected = "Basic " + base64.b64encode(f"opencode:{PASSWORD}".encode()).decode()
+
+    @web.middleware
+    async def auth(request: web.Request, handler):
+        if request.headers.get("Authorization") != expected:
+            return web.json_response({"error": "unauthorized"}, status=401)
+        return await handler(request)
+
+    async def info(_: web.Request) -> web.Response:
+        return web.json_response({"ready": True})
+
+    async def create(request: web.Request) -> web.Response:
+        body = await request.json()
+        state.setdefault("models", []).append(body["model"]["id"])
+        if body["model"]["id"] in state.get("busy", set()):
+            return web.json_response({"error": {"message": "rate"}}, status=429)
+        return web.json_response({"data": {"id": f"ses_{len(state['models'])}"}})
+
+    async def prompt(request: web.Request) -> web.Response:
+        state.setdefault("prompts", []).append((await request.json())["text"])
+        return web.json_response({"data": {}})
+
+    async def wait(_: web.Request) -> web.Response:
+        return web.Response(status=204)
+
+    async def messages(_: web.Request) -> web.Response:
+        return web.json_response(
+            {
+                "data": [
+                    {
+                        "id": "m",
+                        "type": "assistant",
+                        "content": [{"type": "text", "text": state["answer"]}],
+                        "finish": "stop",
+                    }
+                ],
+                "cursor": {"previous": None, "next": None},
+            }
+        )
+
+    app = web.Application(middlewares=[auth])
+    app.router.add_get("/api/info", info)
+    app.router.add_post("/api/session", create)
+    app.router.add_post("/api/session/{sid}/prompt", prompt)
+    app.router.add_post("/api/experimental/session/{sid}/wait", wait)
+    app.router.add_get("/api/session/{sid}/message", messages)
+    return app
+
+
+@pytest.fixture
+async def opencode(socket_enabled: None):
+    state: dict[str, Any] = {
+        "answer": _plan(
+            {
+                "domain": "light",
+                "service": "turn_off",
+                "entity_ids": ["light.lampa_3"],
+                "data": {},
+                "reason": "zahtev korisnika",
+            }
+        )
+    }
+    server = TestServer(fake_opencode(state), host="127.0.0.1")
+    await server.start_server()
+    state["url"] = str(server.make_url("")).rstrip("/")
+    yield state
+    await server.close()
+
+
+@pytest.fixture
+def lamp(hass: HomeAssistant) -> None:
+    async def off(call: ServiceCall) -> None:
+        for eid in call.data["entity_id"]:
+            hass.states.async_set(eid, "off")
+
+    hass.services.async_register("light", "turn_off", off)
+    hass.states.async_set("light.lampa_3", "on", {"friendly_name": "lampa 3"})
+
+
+def make_entry(hass: HomeAssistant, url: str, **extra: Any) -> MockConfigEntry:
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Home Generative Agent",
+        subentries_data=[
+            ConfigSubentryData(
+                data={
+                    CONF_OPENCODE_URL: url,
+                    CONF_OPENCODE_PASSWORD: PASSWORD,
+                    CONF_PRIMARY_MODEL: "iceman-free",
+                    CONF_FALLBACK_MODEL: "big-pickle",
+                    CONF_MAX_ACTIONS_PER_HOUR: 30,
+                    **extra,
+                },
+                subentry_type=SUBENTRY_TYPE_HGA_NEW,
+                title="HGA NEW",
+                unique_id=None,
+            )
+        ],
+    )
+    entry.add_to_hass(hass)
+    return entry
+
+
+async def test_no_subentry_builds_nothing(hass: HomeAssistant) -> None:
+    entry = MockConfigEntry(domain=DOMAIN)
+    entry.add_to_hass(hass)
+    assert await async_setup_hga_new(hass, entry) is None
+    # The services exist (services.yaml lists them) but say it is not set up.
+    with pytest.raises(HomeAssistantError, match="not set up"):
+        await hass.services.async_call(
+            DOMAIN, "hga_status", {}, blocking=True, return_response=True
+        )
+
+
+async def test_end_to_end_observe_then_execute(
+    hass: HomeAssistant, opencode, lamp, hass_admin_user
+) -> None:
+    entry = make_entry(hass, opencode["url"])
+    rt = await async_setup_hga_new(hass, entry)
+    assert rt is not None
+    admin = Context(user_id=hass_admin_user.id)
+
+    # Observe mode (default): the plan is recorded, nothing is switched.
+    res = await hass.services.async_call(
+        DOMAIN,
+        "hga_iceman_run",
+        {"goal": "ugasi lampu 3", "entity_id": ["light.lampa_3"]},
+        blocking=True,
+        return_response=True,
+    )
+    assert res["status"] == "uspesno"
+    assert res["model"] == "opencode/iceman-free"
+    assert res["actions"][0]["outcome"] == "dry_run"
+    assert hass.states.get("light.lampa_3").state == "on"
+    # Only the task's entity went to the model.
+    assert '"light.lampa_3"' in opencode["prompts"][0]
+
+    # Execute mode needs an admin.
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            DOMAIN, "hga_set_mode", {"mode": "execute"}, blocking=True
+        )
+    await hass.services.async_call(
+        DOMAIN, "hga_set_mode", {"mode": "execute"}, blocking=True, context=admin
+    )
+    res = await hass.services.async_call(
+        DOMAIN,
+        "hga_iceman_run",
+        {"goal": "ugasi lampu 3", "entity_id": ["light.lampa_3"]},
+        blocking=True,
+        return_response=True,
+    )
+    assert res["actions"][0]["outcome"] == "verified"
+    assert hass.states.get("light.lampa_3").state == "off"
+
+    status = await hass.services.async_call(
+        DOMAIN, "hga_status", {}, blocking=True, return_response=True
+    )
+    assert status["mode"] == "execute"
+    assert status["last_task"]["status"] == "uspesno"
+    assert PASSWORD not in json.dumps(status)
+    assert status["quota"]["opencode/iceman-free"]["successes"] == 2
+
+
+async def test_fallback_to_big_pickle_over_http(
+    hass: HomeAssistant, opencode, lamp
+) -> None:
+    opencode["busy"] = {"iceman-free"}
+    entry = make_entry(hass, opencode["url"])
+    await async_setup_hga_new(hass, entry)
+    res = await hass.services.async_call(
+        DOMAIN,
+        "hga_iceman_run",
+        {"goal": "ugasi lampu 3", "entity_id": ["light.lampa_3"]},
+        blocking=True,
+        return_response=True,
+    )
+    assert res["model"] == "opencode/big-pickle"
+    assert [a["outcome"] for a in res["attempts"]] == ["rate_limited", "ok"]
+
+
+async def test_wrong_password_reports_failure(
+    hass: HomeAssistant, opencode, lamp
+) -> None:
+    entry = make_entry(hass, opencode["url"])
+    sub = next(iter(entry.subentries.values()))
+    hass.config_entries.async_update_subentry(
+        entry, sub, data={**sub.data, CONF_OPENCODE_PASSWORD: "x" * 20}
+    )
+    await async_setup_hga_new(hass, entry)
+    res = await hass.services.async_call(
+        DOMAIN,
+        "hga_iceman_run",
+        {"goal": "ugasi lampu 3", "entity_id": ["light.lampa_3"]},
+        blocking=True,
+        return_response=True,
+    )
+    assert res["status"] == "neuspesno"
+    assert any(a["outcome"] == "auth" for a in res["attempts"])
+
+
+async def test_kill_switch_and_mode_survive_restart(
+    hass: HomeAssistant, opencode, lamp, hass_admin_user
+) -> None:
+    entry = make_entry(hass, opencode["url"])
+    rt = await async_setup_hga_new(hass, entry)
+    admin = Context(user_id=hass_admin_user.id)
+    await hass.services.async_call(
+        DOMAIN, "hga_set_mode", {"mode": "execute"}, blocking=True, context=admin
+    )
+    # Anyone may stop the agents.
+    await hass.services.async_call(
+        DOMAIN, "hga_kill_switch", {"on": True}, blocking=True
+    )
+    res = await hass.services.async_call(
+        DOMAIN,
+        "hga_iceman_run",
+        {"goal": "ugasi lampu 3", "entity_id": ["light.lampa_3"]},
+        blocking=True,
+        return_response=True,
+    )
+    assert res["actions"][0]["outcome"] == "denied"
+    assert hass.states.get("light.lampa_3").state == "on"
+
+    # Only an admin may turn it off.
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            DOMAIN, "hga_kill_switch", {"on": False}, blocking=True
+        )
+
+    # "Restart": unload the services, build again from storage.
+    for name in SERVICES:
+        hass.services.async_remove(DOMAIN, name)
+    rt2 = await async_setup_hga_new(hass, entry)
+    assert rt2 is not rt
+    assert rt2.gateway.killed is True
+    assert rt2.gateway.execute_enabled is True
+
+
+async def test_status_sensor(hass: HomeAssistant, opencode) -> None:
+    entry = make_entry(hass, opencode["url"])
+    rt = await async_setup_hga_new(hass, entry)
+    sensor = HgaNewStatusSensor(rt, entry.entry_id)
+    assert sensor.native_value == "observe"
+    rt.gateway.set_kill_switch(True)
+    assert sensor.native_value == "stopped"
+    attrs = sensor.extra_state_attributes
+    assert attrs["models"] == ["opencode/iceman-free", "opencode/big-pickle"]
+    assert attrs["pending_approvals"] == 0
+    assert PASSWORD not in json.dumps(attrs)
+
+
+def test_model_specs_from_subentry() -> None:
+    specs = model_specs(
+        {CONF_PRIMARY_MODEL: "big-pickle", CONF_FALLBACK_MODEL: "iceman-free"}
+    )
+    assert [(s.key, s.priority) for s in sorted(specs, key=lambda s: s.priority)] == [
+        ("opencode/big-pickle", 0),
+        ("opencode/iceman-free", 1),
+    ]
+    specs = model_specs({CONF_PRIMARY_MODEL: "new-free-model", CONF_FALLBACK_MODEL: ""})
+    assert [s.key for s in specs] == ["opencode/new-free-model"]
+    assert specs[0].supports_tools is False
+
+
+# --------------------------------------------------------------------------
+# Subentry flow
+# --------------------------------------------------------------------------
+
+
+class _Sub:
+    def __init__(self, data: dict[str, Any]) -> None:
+        self.data = data
+        self.subentry_type = SUBENTRY_TYPE_HGA_NEW
+        self.subentry_id = "sub1"
+
+
+class _Entry:
+    def __init__(self, subs: list[_Sub]) -> None:
+        self.entry_id = "e1"
+        self.subentries = {s.subentry_id: s for s in subs}
+
+
+def make_flow(
+    hass: HomeAssistant, entry: _Entry, *, source: str = "user"
+) -> HgaNewSubentryFlow:
+    flow = HgaNewSubentryFlow()
+    flow.hass = hass
+    flow._get_entry = lambda: entry  # type: ignore[method-assign]
+    flow.context = {"source": source}
+    flow._schedule_reload = lambda: None  # type: ignore[method-assign]
+    flow.async_show_form = lambda **kw: {"type": "form", **kw}  # type: ignore[method-assign]
+    flow.async_create_entry = lambda **kw: {"type": "create_entry", **kw}  # type: ignore[method-assign]
+    flow.async_abort = lambda **kw: {"type": "abort", **kw}  # type: ignore[method-assign]
+    flow.async_update_and_abort = lambda *_a, **kw: {"type": "update", **kw}  # type: ignore[method-assign]
+    return flow
+
+
+def _input(url: str, password: str = PASSWORD, **kw: Any) -> dict[str, Any]:
+    return {
+        CONF_OPENCODE_URL: url + "/",
+        CONF_OPENCODE_PASSWORD: password,
+        CONF_PRIMARY_MODEL: "iceman-free",
+        CONF_FALLBACK_MODEL: "big-pickle",
+        CONF_MAX_ACTIONS_PER_HOUR: 30.0,
+        **kw,
+    }
+
+
+async def test_flow_creates_after_successful_connection(hass, opencode) -> None:
+    flow = make_flow(hass, _Entry([]))
+    form = await flow.async_step_user()
+    assert form["type"] == "form"
+    res = await flow.async_step_user(_input(opencode["url"]))
+    assert res["type"] == "create_entry"
+    assert res["data"][CONF_OPENCODE_URL] == opencode["url"]
+    assert res["data"][CONF_MAX_ACTIONS_PER_HOUR] == 30
+    assert CONF_SKIP_CONNECTION_TEST not in res["data"]
+
+
+async def test_flow_reports_wrong_password(hass, opencode) -> None:
+    flow = make_flow(hass, _Entry([]))
+    res = await flow.async_step_user(_input(opencode["url"], "y" * 20))
+    assert res["errors"] == {"base": "invalid_auth"}
+    # The typed password is never shown back in the form.
+    assert "y" * 20 not in str(res)
+
+
+async def test_flow_reports_unreachable_and_can_skip(hass, socket_enabled) -> None:
+    flow = make_flow(hass, _Entry([]))
+    res = await flow.async_step_user(_input("http://127.0.0.1:9"))
+    assert res["errors"] == {"base": "cannot_connect"}
+    res = await flow.async_step_user(
+        _input("http://127.0.0.1:9", **{CONF_SKIP_CONNECTION_TEST: True})
+    )
+    assert res["type"] == "create_entry"
+
+
+async def test_flow_validates_fields(hass) -> None:
+    flow = make_flow(hass, _Entry([]))
+    res = await flow.async_step_user(_input("ftp://x"))
+    assert res["errors"] == {CONF_OPENCODE_URL: "invalid_url"}
+    res = await flow.async_step_user(_input("http://x", "short"))
+    assert res["errors"] == {CONF_OPENCODE_PASSWORD: "password_too_short"}
+
+
+async def test_flow_single_instance_and_reconfigure_keeps_password(
+    hass, opencode
+) -> None:
+    sub = _Sub({CONF_OPENCODE_URL: opencode["url"], CONF_OPENCODE_PASSWORD: PASSWORD})
+    entry = _Entry([sub])
+    res = await make_flow(hass, entry).async_step_user()
+    assert res == {"type": "abort", "reason": "already_configured"}
+
+    flow = make_flow(hass, entry, source="reconfigure")
+    flow._get_reconfigure_subentry = lambda: sub  # type: ignore[method-assign]
+    res = await flow.async_step_reconfigure(
+        _input(opencode["url"], "", **{CONF_MAX_ACTIONS_PER_HOUR: 12})
+    )
+    assert res["type"] == "update"
+    assert res["data"][CONF_OPENCODE_PASSWORD] == PASSWORD
+    assert res["data"][CONF_MAX_ACTIONS_PER_HOUR] == 12

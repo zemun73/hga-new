@@ -1,0 +1,727 @@
+{
+  "common": {
+    "feature_overwrite_warning": "⚠️ Funkcije su već podešene. Izbor **Osnovno podešavanje** zameniće trenutnu dodelu provajdera preporučenim podrazumevanim vrednostima.",
+    "sentinel_overwrite_warning": "⚠️ Sentinel je već podešen. Izbor **Osnovno podešavanje** zameniće trenutna podešavanja preporučenim podrazumevanim vrednostima. Izuzeti entiteti i veze kamera sa ulazima ostaju sačuvani.",
+    "no_model_provider_notice": "Nijedan provajder modela nije podešen. Podrazumevani model biće dodeljen čim bude dostupan.",
+    "no_capable_model_provider_notice": "Nijedan od tvojih provajdera modela ne podržava ovu funkciju. Dodaj još jednog provajdera modela podržanog tipa - za svaki servis koji koristiš možeš dodati provajdera, a svaka funkcija može koristiti drugog.",
+    "supported_provider_types_label": "Ovde je podržano:",
+    "basic_database_unreachable": "Nije podešeno. Osnovno podešavanje upravo nije uspelo da se poveže ili prijavi na podrazumevanu PostgreSQL bazu (`localhost`, port `5432`, baza `ha_db`, korisnik `ha_user`), pa nije sačuvalo podešavanja baze. Dok se baza ne doda, istorija razgovora se čuva samo u memoriji, a dugoročna memorija, prepoznavanje lica i Sentinel detektor osnovnih vrednosti su isključeni. Pokreni aplikaciju **PostgreSQL with pgvector** ili pripremi podešavanja svoje baze, pa ponovo pokreni **+ Podešavanje** i izaberi **Napredno podešavanje**: posle koraka za funkcije, poslednji korak testira bazu i čuva je.",
+    "basic_database_existing_unreachable": "Podešeno, ali trenutno ne može da se poveže, pa integracija ne može da završi pokretanje dok baza ne odgovori. Osnovno podešavanje nije menjalo podešavanja baze. Pokreni aplikaciju **PostgreSQL with pgvector** ako je koristiš, ili ispravi podešavanja preko **+ Podešavanje** i **Napredno podešavanje**: posle koraka za funkcije, poslednji korak ih testira i čuva umesto ovih. Da bi radila sa skladištem u memoriji, obriši unos Baza podataka.",
+    "basic_database_legacy": "Nije podešeno kao unos Baza podataka. Integracija koristi podešavanja baze sačuvana pre nego što su unosi Baza podataka postojali, pa ih Osnovno podešavanje nije zamenilo niti testiralo. Da bi ih zamenio, ponovo pokreni **+ Podešavanje** i izaberi **Napredno podešavanje**: posle koraka za funkcije, poslednji korak testira bazu i čuva je.",
+    "basic_database_existing_invalid": "Podešeno, ali sačuvana podešavanja baze nisu potpuna, pa integracija ne može da završi pokretanje. Osnovno podešavanje ih nije menjalo. Ispravi ih preko **+ Podešavanje** i **Napredno podešavanje**: posle koraka za funkcije, poslednji korak ih testira i čuva umesto ovih. Ili obriši unos Baza podataka da bi integracija radila sa skladištem u memoriji."
+  },
+  "config": {
+    "step": {
+      "user": {
+        "title": "Home Generative Agent",
+        "description": "Podrazumevane funkcije se prave. Zatim pokreni **Podešavanje** da uključiš i podesiš funkcije i bazu, pa dodaj **Provajdera modela**."
+      }
+    },
+    "error": {
+      "cannot_connect": "Servis nije dostupan. Proveri ključeve i URL-ove i pokušaj ponovo.",
+      "invalid_auth": "Neispravan API ključ.",
+      "invalid_pin": "PIN mora imati 4-10 cifara.",
+      "tool_excluded_and_included": "Alat ne može biti istovremeno izuzet i uvek uključen. Ukloni ga sa jedne od dve liste.",
+      "unknown": "Neočekivana greška."
+    }
+  },
+  "config_subentries": {
+    "database": {
+      "entry_type": "servis",
+      "abort": {
+        "reconfigure_successful": "Podešavanja baze su uspešno ažurirana."
+      },
+      "initiate_flow": {
+        "reconfigure": "Ponovo podesi bazu",
+        "user": "Podesi bazu"
+      },
+      "step": {
+        "set_options": {
+          "title": "Podešavanje baze",
+          "description": "Unesi potrebne parametre za bazu",
+          "data": {
+            "username": "Korisničko ime za bazu",
+            "password": "Lozinka za bazu",
+            "host": "Host baze",
+            "port": "Port baze (opciono)",
+            "db_name": "Naziv baze",
+            "db_params": "Parametri veze sa bazom (opciono)"
+          }
+        }
+      },
+      "error": {
+        "cannot_connect": "Povezivanje sa bazom nije uspelo. Proveri podešavanja baze i pokušaj ponovo.",
+        "invalid_auth": "Neispravna autorizacija.",
+        "invalid_uri": "URI nije mogao da se napravi.",
+        "unknown": "Neočekivana greška."
+      }
+    },
+    "model_provider": {
+      "entry_type": "servis",
+      "abort": {
+        "reconfigure_successful": "Provajder modela je ažuriran."
+      },
+      "initiate_flow": {
+        "reconfigure": "Ponovo podesi provajdera modela",
+        "user": "Dodaj provajdera modela"
+      },
+      "step": {
+        "deployment": {
+          "title": "Razmeštanje",
+          "description": "Izaberi gde ovaj provajder radi. **Edge** je na tvojoj mreži (Ollama, OpenAI Compatible). **Cloud** je hostovani API (OpenAI, Gemini, Anthropic). Ovaj izbor samo određuje koje tipove provajdera nudi sledeći korak - možeš dodati koliko god provajdera hoćeš, bilo koje vrste, i svakoj funkciji dodeliti drugog.",
+          "data": {
+            "deployment": "Razmeštanje"
+          }
+        },
+        "provider": {
+          "title": "Provajder",
+          "description": "Izaberi tip i naziv provajdera. Dodaj posebnog provajdera za svaki servis koji želiš da koristiš - na primer Anthropic za razgovor i Gemini za embeddings, pošto Anthropic nema endpoint za embeddings.",
+          "data": {
+            "provider_type": "Provajder",
+            "name": "Naziv provajdera"
+          },
+          "data_description": {
+            "name": "Ostavi naziv prazan i dobiće ime po izabranom tipu provajdera."
+          }
+        },
+        "settings": {
+          "title": "Podešavanja provajdera",
+          "description": "Podesi endpoint ili pristupne podatke provajdera.",
+          "data": {
+            "base_url": "Osnovni URL",
+            "api_key": "API ključ",
+            "gemini_api_key": "Gemini API ključ",
+            "anthropic_api_key": "Anthropic API ključ"
+          },
+          "data_description": {
+            "api_key": "Obavezno za OpenAI. Za OpenAI Compatible provajdere ostavi prazno ili upiši 'none' ako endpoint ne traži autentifikaciju."
+          }
+        }
+      },
+      "error": {
+        "cannot_connect": "Provajder nije dostupan.",
+        "invalid_auth": "Neispravni pristupni podaci.",
+        "unknown": "Neočekivana greška."
+      }
+    },
+    "stt_provider": {
+      "entry_type": "servis",
+      "abort": {
+        "reconfigure_successful": "STT provajder je ažuriran."
+      },
+      "initiate_flow": {
+        "reconfigure": "Ponovo podesi STT provajdera",
+        "user": "Dodaj STT provajdera"
+      },
+      "step": {
+        "provider": {
+          "title": "Provajder za pretvaranje govora u tekst",
+          "description": "Izaberi tip i naziv provajdera.",
+          "data": {
+            "provider_type": "Provajder",
+            "name": "Naziv provajdera"
+          }
+        },
+        "credentials": {
+          "title": "Pristupni podaci",
+          "description": "Izaberi način autentifikacije STT provajdera. Lokalni provajderi se umesto toga povezuju na URL OpenAI-compatible servera.",
+          "data": {
+            "openai_provider_subentry_id": "Iskoristi OpenAI provajdera modela",
+            "api_key": "API ključ",
+            "base_url": "URL servera"
+          },
+          "data_description": {
+            "api_key": "Obavezno za OpenAI. Opciono za lokalne servere kojima ne treba autentifikacija.",
+            "base_url": "OpenAI-compatible endpoint lokalnog STT servera, npr. Speaches instance. Sufiks /v1 se dodaje automatski ako nedostaje."
+          }
+        },
+        "model": {
+          "title": "Model i napredne opcije",
+          "description": "Izaberi model i opciona napredna podešavanja.",
+          "data": {
+            "model_name": "Model",
+            "language": "Jezik (opciono)",
+            "prompt": "Prompt (opciono)",
+            "temperature": "Temperatura (opciono)",
+            "translate": "Prevedi na engleski",
+            "response_format": "Format odgovora",
+            "request_format": "Format zahteva",
+            "extra_body": "Dodatno telo zahteva (JSON, opciono)"
+          },
+          "data_description": {
+            "prompt": "Pomoć za rečnik koja se šalje uz zvuk, npr. imena koja model pogrešno prepoznaje. Da li ima efekta zavisi od servera. OpenAI ga koristi. Neki OpenAI-compatible serveri ga prihvataju i ignorišu (OpenRouter), a JSON format zahteva, ponuđen za OpenAI-compatible servere, ga ne šalje. Kada se ignoriše, greška se ne prikazuje.",
+            "request_format": "Kako se zvuk šalje. Multipart upload je OpenAI-jev oblik i radi svuda. JSON sa base64 zvukom je OpenRouter-ov izvorni oblik za transkripciju - izaberi ga samo ako ga tvoj server dokumentuje. Nema endpoint za prevod i ignoriše polje Prompt iznad.",
+            "extra_body": "JSON objekat koji se spaja sa telom zahteva, za polja koja HGA ne nudi. Na OpenRouter-u ovde idu opcije provajdera kao što je naglašavanje ključnih reči, a za njih treba JSON format zahteva. Primer je u STT odeljku dokumentacije. Ostavi prazno ako nisi siguran."
+          }
+        }
+      },
+      "error": {
+        "cannot_connect": "Provajder nije dostupan.",
+        "invalid_auth": "Neispravni pristupni podaci.",
+        "invalid_model": "Izaberi ispravan model.",
+        "not_supported": "Provajder još nije podržan.",
+        "unknown": "Neočekivana greška.",
+        "invalid_extra_body": "Dodatno telo zahteva mora biti JSON objekat.",
+        "reserved_extra_body_key": "Dodatno telo zahteva ne može da postavi stream, file ni input_audio - njima upravlja Home Generative Agent."
+      }
+    },
+    "tts_provider": {
+      "entry_type": "servis",
+      "abort": {
+        "reconfigure_successful": "TTS provajder je ažuriran."
+      },
+      "initiate_flow": {
+        "reconfigure": "Ponovo podesi TTS provajdera",
+        "user": "Dodaj TTS provajdera"
+      },
+      "step": {
+        "provider": {
+          "title": "Provajder za pretvaranje teksta u govor",
+          "description": "Izaberi tip i naziv provajdera.",
+          "data": {
+            "provider_type": "Provajder",
+            "name": "Naziv provajdera"
+          }
+        },
+        "credentials": {
+          "title": "Pristupni podaci",
+          "description": "Izaberi način autentifikacije TTS provajdera. Lokalni provajderi se umesto toga povezuju na URL OpenAI-compatible servera.",
+          "data": {
+            "openai_provider_subentry_id": "Iskoristi OpenAI provajdera modela",
+            "api_key": "API ključ",
+            "base_url": "URL servera"
+          },
+          "data_description": {
+            "api_key": "Obavezno za OpenAI. Opciono za lokalne servere kojima ne treba autentifikacija.",
+            "base_url": "OpenAI-compatible endpoint lokalnog TTS servera, npr. Speaches instance. Sufiks /v1 se dodaje automatski ako nedostaje."
+          }
+        },
+        "model": {
+          "title": "Model, glas i napredne opcije",
+          "description": "Izaberi model i glas, i opciona napredna podešavanja.\n\nSamo za OpenAI provajdere: OpenAI gasi sve svoje modele za govor (gpt-4o-mini-tts, tts-1, tts-1-hd) 2027-01-06, i provajder tipa OpenAI tog dana prestaje da govori. Lokalni provajderi nisu pogođeni.",
+          "data": {
+            "model_name": "Model",
+            "voice": "Glas",
+            "speed": "Brzina",
+            "instructions": "Uputstva za glas (opciono)"
+          },
+          "data_description": {
+            "voice": "OpenAI: alloy, ash, ballad, cedar, coral, echo, fable, marin, nova, onyx, sage, shimmer ili verse. Lokalno: ID glasa koji nudi model servera, npr. af_heart za Kokoro.",
+            "speed": "Množilac brzine reprodukcije, od 0.25 do 4.0. 1.0 je normalna brzina.",
+            "instructions": "Kako glas treba da zvuči, npr. ton ili tempo. Koriste ga samo OpenAI gpt-4o-mini-tts modeli; drugde se ignoriše."
+          }
+        }
+      },
+      "error": {
+        "cannot_connect": "Provajder nije dostupan.",
+        "invalid_auth": "Neispravni pristupni podaci.",
+        "invalid_model": "Izaberi ispravan model.",
+        "not_supported": "Provajder još nije podržan.",
+        "unknown": "Neočekivana greška."
+      }
+    },
+    "sentinel": {
+      "entry_type": "servis",
+      "abort": {
+        "reconfigure_successful": "Podešavanja Sentinel-a su ažurirana."
+      },
+      "error": {
+        "invalid_camera_entry_links": "Mora biti JSON objekat koji ID-jeve kamera povezuje sa listama ID-jeva ulaznih entiteta, npr. ključ \"camera.driveway\" sa vrednošću [\"lock.front_door\"].",
+        "invalid_pin": "PIN mora imati 4-10 cifara.",
+        "pin_required": "Unesi PIN ili isključi \"Traži PIN za povećanje nivoa autonomije\". Bez sačuvanog PIN-a svako povećanje nivoa bi bilo odbijeno.",
+        "quiet_hours_incomplete": "Podesi i početak i kraj tihih sati (ili oba postavi na Isključeno).",
+        "invalid_quiet_hours": "Tihi sati moraju biti lokalni sati između 0 i 23.",
+        "invalid_rule_entity_exclusions": "Mora biti JSON objekat koji tip anomalije (ili \"*\" za sve tipove) povezuje sa listama ID-jeva entiteta ili glob šablona (samo džokeri * i ?, mala slova kao u ID-ju entiteta), od kojih svaki sadrži tačku i bar jedan običan znak, npr. ključ \"appliance_power_duration\" sa vrednošću [\"sensor.ac_power\"] ili ključ \"camera_entry_unsecured\" sa vrednošću [\"camera.map_*\"]. Unosi koji obuhvataju sve, kao \"*\" ili \"*.*\", nisu dozvoljeni — umesto toga koristi ključ tipa \"*\"."
+      },
+      "initiate_flow": {
+        "reconfigure": "Ponovo podesi Sentinel",
+        "user": "Podesi Sentinel"
+      },
+      "step": {
+        "setup_mode": {
+          "title": "Podešavanje Sentinel-a",
+          "description": "Izaberi kako da podesiš Sentinel nadzor.{overwrite_warning}",
+          "data": {
+            "setup_mode": "Vrsta podešavanja"
+          }
+        },
+        "basic_settings": {
+          "title": "Sentinel",
+          "description": "Podesi osnovna podešavanja Sentinel-a. Sve ostale opcije koriste preporučene podrazumevane vrednosti.",
+          "data": {
+            "sentinel_enabled": "Uključi upozorenja o anomalijama",
+            "sentinel_daily_digest_enabled": "Uključi dnevni pregled",
+            "sentinel_daily_digest_time": "Vreme dnevnog pregleda (HH:MM:SS)",
+            "sentinel_persistent_record": "Čuvaj i ceo tekst svakog poslatog upozorenja u Home Assistant obaveštenjima",
+            "critical_action_pin": "PIN za povećanje nivoa (opciono, 4-10 cifara)",
+            "notify_service": "Servis za obaveštenja (opciono)"
+          }
+        },
+        "settings": {
+          "title": "Sentinel",
+          "description": "Podesi proaktivni Sentinel nadzor i otkrivanje.",
+          "data": {
+            "sentinel_enabled": "Uključi upozorenja o anomalijama",
+            "sentinel_interval_seconds": "Interval Sentinel-a (sekunde)",
+            "sentinel_cooldown_minutes": "Pauza Sentinel-a po tipu (minuti)",
+            "sentinel_entity_cooldown_minutes": "Pauza Sentinel-a po entitetu (minuti)",
+            "sentinel_pending_prompt_ttl_minutes": "Trajanje upita na čekanju (minuti)",
+            "sentinel_discovery_enabled": "Uključi otkrivanje (zahteva upozorenja o anomalijama)",
+            "sentinel_discovery_interval_seconds": "Interval otkrivanja (sekunde)",
+            "sentinel_discovery_max_records": "Najviše zapisa otkrivanja koji se čuvaju",
+            "sentinel_triage_enabled": "Uključi LLM trijažu nalaza",
+            "sentinel_triage_timeout_seconds": "Vreme čekanja trijaže (sekunde)",
+            "sentinel_triage_max_per_run": "Najviše poziva trijaže po prolazu",
+            "sentinel_response_language": "Jezik objašnjenja nalaza (opciono)",
+            "sentinel_baseline_enabled": "Uključi prikupljanje osnovnih vrednosti (zahteva upozorenja o anomalijama)",
+            "sentinel_baseline_update_interval_minutes": "Interval ažuriranja osnovnih vrednosti (minuti)",
+            "sentinel_baseline_freshness_threshold_seconds": "Prag svežine osnovnih vrednosti (sekunde)",
+            "sentinel_baseline_weekly_patterns": "Uključi osnovne vrednosti po danu u nedelji (manje lažnih upozorenja vikendom)",
+            "sentinel_baseline_dow_min_samples": "Najmanje uzoraka po danu u nedelji (nedelja podataka po terminu)",
+            "sentinel_baseline_min_samples": "Najmanje uzoraka osnovnih vrednosti pre upozorenja o odstupanju",
+            "sentinel_baseline_sustained_minutes": "Filter cikličnog opterećenja: minuti iznad praga pre upozorenja (0 = isključeno)",
+            "sentinel_appliance_power_threshold_w": "Pravilo snage uređaja: prag snage (W)",
+            "sentinel_appliance_duration_min": "Pravilo snage uređaja: trajanje pre upozorenja (minuti)",
+            "sentinel_away_plugs": "Utičnice koje se prate dok nikog nema kod kuće",
+            "sentinel_away_plug_delay_min": "Pravilo za utičnice: koliko minuta svi moraju biti odsutni pre upozorenja",
+            "sentinel_network_enabled": "Uključi bezbednosnu proveru mreže i Home Assistant-a",
+            "sentinel_network_offline_device_min": "Prag nedostupnosti bezbednosnog uređaja (minuti)",
+            "sentinel_network_unknown_device_grace_min": "Period čekanja za novi uređaj na mreži (minuti)",
+            "sentinel_network_guest_idle_days": "Prag neaktivnosti Wi-Fi mreže za goste (dani)",
+            "sentinel_network_audit_share_details": "Deli detalje bezbednosne provere sa modelom za razgovor",
+            "sentinel_ha_token_stale_days": "Prag zastarelosti dugotrajnog tokena (dani)",
+            "sentinel_auth_ip_retention_days": "Čuvanje adresa u pregledu prijava (dani)",
+            "explain_enabled": "Uključi LLM objašnjenja za Sentinel nalaze",
+            "sentinel_require_pin_for_level_increase": "Traži PIN za povećanje nivoa autonomije",
+            "sentinel_autonomy_level": "Nivo autonomije",
+            "sentinel_runtime_override_ttl_minutes": "Trajanje privremene promene autonomije (minuti)",
+            "sentinel_auto_exec_canary_mode": "Probni rad automatskih akcija",
+            "sentinel_auto_execute_allowed_services": "Dozvoljene automatske akcije",
+            "sentinel_auto_execute_max_actions_per_hour": "Najviše automatskih akcija na sat",
+            "sentinel_daily_digest_enabled": "Uključi dnevni pregled",
+            "sentinel_daily_digest_time": "Vreme dnevnog pregleda (HH:MM:SS)",
+            "sentinel_persistent_record": "Čuvaj i ceo tekst svakog poslatog upozorenja u Home Assistant obaveštenjima",
+            "sentinel_outdoor_temperature_entity": "Entitet spoljne temperature (prikazuje se kada grejanje ili hlađenje objašnjava upozorenje o snazi)",
+            "sentinel_quiet_hours_start": "Početak tihih sati (utišava izabrane nivoe ozbiljnosti)",
+            "sentinel_quiet_hours_end": "Kraj tihih sati",
+            "sentinel_quiet_hours_severities": "Nivoi ozbiljnosti utišani u tihim satima",
+            "sentinel_camera_entry_links": "Veze kamera sa ulazima (JSON, opciono)",
+            "sentinel_rule_entity_exclusions_all": "Izuzmi entitete iz svih Sentinel pravila (opciono)",
+            "sentinel_rule_entity_exclusions": "Napredno: izuzeci entiteta po pravilu (JSON, opciono)",
+            "critical_action_pin": "Sentinel PIN za povećanje nivoa (opciono)",
+            "notify_service": "Sentinel servis za obaveštenja (opciono)"
+          },
+          "data_description": {
+            "sentinel_outdoor_temperature_entity": "Opciono. Entitet vremenske prognoze ili senzor spoljne temperature za temperaturu koja se prikazuje kada grejanje ili hlađenje objašnjava upozorenje o snazi. Ako je prazno, koristi se prvi entitet vremenske prognoze.",
+            "explain_enabled": "Neka model napiše tekst svakog upozorenja umesto fiksnog sažetka pravila. Ovo menja samo kako upozorenje glasi -- nikada da li ćeš ga dobiti, o tome odlučuje LLM trijaža iznad. Košta jedan poziv modela po stvarno poslatom upozorenju i radi posle trijaže, pa utišani nalaz nikad ne stiže do njega. Bezbednosna upozorenja za Home Assistant i mrežu, kao i upozorenja o isključenju alarma, uvek zadržavaju tačan tekst i nisu pogođena. Podesi jezik objašnjenja nalaza ispod da bi tekst bio napisan na drugom jeziku. Podrazumevano isključeno.",
+            "sentinel_response_language": "Jezik objašnjenja nalaza koje piše LLM i koje se prikazuje u obaveštenjima, npr. 'Serbian'. Ostavi prazno za engleski. Naslov i sažetak predloga otkrivanja, kao i odluka, reason_code i sažetak trijaže nisu pogođeni -- njih čita kod i uvek ostaju na engleskom.",
+            "sentinel_rule_entity_exclusions_all": "Izaberi entitete koje Sentinel svuda treba da ignoriše -- npr. template bravu na dodirnom panelu koja samo prati stanje drugog entiteta. Izuzeti entiteti se uklanjaju iz nalaza svih pravila i više ne bude Sentinel, pa se stvarna anomalija u kojoj učestvuju otkriva tek pri sledećoj proveri (podrazumevano 5 minuta). Ne izuzimaj kameru, bravu ni alarmni panel za koje i dalje želiš trenutna upozorenja.",
+            "sentinel_rule_entity_exclusions": "Za izuzimanje entiteta samo iz jednog određenog pravila (ne iz svih) i za glob šablone kao camera.map_*, koje birač iznad ne može da primi. Očekuje JSON objekat čiji su ključevi tipovi anomalija, a vrednosti liste ID-jeva entiteta; ključ \"*\" znači sva pravila. Primeri su u Sentinel dokumentaciji. Većini ovo neće trebati -- koristi birač iznad.",
+            "sentinel_triage_enabled": "Pokreni jedan dodatni LLM poziv po nalazu koji može da utiša upozorenja male vrednosti. Treba podešen model za razgovor i Sentinel nivo autonomije 1 ili viši -- na nivou 0 prekidač nema efekta. Model može samo da utiša ili propusti nalaz -- nikad ga ne menja, ne pravi niti deluje na osnovu njega, a svaka greška ili isteklo vreme propušta nalaz. Podrazumevano isključeno.",
+            "sentinel_triage_timeout_seconds": "Koliko dugo se čeka poziv trijaže pre nego što se nalaz propusti nepromenjen.",
+            "sentinel_triage_max_per_run": "Najviše nalaza koje jedan prolaz Sentinel-a šalje modelu za trijažu; ostali nalazi tog prolaza prolaze bez trijaže. Isto ograničenje važi i za pozive za objašnjenja u jednom prolazu. Ograničava opterećenje lokalnog modela koji se deli sa razgovorom; model u oblaku ili server označen kao neopterećen nikad nije ograničen. Podrazumevano 5.",
+            "sentinel_network_enabled": "Pokreće bezbednosna pravila za Home Assistant i mrežu u svakom ciklusu Sentinel-a i omogućava agentu za razgovor da ih pokrene na zahtev: administratorski nalozi i pristupni tokeni, entiteti dostupni glasovnim asistentima, portovi dodataka, uparivanja radija, UPnP na ruteru i, uz integraciju rutera, uređaji na tvojoj mreži. Mreža se ne skenira -- svaka činjenica dolazi iz onoga što Home Assistant već zna. Kada je isključeno, ova pravila se na senzoru zdravlja prikazuju kao neaktivna, a alat za proveru javlja da su isključena. Podrazumevano uključeno.",
+            "sentinel_network_offline_device_min": "Koliko dugo brava, alarmni panel ili kamera mogu biti nedostupni pre nego što ih Sentinel prijavi. Podrazumevano 30 minuta.",
+            "sentinel_network_unknown_device_grace_min": "Koliko minuta se čeka posle prvog viđenja novog uređaja na mreži pre nego što ga Sentinel prijavi, tako da se uređaj koji dolazi i odlazi i dalje prijavljuje, ali nikad u trenutku kada se pojavi. Treba integracija rutera. Podrazumevano 5; 0 prijavljuje odmah.",
+            "sentinel_network_guest_idle_days": "Koliko dana Wi-Fi za goste sme da ostane uključen bez povezanog gosta pre nego što Sentinel predloži da se isključi. Treba integracija rutera koja prijavljuje mrežu za goste (trenutno eero). Podrazumevano 7.",
+            "sentinel_network_audit_share_details": "Kada je uključeno, bezbednosna provera agenta za razgovor daje modelu detalje nalaza (nazive uređaja, portove, nazive tokena) da bi mogao da ih objasni. Kada je isključeno, model dobija samo brojeve, nivoe ozbiljnosti i fiksne naslove, a ceo izveštaj ide u Home Assistant trajno obaveštenje kada ga je tražio administrator (glasovni satelit ili nalog koji nije administratorski dobija samo sažetak). Mrežne adrese se u svakom slučaju skrivaju. Podrazumevano uključeno.",
+            "sentinel_ha_token_stale_days": "Starost u danima posle koje se dugotrajni pristupni token prijavljuje. Home Assistant ne beleži kada se dugotrajni token koristi, pa je starost jedina dostupna činjenica, a upozorenje predlaže zamenu starih tokena. Podrazumevano 90.",
+            "sentinel_auth_ip_retention_days": "Koliko dugo adresa koja je koristila pristupni token ostaje u pregledu bezbednosne provere. Adrese se čuvaju kao jednosmerni heševi, nikad u čitljivom obliku, i čuva se najviše 20 po tokenu. Podrazumevano 90 dana.",
+            "sentinel_autonomy_level": "Nivo na kome Sentinel radi kada nije postavljena privremena promena, čuva se i posle restarta i Osnovnog podešavanja. 0 je pasivan: upozorenja o nalazima i dnevni pregled prestaju; nalazi se i dalje beleže. Promena viđena u međuvremenu (novi uređaj, administrator ili token, javna IP adresa ili preusmeravanje porta) javlja se kada podigneš nivo, a uslov koji i dalje važi javlja se ponovo kada mu istekne pauza. Obaveštenja o osnovnim vrednostima i jednokratnom podešavanju se i dalje pojavljuju. 1 obaveštava. Nivoi 2 i 3 su za automatske akcije. Sentinel još ne deluje sam: ovi nivoi obaveštavaju kao nivo 1, a uz uključen probni rad ispod upozorenje kaže i šta bi Sentinel uradio. Atribut autonomy_level na Sentinel senzoru zdravlja prikazuje nivo koji važi. Nivo postavljen servisom sentinel_set_autonomy_level prestaje posle trajanja privremene promene, restarta ili izmene ovog podešavanja.",
+            "sentinel_runtime_override_ttl_minutes": "Koliko traje nivo postavljen servisom sentinel_set_autonomy_level pre nego što se Sentinel vrati na podešeni nivo autonomije. Restart ga takođe prekida.",
+            "sentinel_auto_exec_canary_mode": "Na nivou autonomije 2 ili 3 upozorenje dobija red koji kaže šta bi Sentinel uradio sam. Ništa se ne pokreće: Sentinel još ne deluje sam. Prijavljuje se samo akcija dozvoljena ispod, i nikad akcija na nečemu što pokriva pravilo PIN-a za kritične akcije. Upozorenje sa tim redom preskače LLM trijažu. Utičnica se prijavljuje jednom po odsustvu, kao što bi se jednom isključila. Postavljanje nivoa 0 ili 1 servisom sentinel_set_autonomy_level zaustavlja probni rad dok se tim servisom ponovo ne postavi nivo 2 ili 3 (uz PIN, kada je PIN za povećanje nivoa uključen) ili dok se ne promeni nivo autonomije iznad. Podrazumevano isključeno.",
+            "sentinel_auto_execute_allowed_services": "Akcije koje Sentinel sme sam da preduzme. Trenutno postoji jedna: isključivanje utičnica sa liste iznad kada su svi otišli. Akcija koja nije izabrana ostaje tebi, i probni rad je ne prijavljuje. Podrazumevano prazno.",
+            "sentinel_auto_execute_max_actions_per_hour": "Najviše automatskih akcija u bilo kom satu. Posle toga akcija ostaje tebi, a upozorenje se obrađuje kao svako drugo. Probni rad broji ono što bi pokrenuo.",
+            "sentinel_away_plugs": "Opciono. Pametne utičnice (switch entiteti) koje ne treba da ostanu uključene u praznoj kući, npr. mašina za sušenje ili pegla. Utičnica sa liste koja je i dalje uključena kada su svi odsutni duže od vremena ispod pokreće upozorenje. Ništa van ove liste se ne prijavljuje. Treba bar jedan entitet osobe; osoba čije je stanje nepoznato ili nedostupno ne računa se kao odsutna. Ostavi prazno da isključiš pravilo."
+          }
+        }
+      }
+    },
+    "feature": {
+      "entry_type": "servis",
+      "abort": {
+        "reconfigure_successful": "Funkcija je ažurirana.",
+        "setup_complete": "Podešavanje je završeno.",
+        "no_provider_for_basic_setup": "Nijedan provajder modela nije podešen. Prvo dodaj **Provajdera modela**, pa ponovo pokreni podešavanje."
+      },
+      "error": {
+        "no_providers": "Nijedan provajder modela nije podešen.",
+        "cannot_connect": "Povezivanje sa bazom nije uspelo. Proveri podešavanja i pokušaj ponovo.",
+        "invalid_auth": "Neispravna autorizacija.",
+        "invalid_uri": "URI nije mogao da se napravi.",
+        "unknown": "Neočekivana greška.",
+        "ollama_model_not_installed": "Model {model} nije instaliran na Ollama serveru {url}. Pokreni tamo `ollama pull {model}` ili izaberi instaliran model. Ako ga server ima pod drugim imenom ili ćeš ga upravo preuzeti, pošalji ponovo da ga ipak sačuvaš.",
+        "ollama_embedding_dims_mismatch": "Model {model} na Ollama serveru {url} daje embeddings dimenzije {dims}, a skladište memorije čuva vektore dimenzije {expected}, pa njegovi embeddings ne bi mogli da se sačuvaju. Izaberi embedding model koji daje vektore dimenzije {expected} (uobičajeni su navedeni u dokumentaciji o podešavanju). Ako si siguran da server pogrešno prijavljuje veličinu, pošalji ponovo da ga ipak sačuvaš.",
+        "ollama_fallback_embedding_dims_mismatch": "Ollama na {url} daje embeddings dimenzije {dims} sa modelom {model}, a skladište memorije čuva vektore dimenzije {expected}, pa embeddings tog rezervnog servera ne bi mogli da se sačuvaju. Ako primarni server ima {model} odgovarajuće veličine, ovaj server ima drugačiju verziju: pokreni tamo `ollama pull {model}`. U suprotnom ukloni taj server iz rezervnih provajdera. Ako si siguran da server pogrešno prijavljuje veličinu, pošalji ponovo da ga ipak sačuvaš."
+      },
+      "initiate_flow": {
+        "reconfigure": "Ponovo podesi funkciju",
+        "user": "Podešavanje"
+      },
+      "step": {
+        "setup_mode": {
+          "title": "Podešavanje",
+          "description": "Izaberi vrstu podešavanja. Osnovno podešavanje uključuje sve funkcije sa preporučenim podrazumevanim vrednostima. Napredno podešavanje daje punu kontrolu nad svakom funkcijom.{overwrite_warning}",
+          "data": {
+            "setup_mode": "Vrsta podešavanja"
+          }
+        },
+        "setup_status": {
+          "title": "Podešavanje je završeno",
+          "description": "Podešavanje je gotovo.\n\n**Uključene funkcije:** {features_enabled}{skipped_section}\n\n**Baza:** {database_status}\n\n**Sledeći koraci:**\n- Pokreni **Podesi Sentinel** da uključiš nadzor anomalija.\n- Dodaj **STT provajdera** za glasovni unos.\n- Idi na **Podešavanja → Glasovni asistenti** i dodaj Home Generative Agent kao svog glasovnog asistenta."
+        },
+        "feature_enable": {
+          "title": "Podešavanje funkcija",
+          "description": "**Razgovor** je uvek uključen. Uključi ili isključi opcione funkcije ispod.",
+          "data": {
+            "camera_image_analysis": "Analiza slika sa kamera",
+            "conversation_summary": "Sažetak razgovora",
+            "embedding": "Embeddings",
+            "sentinel_model": "Sentinel model"
+          },
+          "data_description": {
+            "embedding": "Embedding model za semantičku memoriju i pretragu alata. Kada je isključeno, provajder se bira automatski (provajder Razgovora ako podržava embeddings).",
+            "sentinel_model": "Poseban model za Sentinel trijažu, otkrivanje i objašnjenja, da bi mogli da rade na malom modelu ili drugom Ollama serveru umesto da dele model Razgovora sa glasom i četom. Kada je isključeno, Sentinel radi na modelu Razgovora."
+          }
+        },
+        "feature_provider": {
+          "title": "Izaberi provajdera modela",
+          "description": "Izaberi provajdera modela za {feature_name}.",
+          "data": {
+            "model_provider_id": "Provajder modela"
+          }
+        },
+        "feature_model": {
+          "title": "{feature_name}",
+          "description": "Podesi model za ovu funkciju. {provider_notice}",
+          "data": {
+            "model_name": "Model",
+            "fallback_provider_ids": "Rezervni provajderi",
+            "temperature": "Temperatura",
+            "top_p": "Top P",
+            "keepalive_s": "Ollama keepalive (sekunde ili Nikad ne uklanjaj (-1))",
+            "context_size": "Ollama veličina konteksta (tokeni)",
+            "reasoning": "Razmišljanje / rezonovanje",
+            "reasoning_budget": "Budžet za razmišljanje (tokeni)"
+          },
+          "data_description": {
+            "top_p": "Ostavi prazno za podrazumevanu vrednost. Na OpenAI-compatible serveru prazno zadržava vrednost samog modela. Ne šalje se OpenAI modelima za rezonovanje (GPT-5, o-serija, modeli Responses API-ja) ni Gemini 3 modelu na podrazumevanoj temperaturi.",
+            "fallback_provider_ids": "Uređena lista rezervnih provajdera. Ako primarni ne uspe, koristi se prvi dostupan.",
+            "reasoning": "Upravlja razmišljanjem izabranog modela za razgovor. Podrazumevano kod provajdera ne menja ponašanje servera i modela; Isključeno i Uključeno ga eksplicitno postavljaju; nivoi napora se prosleđuju provajderima koji ih podržavaju. Podešavanja se pamte po nazivu modela, pa promena modela vraća podešavanja svakog modela.",
+            "reasoning_budget": "Opcioni budžet tokena za razmišljanje kod provajdera koji ga podržavaju (OpenAI-compatible serveri kao llama.cpp, Gemini, Anthropic). Ostavi prazno za podrazumevanu vrednost provajdera."
+          }
+        },
+        "database": {
+          "title": "Podešavanje baze",
+          "description": "Unesi potrebne parametre za bazu.",
+          "data": {
+            "username": "Korisničko ime za bazu",
+            "password": "Lozinka za bazu",
+            "host": "Host baze",
+            "port": "Port baze (opciono)",
+            "db_name": "Naziv baze",
+            "db_params": "Parametri veze sa bazom (opciono)"
+          }
+        },
+        "instructions": {
+          "title": "Dodaj provajdera modela",
+          "description": "Nijedan provajder modela još nije podešen. Dodaj ga preko **Provajder modela**."
+        }
+      }
+    },
+    "hga_new": {
+      "entry_type": "servis",
+      "initiate_flow": {
+        "user": "Dodaj HGA NEW (ICEMAN)",
+        "reconfigure": "Ponovo podesi HGA NEW"
+      },
+      "abort": {
+        "already_configured": "HGA NEW je već podešen. Umesto toga ponovo podesi postojeći.",
+        "reconfigure_successful": "Podešavanja HGA NEW su ažurirana."
+      },
+      "error": {
+        "cannot_connect": "OpenCode aplikacija nije dostupna na ovom URL-u. Proveri URL i podešavanja LAN servera aplikacije, ili označi \"Preskoči test veze\".",
+        "invalid_auth": "OpenCode je odbio lozinku (korisnik opencode).",
+        "invalid_url": "Unesi URL koji počinje sa http:// ili https://.",
+        "password_too_short": "OpenCode LAN lozinka ima najmanje 16 znakova."
+      },
+      "step": {
+        "user": {
+          "title": "HGA NEW: poveži ICEMAN sa OpenCode-om",
+          "description": "ICEMAN koristi besplatne OpenCode modele (prvo iceman-free, rezerva big-pickle). Dostupni su samo kroz OpenCode aplikaciju, pa HGA NEW razgovara sa LAN serverom aplikacije. Dok je model besplatan, provajder može da čuva i koristi ono što mu se pošalje; ICEMAN šalje samo stanje entiteta navedenih u zadatku. HGA NEW počinje u režimu posmatranja: ništa se ne uključuje ni isključuje dok administrator ne postavi režim izvršavanja.",
+          "data": {
+            "opencode_url": "URL OpenCode servera",
+            "opencode_password": "OpenCode LAN lozinka",
+            "primary_model": "Primarni model",
+            "fallback_model": "Rezervni model",
+            "max_actions_per_hour": "Najviše akcija na sat",
+            "skip_connection_test": "Preskoči test veze"
+          },
+          "data_description": {
+            "opencode_url": "URL servera aplikacije (njena opcija \"OpenCode server URL\"), bez putanje.",
+            "opencode_password": "\"LAN password\" aplikacije. Pri ponovnom podešavanju ostavi prazno da zadržiš sačuvanu.",
+            "primary_model": "ID OpenCode modela, npr. iceman-free.",
+            "fallback_model": "Koristi se kada je primarni zauzet ili nedostupan, npr. big-pickle. Prazno znači bez rezerve.",
+            "max_actions_per_hour": "Tool Gateway odbija dalje akcije u istom satu.",
+            "skip_connection_test": "Sačuvaj bez kontaktiranja OpenCode-a (na primer dok Home Assistant još ne može da ga dosegne)."
+          }
+        },
+        "reconfigure": {
+          "title": "HGA NEW: veza sa OpenCode-om",
+          "description": "ICEMAN koristi besplatne OpenCode modele (prvo iceman-free, rezerva big-pickle). Dostupni su samo kroz OpenCode aplikaciju, pa HGA NEW razgovara sa LAN serverom aplikacije. Dok je model besplatan, provajder može da čuva i koristi ono što mu se pošalje; ICEMAN šalje samo stanje entiteta navedenih u zadatku. HGA NEW počinje u režimu posmatranja: ništa se ne uključuje ni isključuje dok administrator ne postavi režim izvršavanja.",
+          "data": {
+            "opencode_url": "URL OpenCode servera",
+            "opencode_password": "OpenCode LAN lozinka",
+            "primary_model": "Primarni model",
+            "fallback_model": "Rezervni model",
+            "max_actions_per_hour": "Najviše akcija na sat",
+            "skip_connection_test": "Preskoči test veze"
+          },
+          "data_description": {
+            "opencode_url": "URL servera aplikacije (njena opcija \"OpenCode server URL\"), bez putanje.",
+            "opencode_password": "\"LAN password\" aplikacije. Pri ponovnom podešavanju ostavi prazno da zadržiš sačuvanu.",
+            "primary_model": "ID OpenCode modela, npr. iceman-free.",
+            "fallback_model": "Koristi se kada je primarni zauzet ili nedostupan, npr. big-pickle. Prazno znači bez rezerve.",
+            "max_actions_per_hour": "Tool Gateway odbija dalje akcije u istom satu.",
+            "skip_connection_test": "Sačuvaj bez kontaktiranja OpenCode-a (na primer dok Home Assistant još ne može da ga dosegne)."
+          }
+        }
+      }
+    }
+  },
+  "selector": {
+    "setup_mode": {
+      "options": {
+        "basic": "Osnovno podešavanje",
+        "advanced": "Napredno podešavanje"
+      }
+    },
+    "db_params": {
+      "fields": {
+        "key": {
+          "name": "Ključ",
+          "description": "Naziv parametra veze (na primer: sslmode, connect_timeout)"
+        },
+        "value": {
+          "name": "Vrednost",
+          "description": "Vrednost parametra veze (na primer: disable, 30)"
+        }
+      }
+    },
+    "stt_request_format": {
+      "options": {
+        "multipart": "Multipart upload (podrazumevano)",
+        "json_base64": "JSON sa base64 zvukom"
+      }
+    },
+    "voice_ack_timing": {
+      "options": {
+        "turn_start": "Čim agent počne",
+        "tool_call": "Pre prvog poziva alata"
+      }
+    },
+    "sentinel_autonomy_level": {
+      "options": {
+        "0": "0 – Pasivno (bez upozorenja o nalazima)",
+        "1": "1 – Obaveštavanje (podrazumevano)",
+        "2": "2 – Obaveštavanje (automatske akcije: samo probni rad)",
+        "3": "3 – Obaveštavanje (automatske akcije: samo probni rad)"
+      }
+    },
+    "sentinel_auto_execute_allowed_services": {
+      "options": {
+        "switch_turn_off": "Isključi utičnicu sa liste ostavljenu uključenu dok nikog nema (switch.turn_off)"
+      }
+    }
+  },
+  "exceptions": {
+    "invalid_config_entry": {
+      "message": "Dat je neispravan unos konfiguracije. Dobijeno {config_entry}"
+    },
+    "pgvector_not_permitted": {
+      "message": "Proširenje pgvector nije uključeno u PostgreSQL bazi {database}, a korisnik {user} nema dozvolu da ga uključi. Uključi ga jednom kao superuser, povezan na {database}: CREATE EXTENSION IF NOT EXISTS vector; pa ponovo učitaj integraciju. {user} ne mora sam da bude superuser. Ako si već uključio pgvector, proveri da li je to bilo u bazi {database}: proširenje važi samo za bazu u kojoj je napravljeno."
+    },
+    "pgvector_not_available": {
+      "message": "PostgreSQL server na kome je baza {database} nema instalirano proširenje pgvector. Pokreni PostgreSQL sa pgvector-om (aplikaciju PostgreSQL with pgvector ili image kao što je pgvector/pgvector), pa ponovo učitaj integraciju."
+    },
+    "database_unreachable": {
+      "message": "PostgreSQL baza još nije dostupna: {error}. Home Assistant će nastaviti da pokušava; proveri da li baza radi i da li su podešavanja baze (host, port, korisnik, lozinka, naziv baze) ispravna."
+    },
+    "database_file_missing": {
+      "message": "PostgreSQL server nije mogao da učita biblioteku proširenja: {error}. Ovo obično znači da je nadogradnja PostgreSQL-a na serveru baze uklonila pgvector biblioteku, a proširenje je ostalo uključeno. Ponovo instaliraj pgvector za verziju PostgreSQL-a na serveru. Home Assistant će nastaviti da pokušava, a integracija će se sama pokrenuti kada server bude mogao da učita biblioteku."
+    },
+    "database_invalid_settings": {
+      "message": "Podešavanja baze su odbijena pre povezivanja: {error}. Ispravi dodatne parametre veze (ili druga podešavanja baze) u podunosu Baza podataka; integracija se ponovo učitava kada ih sačuvaš."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Opcije Home Generative Agent-a",
+        "description": "Podesi opšte ponašanje i promptove.",
+        "data": {
+          "face_api_url": "URL API-ja za prepoznavanje lica (opciono)",
+          "prompt": "Uputstva",
+          "vlm_response_language": "Jezik opisa sa kamera (opciono)",
+          "vlm_prompt_extra": "Dodatna uputstva za analizu kamera (opciono)",
+          "llm_hass_api": "Upravljaj Home Assistant-om",
+          "video_analyzer_mode": "Režim analizatora videa",
+          "video_analyzer_uniqueness_enabled": "Uključi filter kadrova po perceptualnom hešu (dHash)",
+          "video_analyzer_event_recording_enabled": "Analiziraj snimke Ring događaja (ring-mqtt, Ring Protect)",
+          "video_analyzer_motion_camera_map": "Zamene senzor pokreta → kamera (opciono)",
+          "notify_service": "Servis za obaveštenja analizatora videa (opciono)",
+          "video_analyzer_notification_cooldown_s": "Pauza obaveštenja po kameri (sekunde)",
+          "video_analyzer_house_notification_cooldown_s": "Pauza obaveštenja za kuću (sekunde)",
+          "face_recognition": "Uključi prepoznavanje lica",
+          "manage_context_with_tokens": "Način upravljanja kontekstom",
+          "max_tokens_in_context": "Najviše tokena u kontekstu razgovora",
+          "max_messages_in_context": "Najviše poruka u kontekstu razgovora",
+          "critical_action_pin_enabled": "Traži PIN za kritične akcije",
+          "critical_action_pin": "PIN za kritične akcije (potreban za otključavanje, uključivanje alarma i otvaranje osetljivih uređaja)",
+          "schema_first_yaml": "JSON na osnovu šeme za YAML zahteve",
+          "stt_filters_section": "Filteri govornog unosa",
+          "stt_hallucination_patterns": "Ignorisani delovi STT teksta",
+          "stt_hallucination_exact_patterns": "Ignorisane tačne STT fraze",
+          "voice_tool_acknowledgement": "Izgovorena potvrda (samo glas)",
+          "voice_tool_acknowledgement_timing": "Kada izgovoriti potvrdu",
+          "speaker_sensors": "Senzori prepoznavanja govornika",
+          "memory_max_per_person": "Najviše sećanja po osobi",
+          "tool_retrieval_limit": "Ograničenje izbora alata",
+          "tool_relevance_threshold": "Prag relevantnosti alata",
+          "tool_exclusions": "Izuzeti alati",
+          "tool_inclusions": "Uvek uključeni alati"
+        },
+        "data_description": {
+          "prompt": "Uputstva kako LLM treba da odgovara. Može biti šablon.",
+          "vlm_response_language": "Jezik za VLM opise slika sa kamera, npr. 'Serbian'. Ostavi prazno za engleski. Interni odgovor 'Scene unchanged.' uvek ostaje na engleskom.",
+          "vlm_prompt_extra": "Dodatna uputstva koja se dodaju VLM promptu za analizu kamera, npr. 'Ignoriši automobile na prilazu'. Nikad ne zamenjuju ugrađena pravila.",
+          "video_analyzer_notification_cooldown_s": "0 ga isključuje. Kada se oglasi obaveštenje sa kamere, kasnija obaveštenja sa te kamere u narednih toliko sekundi (najviše 600) tiho zamenjuju isto obaveštenje najnovijim opisom i slikom, umesto da se ponovo oglase. Uz uključeno prepoznavanje lica, prva nepoznata osoba u tom periodu se i dalje oglašava. Radi samo sa jednim servisom obaveštenja companion aplikacije (notify.mobile_app_...).",
+          "video_analyzer_house_notification_cooldown_s": "0 ga isključuje. Jedan događaj koji vidi više kamera tera svaku kameru da pošalje obaveštenje. Kada se oglasi obaveštenje sa kamere, obaveštenje sa bilo koje kamere u narednih toliko sekundi (najviše 60) i dalje dobija svoju karticu, ali tiho, a ta kamera onda ostaje tiha tokom svoje pauze obaveštenja ili ovoliko sekundi ako je duže, računajući od tog oglašavanja. Kada je pauza po kameri isključena, svaka kamera, uključujući i onu koja se oglasila, tiha je ovoliko sekundi. Uz uključeno prepoznavanje lica, prva nepoznata osoba u tom periodu se i dalje oglašava. Počni sa oko 15 sekundi: video sa svake kamere se analizira posebno, pa jedan događaj može da stigne do kamera u razmaku od 10 do 30 sekundi. Radi samo sa jednim servisom obaveštenja companion aplikacije (notify.mobile_app_...); provereno samo na iOS-u.",
+          "schema_first_yaml": "Kada je uključeno, na YAML zahteve se odgovara strogim JSON-om koji se pretvara u YAML.",
+          "stt_hallucination_patterns": "Jedan deo teksta po redu. Ako STT transkript sadrži bilo koji unos, ignoriše se pre nego što LLM počne. Velika i mala slova se ne razlikuju.",
+          "stt_hallucination_exact_patterns": "Jedna fraza po redu. Ako je ceo STT transkript jednak nekom unosu, ignoriše se pre nego što LLM počne. Velika i mala slova se ne razlikuju.",
+          "voice_tool_acknowledgement": "Glasovni satelit ovo izgovara dok agent radi na zahtevu, da spor odgovor ne bi bio dočekan tišinom (na primer \"Samo trenutak.\"). Samo u glasovnim razgovorima, najviše jednom po odgovoru; sledeća opcija određuje kada. Treba HGA-ov mehanizam za pretvaranje teksta u govor ili drugi koji podržava strimovanje. Napiši je na jeziku svog asistenta. Ostavi prazno da je isključiš.",
+          "voice_tool_acknowledgement_timing": "Čim agent počne pokriva celo čekanje, uključujući vreme lokalnog modela pre prve reči, ali se izgovara i pre odgovora kome ne trebaju alati (zato koristi neutralan tekst kao \"Samo trenutak.\"). Pre prvog poziva alata se izgovara samo u razgovorima koji koriste alate, kada je model već počeo.",
+          "speaker_sensors": "Senzori koji navode osobu koju je glasovni satelit prepoznao, iz bilo koje integracije (na primer senzor “Speaker” iz Pulsar-a). Svaki senzor mora pripadati uređaju satelita i važi samo za zahteve sa njega. Agentu se kaže ko govori, samo radi personalizacije, a svaki glas ima svoju istoriju; glas čije ime odgovara nekoj osobi koristi i sećanja te osobe. Ostavi prazno da isključiš.",
+          "memory_max_per_person": "Koliko dugoročnih sećanja jedna osoba sme da ima. 0 znači bez ograničenja. Na granici asistent kaže da je memorija puna i ne čuva ništa novo; izmena postojećeg sećanja i dalje radi. Sećanjima upravljaš preko HGA kartice za memoriju.",
+          "tool_retrieval_limit": "Najveći broj alata koji se biraju po semantičkoj sličnosti sa korisnikovim upitom.",
+          "tool_relevance_threshold": "Najmanja ocena semantičke sličnosti (0.0 do 1.0) potrebna da bi alat bio izabran.",
+          "tool_exclusions": "Alati označeni ovde nikad se ne nude modelu i nikad se ne izvršavaju, čak i ako ih model traži po imenu. Ostavi prazno da bi svi alati svih izabranih API-ja bili dostupni. Alati koje server kasnije doda dostupni su podrazumevano.",
+          "tool_inclusions": "Alati označeni ovde se uvek nude modelu: dodaju se posle izbora alata po vektorima, povrh ograničenja izbora. Korisno za alate opšte namene, kao što je pretraga veba, koje pretraga po sličnosti možda ne bi izabrala. Model i dalje odlučuje da li će ih koristiti. Alat ne može biti istovremeno izuzet i uvek uključen.",
+          "video_analyzer_uniqueness_enabled": "Preskoči vizuelno skoro iste kadrove pre VLM analize. Upozorenje: uključivanje uklanja kontekst pokreta između kadrova koji model za sažetak koristi da opiše kretanje. Uključi samo ako statična scena pravi previše duplikata i prihvataš da se kontinuitet pokreta može izgubiti.",
+          "video_analyzer_event_recording_enabled": "Kada ring-mqtt event_select entitet objavi potpisani recordingUrl sa novim eventId, preuzmi MP4 događaja, izdvoji do 8 kadrova pomoću ffmpeg-a i analiziraj njih umesto sačuvanog periodičnog snimka, koji kod kamera na baterije može biti i do 10 minuta stariji od događaja. Treba Ring Protect pretplata (kamere bez recordingUrl i dalje koriste snimke) i ffmpeg program koji dolazi uz zvanični Home Assistant image.",
+          "video_analyzer_motion_camera_map": "Jedna zamena po redu: binary_sensor.X_motion: camera.Y — koristi kada automatsko povezivanje izabere pogrešnu kameru. Ostavi prazno da se oslanjaš na povezivanje po uređaju i imenu."
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Servis nije dostupan. Proveri ključeve i URL-ove i pokušaj ponovo.",
+      "invalid_pin": "PIN mora imati 4-10 cifara.",
+      "llm_api_required": "Izaberi bar jedan API. Agentu treba LLM API da bi odgovarao.",
+      "llm_api_admin_only": "Svaki izabrani API je samo za administratore, pa glasovni satelit ili korisnik koji nije administrator ne bi dobio odgovor. Izaberi i Assist ili neki drugi API.",
+      "pin_required": "Unesi PIN ili isključi PIN za kritične akcije.",
+      "tool_excluded_and_included": "Alat ne može biti istovremeno izuzet i uvek uključen. Ukloni ga sa jedne od dve liste.",
+      "unknown": "Neočekivana greška."
+    }
+  },
+  "issues": {
+    "database_not_configured": {
+      "title": "Home Generative Agent radi bez baze podataka",
+      "description": "Ovaj unos nema podunos Baza podataka, pa radi samo sa skladištem u memoriji. Istorija razgovora se gubi pri svakom ponovnom učitavanju ili restartu, dugoročna memorija (sažeci razgovora, sećanje na aktivnost kamera, saglasnost za uključivanje alarma) i prepoznavanje lica (galerija osoba) nisu dostupni, a Sentinel detektor anomalija po osnovnim vrednostima je isključen. Sentinel pravila, obaveštenja i audit i dalje rade.\n\nPodunos Baza podataka pravi **+ Podešavanje** na stranici integracije: **Osnovno** ga pravi sa preporučenim podrazumevanim vrednostima ako može da se poveže sa njima, a **Napredno** se završava korakom **Podešavanje baze** koji testira vezu pre čuvanja. Do ovog stanja se dolazi ako se posle dodavanja integracije ne pokrene **+ Podešavanje**, ako **Osnovno** podešavanje nije moglo da se poveže sa podrazumevanom bazom, ili ako se Napredni čarobnjak zatvori na tom poslednjem koraku (funkcije se čuvaju pre njega, pa se unos i dalje učitava).\n\nDa bi ovo rešio, otvori **Podešavanja → Uređaji i servisi → Home Generative Agent**, klikni **+ Podešavanje**, izaberi **Napredno**, prođi kroz funkcije i popuni formu **Podešavanje baze**. Sa priloženom aplikacijom PostgreSQL with pgvector podrazumevane vrednosti (`localhost`, port `5432`, baza `ha_db`, korisnik `ha_user`) su ispravne. Ovaj problem nestaje čim se unos učita sa podunosom Baza podataka."
+    },
+    "pin_bypassed_by_local_intents": {
+      "title": "PIN za kritične akcije ne štiti izgovorene komande",
+      "description": "Pogođeni pipeline-i glasovnih asistenata: {pipelines}.\n\nOni koriste Home Generative Agent kao agenta za razgovor i imaju uključeno **Prefer handling commands locally** (lokalna obrada komandi). Home Assistant tada jednostavne komande poredi sa svojim ugrađenim rečenicama i sam ih izvršava, uključujući otključavanje brave, pre nego što se agent uopšte pozove. Agent nikad ne vidi komandu, pa PIN za kritične akcije ne može da je zadrži radi potvrde.\n\nDa bi ovo rešio, otvori **Podešavanja → Glasovni asistenti**, izmeni svaki pipeline naveden iznad i isključi **Prefer handling commands locally**.\n\nAko bravom ili roletnom nikad ne sme da se upravlja glasom, prestani i da je izlažeš pod **Podešavanja → Glasovni asistenti → Izlaganje**. To je jedina kontrola koja pokriva i okidače rečenicama i putanje van agenta."
+    },
+    "unknown_person_rules_inert_no_face": {
+      "title": "Sentinel pravila za nepoznatu osobu ne mogu da se aktiviraju",
+      "description": "Pogođena pravila:\n\n{rules}\n\n**Zašto se ovo prikazuje:** prepoznavanje lica je isključeno, pa ništa ne daje rezultat koji ovim pravilima treba.\n\n**Da bi ga uključio:** u opcijama integracije podesi URL servisa za lica i uključi prepoznavanje lica, proveri da unos ima podunos Baza podataka (tamo je galerija osoba) i podesi režim analizatora videa — lica se prepoznaju samo dok analizator obrađuje snimke. Obaveštenje nestaje pri sledećem ponovnom učitavanju kada proradi.\n\nOva pravila se aktiviraju samo na rezultat prepoznavanja lica koji kaže da je osoba viđena, ali nije prepoznata, a taj rezultat daje samo proces prepoznavanja lica. Kada ga nema, nema greške ni zapisa u logu, a pravila se na senzoru `sentinel_health` i dalje računaju kao aktivna, jer sa strane Sentinel-a jednostavno nikad ne pogode.\n\nOstala Sentinel pravila nisu pogođena: otključane brave, otvoreni ulazi, provere uređaja i baterija i bezbednosna provera Home Assistant-a i mreže.\n\n**Za pokrivenost kamerama bez prepoznavanja lica** odobri `motion_detected_*` pravilo iz Sentinel otkrivanja pravila — ona upozoravaju na pokret dok nikog nema kod kuće ili noću i ne traže servis za lica.\n\nAko si nameravao da radiš bez ovih pravila, ignoriši ovo obaveštenje — ono govori o pokrivenosti, a ne o grešci."
+    },
+    "unknown_person_rules_inert_no_gallery": {
+      "title": "Sentinel pravila za nepoznatu osobu ne mogu da se aktiviraju",
+      "description": "Pogođena pravila:\n\n{rules}\n\n**Zašto se ovo prikazuje:** prepoznavanje lica je uključeno, ali ovaj unos nema bazu, pa nema galerije osoba sa kojom bi se iko prepoznao. Zbog toga je prepoznavanje lica isključeno pri pokretanju.\n\n**Da bi ovo rešio:** dodaj podunos Baza podataka preko **+ Podešavanje** na stranici integracije. Detekcija anomalija po osnovnim vrednostima je isključena iz istog razloga i takođe će ponovo proraditi. Obaveštenje nestaje pri sledećem ponovnom učitavanju.\n\nOva pravila se aktiviraju samo na rezultat prepoznavanja lica koji kaže da je osoba viđena, ali nije prepoznata, a taj rezultat daje samo proces prepoznavanja lica. Kada ga nema, nema greške ni zapisa u logu, a pravila se na senzoru `sentinel_health` i dalje računaju kao aktivna, jer sa strane Sentinel-a jednostavno nikad ne pogode.\n\nOstala Sentinel pravila nisu pogođena: otključane brave, otvoreni ulazi, provere uređaja i baterija i bezbednosna provera Home Assistant-a i mreže.\n\n**Za pokrivenost kamerama bez prepoznavanja lica** odobri `motion_detected_*` pravilo iz Sentinel otkrivanja pravila — ona upozoravaju na pokret dok nikog nema kod kuće ili noću i ne traže servis za lica.\n\nAko si nameravao da radiš bez ovih pravila, ignoriši ovo obaveštenje — ono govori o pokrivenosti, a ne o grešci."
+    },
+    "unknown_person_rules_inert_no_analyzer": {
+      "title": "Sentinel pravila za nepoznatu osobu ne mogu da se aktiviraju",
+      "description": "Pogođena pravila:\n\n{rules}\n\n**Zašto se ovo prikazuje:** prepoznavanje lica je uključeno i baza postoji, ali je analizator videa isključen. Lica se prepoznaju samo dok analizator obrađuje snimke sa kamera, pa rezultat nikad ne nastaje.\n\n**Da bi ovo rešio:** u opcijama integracije podesi režim analizatora videa različit od *disable*. Obaveštenje nestaje pri sledećem ponovnom učitavanju.\n\nOva pravila se aktiviraju samo na rezultat prepoznavanja lica koji kaže da je osoba viđena, ali nije prepoznata, a taj rezultat daje samo proces prepoznavanja lica. Kada ga nema, nema greške ni zapisa u logu, a pravila se na senzoru `sentinel_health` i dalje računaju kao aktivna, jer sa strane Sentinel-a jednostavno nikad ne pogode.\n\nOstala Sentinel pravila nisu pogođena: otključane brave, otvoreni ulazi, provere uređaja i baterija i bezbednosna provera Home Assistant-a i mreže.\n\n**Za pokrivenost kamerama bez prepoznavanja lica** odobri `motion_detected_*` pravilo iz Sentinel otkrivanja pravila — ona upozoravaju na pokret dok nikog nema kod kuće ili noću i ne traže servis za lica.\n\nAko si nameravao da radiš bez ovih pravila, ignoriši ovo obaveštenje — ono govori o pokrivenosti, a ne o grešci."
+    },
+    "ollama_embedding_model_missing": {
+      "title": "Ollama embedding model {model} nije instaliran",
+      "description": "Home Generative Agent pravi embeddings na Ollama serveru modelom **{model}**, ali Ollama na {url} nema taj model, pa embedding zahtevi tamo ne uspevaju. Svaki zahtev tada prelazi na sledećeg embedding provajdera u rezervnom lancu, ako je podešen; rezerva sa drugim embedding modelom čini pretragu memorije manje tačnom. Kada je taj server primarni i nijedan drugi provajder ne može da pravi embeddings, pretraga dugoročne memorije ne vraća ništa, a izbor alata prelazi na poređenje ključnih reči, pa agent može reći da ne vidi alate ili skripte koje si mu izložio. Na rezervnom serveru lanac ga preskače, pa ne pokriva ispad primarnog.\n\nDa bi ovo rešio, pokreni `ollama pull {model}` na svakom navedenom serveru. Ako je Ollama provajder funkcije **Embeddings** (**Podešavanja → Uređaji i servisi → Home Generative Agent**), možeš umesto toga izabrati model koji je tamo instaliran. Zatim ponovo učitaj integraciju; ovaj problem nestaje pri prvom ponovnom učitavanju posle instalacije modela."
+    },
+    "ollama_embedding_dims_mismatch": {
+      "title": "Ollama embedding model {model} ima pogrešnu veličinu vektora",
+      "description": "Home Generative Agent pravi embeddings na Ollama serveru modelom **{model}**, koji na {url} daje vektore dimenzije {dims}. Skladište memorije je napravljeno za vektore dimenzije {expected} i zadržava tu veličinu, pa svaki upis embeddings-a ne uspeva. Pretraga dugoročne memorije ne vraća ništa, a izbor alata prelazi na poređenje ključnih reči, pa agent može reći da ne vidi alate ili skripte koje si mu izložio.\n\nDa bi ovo rešio, u funkciji **Embeddings** (**Podešavanja → Uređaji i servisi → Home Generative Agent**) izaberi embedding model koji daje vektore dimenzije {expected} i preuzmi ga na server; dokumentacija o podešavanju navodi uobičajene Ollama embedding modele po veličini. Zatim ponovo učitaj integraciju; ovaj problem nestaje pri prvom ponovnom učitavanju posle izmene."
+    },
+    "ollama_fallback_embedding_dims_mismatch": {
+      "title": "Ollama rezervni embedding model {model} ima pogrešnu veličinu vektora",
+      "description": "Funkcija **Embeddings** kao rezervu koristi Ollama na {url}, koja pravi embeddings modelom **{model}** i tamo daje vektore dimenzije {dims}. Skladište memorije je napravljeno za vektore dimenzije {expected} i zadržava tu veličinu, pa ako ova rezerva preuzme posao, njeni upisi embeddings-a ne uspevaju, a pretraga dugoročne memorije i izbor alata prestaju da rade dok se primarni provajder ne vrati.\n\nPrimarni server ima **{model}** ispravne veličine, pa ovaj server ima drugačiju verziju: pokreni tamo `ollama pull {model}` da bi se poklopili, ili ukloni taj server iz rezervnih provajdera funkcije **Embeddings** (**Podešavanja → Uređaji i servisi → Home Generative Agent**). Zatim ponovo učitaj integraciju; ovaj problem nestaje pri prvom ponovnom učitavanju posle izmene."
+    },
+    "embedding_dims_mismatch": {
+      "title": "Embedding provajder {providers} ima pogrešnu veličinu vektora",
+      "description": "Funkcija **Embeddings** pravi embeddings preko **{providers}**, koji daje vektore dimenzije {dims}. Skladište memorije je napravljeno za vektore dimenzije {expected} i zadržava tu veličinu, pa svaki upis embeddings-a ne uspeva: pretraga dugoročne memorije ne vraća ništa, a izbor alata prelazi na poređenje ključnih reči.\n\nDa bi ovo rešio, ili:\n- u funkciji **Embeddings** (**Podešavanja → Uređaji i servisi → Home Generative Agent**) izaberi provajdera ili model koji daje vektore dimenzije {expected}; ili\n- prebaci skladište memorije na veličinu ovog provajdera (veličine iznad 2000 ne mogu da se čuvaju): za OpenAI-compatible provajdera prvo podesi njegovu dimenziju embeddings-a (`openai_compatible_embedding_dims`) na {dims} (ostali provajderi uvek koriste {default_dims}); zatim obriši tabelu `store_vectors` u bazi (`DROP TABLE store_vectors;`) i ponovo učitaj integraciju, koja je pravi ponovo u toj veličini. Postojeća sećanja i opisi sa kamera ostaju sačuvani, ali se više ne pojavljuju u pretrazi, jer ih ništa ponovo ne pretvara u embeddings.\n\nOvaj problem nestaje pri prvom ponovnom učitavanju posle izmene."
+    },
+    "embedding_fallback_other_model": {
+      "title": "Rezervni embedding provajder {providers} se ne koristi",
+      "description": "Funkcija **Embeddings** navodi **{providers}** kao rezervu za primarnog provajdera **{primary}**, ali rezerva za embeddings može biti samo drugi Ollama server, uz Ollama primarni. Skladište memorije čuva vektore jednog modela: svaki Ollama server pravi embeddings istim podešenim modelom, a Home Generative Agent proverava da svaki ima istu verziju tog modela. Svaka druga rezerva ili ne dodaje zamenu u slučaju ispada ili bi mogla da pomeša modele u skladištu. Drugi OpenAI ili Gemini provajder deli klijent i podešavanja primarnog, pa bi samo ponovo pozvao primarni. Drugi OpenAI-compatible server može pod istim imenom modela da služi druge težine, a provajder drugog tipa pravi embeddings drugim modelom; pomešani modeli čine da pretraga memorije vraća pogrešne rezultate, ili da svaki upis ne uspe kada se veličine vektora razlikuju. Zato ga Home Generative Agent izostavlja: ako primarni provajder ne radi, pretraga memorije i izbor alata prestaju da rade dok se on ne vrati.\n\nDa bi ovo uklonio, otvori funkciju **Embeddings** (**Podešavanja → Uređaji i servisi → Home Generative Agent**) i sačuvaj je: {providers} se više ne nudi kao rezerva, pa ga čuvanje uklanja. Ovaj problem nestaje pri prvom ponovnom učitavanju posle izmene."
+    },
+    "embedding_model_changed": {
+      "title": "Skladište memorije čuva vektore drugog embedding modela",
+      "fix_flow": {
+        "step": {
+          "confirm": {
+            "title": "Ponovo napravi embeddings skladišta memorije modelom {current}",
+            "description": "Vektori u skladištu memorije (sećanja, opisi sa kamera, indeks alata) napravljeni su modelom **{recorded}**, ali Home Generative Agent sada pravi embeddings modelom **{current}**. Vektori različitih modela ne mogu da se porede, pa pretraga memorije vraća pogrešne rezultate dok se skladište ponovo ne obradi.\n\nPošalji da bi svaki sačuvani vektor ponovo napravio modelom {current}. Radi u pozadini i posle svake serije pravi pauzu koliko je serija trajala, ostavljajući serveru vreme za razgovore, pa veliko skladište može trajati mnogo sati (otprilike jedan poziv za embeddings na svakih 64 sačuvanih sećanja i opisa). Pretraga i čuvanje memorije u međuvremenu rade. Restart ili ponovno učitavanje ga nastavlja tamo gde je stao, log prikazuje napredak, a ako stane (na primer provajder ostane nedostupan) ovaj problem se vraća da bi mogao ponovo da ga pokreneš. Kada se završi, skladište se beleži kao skladište modela {current}.\n\nVraćanje funkcije Embeddings (ili embedding modela provajdera) na staro ne uklanja ovaj problem: sećanja i opisi sačuvani posle promene napravljeni su modelom {current}, pa skladište u svakom slučaju treba ponovo obraditi. Da bi se vratio, vrati podešavanje, ponovo učitaj i tada pošalji ovu popravku, koja skladište ponovo obrađuje modelom na koji si se vratio."
+          }
+        },
+        "abort": {
+          "not_ready": "Ponovna obrada ne može da počne: Home Generative Agent nije učitan ili nema bazu, njegov embedding provajder ne odgovara, ili njegov Ollama server ne kaže koju verziju modela služi. Pokušaj ponovo kada se to reši."
+        }
+      }
+    },
+    "embedding_fallback_other_build": {
+      "title": "Rezervni embedding provajder {providers} ima drugu verziju modela {model}",
+      "description": "Ollama server rezervnog embedding provajdera **{providers}** ima drugačiju verziju modela **{model}** (drugo preuzimanje ili kvantizaciju) od primarnog provajdera **{primary}** (ili, dok primarni ne radi, od verzije kojom je skladište memorije popunjeno). Različite verzije različito prave embeddings, pa Home Generative Agent izostavlja ovu rezervu: mešanje njihovih vektora učinilo bi da pretraga memorije vraća pogrešne rezultate.\n\nDa bi je ponovo koristio, preuzmi istu verziju na oba servera (na primer pokreni `ollama pull {model}` na svakom) i ponovo učitaj Home Generative Agent. Ovaj problem nestaje pri ponovnom učitavanju koje pročita obe verzije i utvrdi da su iste."
+    },
+    "embedding_fallback_held_unread": {
+      "title": "Rezervni embedding provajder {providers} ne može da zameni primarni",
+      "description": "Home Generative Agent ne može da pročita koju verziju modela **{model}** ima Ollama server rezervnog embedding provajdera **{providers}**: nije odgovorio, ili ne navodi svoje težine u `/api/show` (neki proksiji kompatibilni sa Ollama-om to ne rade). Rezerva druge verzije pomešala bi modele u skladištu memorije, pa ova ostaje zadržana: dok primarni **{primary}** ne radi, čuvanje sećanja i opisa sa kamera ne uspeva, a pretraga memorije se svodi na nedavna sećanja.\n\nDa bi je koristio, usmeri rezervu na server koji odgovara i navodi svoje težine (običan Ollama server to radi), sa istom verzijom modela {model} kao primarni (na primer pokreni `ollama pull {model}` na svakom). Ovaj problem nestaje kada se njena verzija pročita i poklopi, što se proverava svaki put kada primarni ne uspe i pri ponovnom učitavanju."
+    },
+    "embedding_fallback_held_no_reference": {
+      "title": "Rezervni embedding provajder {providers} nema verziju sa kojom bi se poredio",
+      "description": "Home Generative Agent ne može da uporedi verziju modela **{model}** koju ima rezervni embedding provajder **{providers}** sa verzijom skladišta: verzija koju služi primarni **{primary}** nije poznata (nije radio pri pokretanju, ili njegov server ne navodi svoje težine u `/api/show`), a zapis skladišta ne navodi verziju sa kojom bi se rezervna poklopila. Rezerva druge verzije pomešala bi modele u skladištu memorije, pa ova ostaje zadržana: dok primarni ne radi, čuvanje sećanja i opisa sa kamera ne uspeva, a pretraga memorije se svodi na nedavna sećanja.\n\nDa bi je koristio, preuzmi istu verziju na oba servera (na primer pokreni `ollama pull {model}` na svakom), koristi servere koji navode svoje težine (običan Ollama server to radi) i ponovo učitaj Home Generative Agent kada se primarni vrati. Ako je primarni odgovorio pri pokretanju, njegova verzija se ponovo čita svakih 5 minuta, a rezerva se proverava čim se pročita; ovaj problem tada nestaje."
+    },
+    "llm_api_admin_only_selection": {
+      "title": "Izabrani LLM API-ji agenta učitavaju se samo za administratore",
+      "description": "Izbor **Upravljaj Home Assistant-om** sadrži samo {apis}, koje Home Assistant učitava samo za razgovor koji je započeo administrator. Glasovni satelit, automatizacija ili korisnik koji nije administrator dobija \"No LLM APIs could be loaded\".\n\nDa bi ovo rešio, otvori **Podešavanja → Uređaji i servisi → Home Generative Agent → Konfiguriši** i pod **Upravljaj Home Assistant-om** izaberi i **Assist** ili neki drugi API. Ovaj problem nestaje kada se unos ponovo učita sa izborom koji svaki razgovor može da učita."
+    },
+    "retired_openai_model": {
+      "title": "Funkcija koristi OpenAI model koji OpenAI gasi",
+      "description": "Od prikazanog datuma OpenAI počinje da odbija svaki zahtev ovim modelima, i funkcija prestaje da radi:\n\n{features}\n\nSvaki red navodi funkciju, model koji sada koristi, model koji treba izabrati umesto njega i OpenAI-jev datum gašenja. Podešavanje je u svaku funkciju sačuvalo tadašnji podrazumevani model, pa ga ažuriranje Home Generative Agent-a nije promenilo.\n\nDa bi ovo rešio, otvori **Podešavanja → Uređaji i servisi → Home Generative Agent**, otvori svaku navedenu funkciju (na primer **Razgovor**) i izaberi model prikazan posle strelice. Ovaj problem nestaje kada se unos ponovo učita i nijedna funkcija ne koristi ove modele."
+    },
+    "retired_openai_model_shut_down": {
+      "title": "OpenAI model funkcije je ugašen: njeni zahtevi ne uspevaju",
+      "description": "OpenAI je ugasio ove modele i sada odbija svaki zahtev njima, pa ove funkcije ne rade:\n\n{features}\n\nSvaki red navodi funkciju, model koji koristi, model koji treba izabrati umesto njega i datum kada ga je OpenAI ugasio.\n\nDa bi ovo rešio, otvori **Podešavanja → Uređaji i servisi → Home Generative Agent**, otvori svaku navedenu funkciju (na primer **Razgovor**) i izaberi model prikazan posle strelice. Ovaj problem nestaje kada se unos ponovo učita i nijedna funkcija ne koristi ove modele."
+    },
+    "retired_openai_compatible_model": {
+      "title": "Funkcija na OpenAI-compatible provajderu koristi OpenAI model koji OpenAI gasi",
+      "description": "Ove funkcije, ili njihove rezerve, pristupaju OpenAI-jevom API-ju preko provajdera tipa **OpenAI Compatible**, sa modelom koji OpenAI prestaje da služi na prikazani datum:\n\n{features}\n\nSvaki red navodi funkciju i njenog provajdera (u zagradi, ili posle ↪ kada je provajder rezerva funkcije), model koji koristi, model koji treba izabrati umesto njega i OpenAI-jev datum gašenja. Provajder tipa OpenAI Compatible uvek koristi Chat Completions, dok GPT-6 modelima za pozive alata uz rezonovanje treba OpenAI-jev Responses API, a njega koristi samo provajder tipa **OpenAI**. Zato izbor novog modela na istom provajderu nije dovoljan.\n\nDa bi ovo rešio, otvori **Podešavanja → Uređaji i servisi → Home Generative Agent** i dodaj provajdera modela tipa **OpenAI** sa svojim API ključem, ako ga nemaš. Zatim otvori svaku navedenu funkciju (na primer **Razgovor**), izaberi tog provajdera umesto onog u zagradi i izaberi model prikazan posle strelice. Za red sa ↪ podesi rezerve funkcije tako da provajder posle ↪ nije među njima, ili obriši tog provajdera. Funkcija koju si isključio i dalje koristi svoj model na provajderu koji joj podešavanje dodeli, a funkcija bez izabranog provajdera koristi bilo kog sposobnog provajdera: ponovo dodaj funkciju, izaberi joj provajdera i rezerve, ili obriši navedenog provajdera. Ovaj problem nestaje kada se unos ponovo učita i nijedna funkcija ne koristi ove modele."
+    },
+    "retired_openai_compatible_model_shut_down": {
+      "title": "Funkcija na OpenAI-compatible provajderu koristi ugašen OpenAI model: njeni zahtevi ne uspevaju",
+      "description": "OpenAI je ugasio ove modele i sada odbija svaki zahtev njima, pa ove funkcije, ili njihove rezerve, ne rade. One pristupaju OpenAI-jevom API-ju preko provajdera tipa **OpenAI Compatible**:\n\n{features}\n\nSvaki red navodi funkciju i njenog provajdera (u zagradi, ili posle ↪ kada je provajder rezerva funkcije), model koji koristi, model koji treba izabrati umesto njega i datum kada ga je OpenAI ugasio. Provajder tipa OpenAI Compatible uvek koristi Chat Completions, dok GPT-6 modelima za pozive alata uz rezonovanje treba OpenAI-jev Responses API, a njega koristi samo provajder tipa **OpenAI**. Zato izbor novog modela na istom provajderu nije dovoljan.\n\nDa bi ovo rešio, otvori **Podešavanja → Uređaji i servisi → Home Generative Agent** i dodaj provajdera modela tipa **OpenAI** sa svojim API ključem, ako ga nemaš. Zatim otvori svaku navedenu funkciju (na primer **Razgovor**), izaberi tog provajdera umesto onog u zagradi i izaberi model prikazan posle strelice. Za red sa ↪ podesi rezerve funkcije tako da provajder posle ↪ nije među njima, ili obriši tog provajdera. Funkcija koju si isključio i dalje koristi svoj model na provajderu koji joj podešavanje dodeli, a funkcija bez izabranog provajdera koristi bilo kog sposobnog provajdera: ponovo dodaj funkciju, izaberi joj provajdera i rezerve, ili obriši navedenog provajdera. Ovaj problem nestaje kada se unos ponovo učita i nijedna funkcija ne koristi ove modele."
+    },
+    "retired_openai_model_proxy": {
+      "title": "Funkcija možda koristi OpenAI model koji OpenAI gasi",
+      "description": "Ove funkcije rade na OpenAI-compatible serveru, pod imenom modela koji OpenAI gasi ili je ugasio na prikazani datum:\n\n{features}\n\nAko taj server prosleđuje zahteve OpenAI-ju (na primer LiteLLM ili OpenRouter), njegovi zahtevi ovim modelima od tog datuma ne uspevaju. Home Generative Agent to ne može da zna odavde. Server koji pod ovim imenom služi sopstveni model nije pogođen, a Azure OpenAI gasi modele po svojim datumima.\n\nSvaki red navodi funkciju, model koji sada koristi, OpenAI model koji treba izabrati umesto njega i OpenAI-jev datum gašenja. Ako server prosleđuje OpenAI-ju, otvori **Podešavanja → Uređaji i servisi → Home Generative Agent**, otvori svaku navedenu funkciju (na primer **Razgovor**) i izaberi model prikazan posle strelice, pod imenom koje mu daje tvoj server. Provajder tipa OpenAI Compatible uvek koristi Chat Completions, a GPT-6 modelima za pozive alata uz rezonovanje treba OpenAI-jev Responses API, pa za **Razgovor** može biti potreban provajder tipa **OpenAI**. Ako server ne prosleđuje OpenAI-ju, izaberi **Ignoriši**. Ovaj problem nestaje kada nijedna funkcija ne koristi ova imena modela na kompatibilnom serveru."
+    },
+    "retired_openai_tts_model": {
+      "title": "Provajder za pretvaranje teksta u govor koristi OpenAI model za govor koji OpenAI gasi",
+      "description": "Od prikazanog datuma OpenAI počinje da odbija svaki zahtev ovim modelima za govor, i ovi provajderi za pretvaranje teksta u govor prestaju da govore:\n\n{features}\n\nSvaki red navodi TTS provajdera, model koji koristi i OpenAI-jev datum gašenja. OpenAI-jeva zamena radi samo na njegovom Realtime API-ju, koji pretvaranje teksta u govor u Home Generative Agent-u još ne koristi, pa nema drugog OpenAI modela za izbor.\n\nDa bi govor nastavio da radi, otvori **Podešavanja → Uređaji i servisi → Home Generative Agent**, dodaj TTS provajdera tipa **Local** (na primer Speaches server sa Kokoro-om) i izaberi ga pod **Podešavanja → Glasovni asistenti** u svakom Assist pipeline-u koji koristi navedene provajdere. Zatim obriši svakog navedenog provajdera (otvori ga pod Home Generative Agent i izaberi **Obriši**). Ovaj problem nestaje čim nijedan TTS provajder koji poziva OpenAI ne koristi ove modele."
+    },
+    "retired_openai_tts_model_shut_down": {
+      "title": "OpenAI model za govor provajdera za pretvaranje teksta u govor je ugašen: provajder ne govori",
+      "description": "OpenAI je ugasio ove modele za govor i sada odbija svaki zahtev njima, pa ovi provajderi za pretvaranje teksta u govor ne govore:\n\n{features}\n\nSvaki red navodi TTS provajdera, model koji koristi i datum kada ga je OpenAI ugasio. OpenAI-jeva zamena radi samo na njegovom Realtime API-ju, koji pretvaranje teksta u govor u Home Generative Agent-u još ne koristi, pa nema drugog OpenAI modela za izbor.\n\nDa bi vratio govor, otvori **Podešavanja → Uređaji i servisi → Home Generative Agent**, dodaj TTS provajdera tipa **Local** (na primer Speaches server sa Kokoro-om) i izaberi ga pod **Podešavanja → Glasovni asistenti** u svakom Assist pipeline-u koji koristi navedene provajdere. Zatim obriši svakog navedenog provajdera (otvori ga pod Home Generative Agent i izaberi **Obriši**). Ovaj problem nestaje čim nijedan TTS provajder koji poziva OpenAI ne koristi ove modele."
+    }
+  }
+}

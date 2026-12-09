@@ -1,0 +1,344 @@
+"""
+Wire HGA NEW into the integration.
+
+Build it from the subentry, register its services, keep its state across
+restarts.
+
+Setup is contained: if the subentry is missing nothing is built, and a failure
+here is logged and leaves the rest of Home Generative Agent running.
+
+Safe defaults after every start: observe mode unless execute mode was saved,
+and a kill switch that was on stays on.
+"""
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+import voluptuous as vol
+from homeassistant.core import SupportsResponse
+from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers import config_validation as cv
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.storage import Store
+
+from .config import (
+    CONF_FALLBACK_MODEL,
+    CONF_MAX_ACTIONS_PER_HOUR,
+    CONF_OPENCODE_PASSWORD,
+    CONF_OPENCODE_URL,
+    CONF_PRIMARY_MODEL,
+    DEFAULT_FALLBACK_MODEL,
+    DEFAULT_MAX_ACTIONS_PER_HOUR,
+    DEFAULT_PRIMARY_MODEL,
+    SERVICE_APPROVE,
+    SERVICE_ICEMAN_RUN,
+    SERVICE_KILL_SWITCH,
+    SERVICE_REJECT,
+    SERVICE_SET_MODE,
+    SERVICE_STATUS,
+    STATE_STORAGE_KEY,
+    STATE_STORAGE_VERSION,
+    SUBENTRY_TYPE_HGA_NEW,
+)
+from .gateway import AuditLog, ToolGateway, ToolPolicy
+from .iceman import IcemanAgent, IcemanResult, IcemanTask, OpenCodeClient
+from .model_router import AiohttpTransport, ModelRouter, QuotaTracker
+from .model_router.defaults import build_specs
+from .model_router.router import ModelSpec, TaskProfile
+from .types import PermissionLevel
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from homeassistant.config_entries import ConfigEntry, ConfigSubentry
+    from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse
+
+LOGGER = logging.getLogger(__name__)
+DOMAIN = "home_generative_agent"
+_TEXT_PROFILES = frozenset(TaskProfile) - {TaskProfile.TOOL_CALLING}
+
+
+@dataclass(slots=True)
+class HgaNewRuntime:
+    """Everything HGA NEW needs while the entry is loaded."""
+
+    client: OpenCodeClient
+    router: ModelRouter
+    gateway: ToolGateway
+    audit: AuditLog
+    agent: IcemanAgent
+    store: Store
+    opencode_url: str
+    last_task: dict[str, Any] | None = None
+    listeners: list[Callable[[], None]] = field(default_factory=list)
+
+    def notify(self) -> None:
+        """Tell entities (the status sensor) that something changed."""
+        for listener in list(self.listeners):
+            listener()
+
+    async def async_save_state(self) -> None:
+        """Persist mode and kill switch."""
+        await self.store.async_save(
+            {"execute": self.gateway.execute_enabled, "killed": self.gateway.killed}
+        )
+
+    def status(self) -> dict[str, Any]:
+        """Return a JSON-safe status (no secrets)."""
+        return {
+            "mode": "execute" if self.gateway.execute_enabled else "observe",
+            "kill_switch": self.gateway.killed,
+            "opencode_url": self.opencode_url,
+            "models": [s.key for s in self.router.specs],
+            "quota": self.router.quota.snapshot(),
+            "pending_approvals": self.gateway.pending_approvals(),
+            "last_task": self.last_task,
+        }
+
+
+def find_subentry(entry: ConfigEntry) -> ConfigSubentry | None:
+    """Return the HGA NEW subentry of ``entry``, if configured."""
+    for sub in entry.subentries.values():
+        if sub.subentry_type == SUBENTRY_TYPE_HGA_NEW:
+            return sub
+    return None
+
+
+def model_specs(data: dict[str, Any]) -> list[ModelSpec]:
+    """Primary and fallback OpenCode models from the subentry."""
+    primary = str(data.get(CONF_PRIMARY_MODEL) or DEFAULT_PRIMARY_MODEL).strip()
+    # A missing key means the default; a key left empty means no fallback.
+    fallback = str(data.get(CONF_FALLBACK_MODEL, DEFAULT_FALLBACK_MODEL) or "").strip()
+    overrides: list[dict[str, Any]] = [
+        {"provider": "opencode", "model": primary, "priority": 0},
+    ]
+    if fallback and fallback != primary:
+        overrides.append({"provider": "opencode", "model": fallback, "priority": 1})
+    specs = build_specs({"opencode"}, overrides)
+    wanted = {primary, fallback} - {""}
+    out = []
+    for spec in specs:
+        if spec.model not in wanted:
+            continue
+        if spec.model not in {DEFAULT_PRIMARY_MODEL, DEFAULT_FALLBACK_MODEL}:
+            # A user-named model: tool-less OpenCode session, text profiles.
+            spec.profiles = _TEXT_PROFILES
+            spec.supports_tools = False
+            spec.timeout_s = 180.0
+        out.append(spec)
+    return out
+
+
+def result_to_dict(res: IcemanResult) -> dict[str, Any]:
+    """Return a service response for an ICEMAN run."""
+    return {
+        "task_id": res.task_id,
+        "status": res.status.value,
+        "summary": res.summary,
+        "model": res.model_key,
+        "error": res.error,
+        "actions": [
+            {
+                "call_id": call.call_id,
+                "tool": call.tool_id,
+                "entities": call.entity_ids,
+                "data": call.data,
+                "outcome": result.outcome.value,
+                "detail": result.detail,
+                "states": result.states,
+            }
+            for call, result in res.results
+        ],
+        "facts": res.plan.facts if res.plan else [],
+        "assumptions": res.plan.assumptions if res.plan else [],
+        "rejected": res.plan.rejected if res.plan else [],
+        "attempts": res.attempts,
+    }
+
+
+async def _require_admin(hass: HomeAssistant, call: ServiceCall, what: str) -> str:
+    user_id = call.context.user_id
+    if not user_id:
+        msg = f"{what} requires an authenticated admin user."
+        raise HomeAssistantError(msg)
+    user = await hass.auth.async_get_user(user_id)
+    if user is None or not user.is_admin:
+        msg = f"{what} is restricted to admin users."
+        raise HomeAssistantError(msg)
+    return user.name or user.id
+
+
+async def async_setup_hga_new(
+    hass: HomeAssistant, entry: ConfigEntry
+) -> HgaNewRuntime | None:
+    """
+    Register HGA NEW's services and build it from the subentry.
+
+    The services are always registered (services.yaml lists them); without a
+    configured subentry they answer that HGA NEW is not set up.
+    """
+    holder: dict[str, HgaNewRuntime | None] = {"rt": None}
+    _register_services(hass, entry, holder)
+    sub = find_subentry(entry)
+    if sub is None:
+        return None
+    data = dict(sub.data)
+    url = str(data.get(CONF_OPENCODE_URL) or "").strip()
+    password = str(data.get(CONF_OPENCODE_PASSWORD) or "")
+    if not url or not password:
+        LOGGER.warning("HGA NEW: OpenCode URL or password missing; not started")
+        return None
+
+    transport = AiohttpTransport(async_get_clientsession(hass))
+    client = OpenCodeClient(url, password, transport)
+    router = ModelRouter({"opencode": client}, model_specs(data), QuotaTracker())
+    audit = AuditLog(hass)
+    await audit.async_load()
+    store: Store = Store(hass, STATE_STORAGE_VERSION, STATE_STORAGE_KEY)
+    saved = await store.async_load() or {}
+    gateway = ToolGateway(
+        hass,
+        ToolPolicy(),
+        audit,
+        execute=bool(saved.get("execute", False)),
+        max_actions_per_hour=int(
+            data.get(CONF_MAX_ACTIONS_PER_HOUR) or DEFAULT_MAX_ACTIONS_PER_HOUR
+        ),
+    )
+    if saved.get("killed"):
+        gateway.set_kill_switch(True, by="restored")
+    runtime = HgaNewRuntime(
+        client=client,
+        router=router,
+        gateway=gateway,
+        audit=audit,
+        agent=IcemanAgent(hass, router, gateway, audit),
+        store=store,
+        opencode_url=url,
+    )
+    holder["rt"] = runtime
+    LOGGER.info(
+        "HGA NEW started (%s mode, models: %s)",
+        "execute" if gateway.execute_enabled else "observe",
+        ", ".join(s.key for s in router.specs),
+    )
+    return runtime
+
+
+def _register_services(  # noqa: PLR0915 - one handler per service
+    hass: HomeAssistant, entry: ConfigEntry, holder: dict[str, HgaNewRuntime | None]
+) -> None:
+    def runtime() -> HgaNewRuntime:
+        rt = holder["rt"]
+        if rt is None:
+            msg = (
+                "HGA NEW is not set up: add the 'HGA NEW (ICEMAN)' entry under "
+                "Home Generative Agent in Settings > Devices & services."
+            )
+            raise HomeAssistantError(msg)
+        return rt
+
+    def reg(
+        name: str,
+        handler: Callable[[ServiceCall], Any],
+        schema: vol.Schema,
+        response: SupportsResponse = SupportsResponse.NONE,
+    ) -> None:
+        hass.services.async_register(
+            DOMAIN, name, handler, schema=schema, supports_response=response
+        )
+        entry.async_on_unload(lambda: hass.services.async_remove(DOMAIN, name))
+
+    async def iceman_run(call: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        task = IcemanTask(
+            goal=call.data["goal"],
+            entity_ids=list(call.data["entity_id"]),
+            granted=PermissionLevel.CONTROLLED_EXECUTION,
+            notes=list(call.data.get("notes", [])),
+            language=call.data.get("language"),
+        )
+        res = await rt.agent.async_run(task)
+        out = result_to_dict(res)
+        rt.last_task = {
+            k: out[k] for k in ("task_id", "status", "summary", "model", "error")
+        }
+        rt.notify()
+        return out
+
+    async def approve(call: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        user = await _require_admin(hass, call, SERVICE_APPROVE)
+        res = await rt.gateway.async_approve(call.data["call_id"], user)
+        rt.notify()
+        return {
+            "outcome": res.outcome.value,
+            "detail": res.detail,
+            "states": res.states,
+        }
+
+    async def reject(call: ServiceCall) -> None:
+        rt = runtime()
+        user = await _require_admin(hass, call, SERVICE_REJECT)
+        if not rt.gateway.reject(call.data["call_id"], user):
+            msg = "No pending call with that id."
+            raise HomeAssistantError(msg)
+        rt.notify()
+
+    async def kill_switch(call: ServiceCall) -> None:
+        rt = runtime()
+        on = bool(call.data["on"])
+        # Anyone may stop the agents; only an admin may let them run again.
+        who = "service"
+        if not on:
+            who = await _require_admin(hass, call, f"{SERVICE_KILL_SWITCH} off")
+        rt.gateway.set_kill_switch(on, by=who)
+        await rt.async_save_state()
+        rt.notify()
+
+    async def set_mode(call: ServiceCall) -> None:
+        rt = runtime()
+        execute = call.data["mode"] == "execute"
+        if execute:
+            await _require_admin(hass, call, f"{SERVICE_SET_MODE} execute")
+        rt.gateway.set_execute(execute)
+        await rt.async_save_state()
+        rt.notify()
+
+    async def status(_: ServiceCall) -> ServiceResponse:
+        return runtime().status()
+
+    reg(
+        SERVICE_ICEMAN_RUN,
+        iceman_run,
+        vol.Schema(
+            {
+                vol.Required("goal"): vol.All(cv.string, vol.Length(min=1, max=2000)),
+                vol.Required("entity_id"): vol.All(
+                    cv.entity_ids, vol.Length(min=1, max=20)
+                ),
+                vol.Optional("language"): vol.In(["sr", "en"]),
+                vol.Optional("notes", default=[]): vol.All(
+                    cv.ensure_list, [vol.All(cv.string, vol.Length(max=500))]
+                ),
+            }
+        ),
+        SupportsResponse.OPTIONAL,
+    )
+    reg(
+        SERVICE_APPROVE,
+        approve,
+        vol.Schema({vol.Required("call_id"): cv.string}),
+        SupportsResponse.OPTIONAL,
+    )
+    reg(SERVICE_REJECT, reject, vol.Schema({vol.Required("call_id"): cv.string}))
+    reg(SERVICE_KILL_SWITCH, kill_switch, vol.Schema({vol.Required("on"): cv.boolean}))
+    reg(
+        SERVICE_SET_MODE,
+        set_mode,
+        vol.Schema({vol.Required("mode"): vol.In(["observe", "execute"])}),
+    )
+    reg(SERVICE_STATUS, status, vol.Schema({}), SupportsResponse.ONLY)
