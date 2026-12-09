@@ -460,7 +460,7 @@
           "data_description": {
             "opencode_url": "The app's server URL (its \"OpenCode server URL\" option), without a path.",
             "opencode_password": "The app's \"LAN password\". Leave empty when reconfiguring to keep the stored one.",
-            "primary_model": "OpenCode model id, e.g. iceman-free.",
+            "primary_model": "OpenCode model: iceman-free, or provider/model for any provider connected in the OpenCode app (e.g. a paid one). The hga_opencode_models action lists them.",
             "fallback_model": "Used when the primary is busy or unavailable, e.g. big-pickle. Empty for none.",
             "max_actions_per_hour": "The Tool Gateway refuses further actions in the same hour.",
             "skip_connection_test": "Save without contacting OpenCode (for example while Home Assistant cannot reach it yet)."
@@ -480,7 +480,7 @@
           "data_description": {
             "opencode_url": "The app's server URL (its \"OpenCode server URL\" option), without a path.",
             "opencode_password": "The app's \"LAN password\". Leave empty when reconfiguring to keep the stored one.",
-            "primary_model": "OpenCode model id, e.g. iceman-free.",
+            "primary_model": "OpenCode model: iceman-free, or provider/model for any provider connected in the OpenCode app (e.g. a paid one). The hga_opencode_models action lists them.",
             "fallback_model": "Used when the primary is busy or unavailable, e.g. big-pickle. Empty for none.",
             "max_actions_per_hour": "The Tool Gateway refuses further actions in the same hour.",
             "skip_connection_test": "Save without contacting OpenCode (for example while Home Assistant cannot reach it yet)."

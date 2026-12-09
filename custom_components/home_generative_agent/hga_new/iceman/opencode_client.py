@@ -55,6 +55,20 @@ LAN_USER = "opencode"
 DENY_ALL: list[dict[str, str]] = [{"action": "*", "resource": "*", "effect": "deny"}]
 
 
+def model_ref(model: str) -> dict[str, str]:
+    """
+    Return OpenCode's ``Model.Ref`` for ``model``.
+
+    ``iceman-free`` means the OpenCode Zen provider; ``provider/model`` (for
+    example ``opencode-go/kimi-k2`` or ``anthropic/claude-sonnet-5``) names
+    any provider connected in the OpenCode app, including paid ones.
+    """
+    if "/" in model:
+        provider, _, model_id = model.partition("/")
+        return {"id": model_id, "providerID": provider}
+    return {"id": model, "providerID": PROVIDER}
+
+
 def render_messages(messages: list[dict[str, Any]]) -> str:
     """Flatten chat messages into one prompt (OpenCode takes plain text)."""
     parts: list[str] = []
@@ -111,11 +125,33 @@ class OpenCodeClient:
         resp = await self._req("GET", "/api/info")
         return resp.json if isinstance(resp.json, dict) else {}
 
+    async def list_models(self) -> list[dict[str, Any]]:
+        """Return the models the OpenCode app offers (``GET /api/model``)."""
+        resp = await self._req("GET", "/api/model")
+        data = resp.json.get("data") if isinstance(resp.json, dict) else resp.json
+        out: list[dict[str, Any]] = []
+        for item in data or []:
+            if not isinstance(item, dict):
+                continue
+            cost = item.get("cost") if isinstance(item.get("cost"), dict) else {}
+            out.append(
+                {
+                    "model": f"{item.get('providerID')}/{item.get('id')}",
+                    "name": item.get("name"),
+                    "status": item.get("status"),
+                    "enabled": item.get("enabled"),
+                    "free": not any(
+                        isinstance(v, (int, float)) and v > 0 for v in cost.values()
+                    ),
+                }
+            )
+        return out
+
     async def create_session(self, model: str, *, title: str) -> str:
         """Create a tool-less session for ``model``; return its id."""
         body = {
             "title": title[:120],
-            "model": {"id": model, "providerID": PROVIDER},
+            "model": model_ref(model),
             "permissions": self._permissions,
         }
         resp = await self._req("POST", "/api/session", json=body)
@@ -214,7 +250,7 @@ class OpenCodeClient:
         tokens = msg.get("tokens") if isinstance(msg.get("tokens"), dict) else {}
         return ChatResult(
             text=text,
-            model=f"{PROVIDER}/{model}",
+            model=model if "/" in model else f"{PROVIDER}/{model}",
             prompt_tokens=tokens.get("input"),
             completion_tokens=tokens.get("output"),
             latency_s=self._clock() - started,

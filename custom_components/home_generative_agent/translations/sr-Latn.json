@@ -460,7 +460,7 @@
           "data_description": {
             "opencode_url": "URL servera aplikacije (njena opcija \"OpenCode server URL\"), bez putanje.",
             "opencode_password": "\"LAN password\" aplikacije. Pri ponovnom podešavanju ostavi prazno da zadržiš sačuvanu.",
-            "primary_model": "ID OpenCode modela, npr. iceman-free.",
+            "primary_model": "OpenCode model: iceman-free, ili provajder/model za bilo kog provajdera povezanog u OpenCode aplikaciji (npr. plaćenog). Akcija hga_opencode_models ih navodi.",
             "fallback_model": "Koristi se kada je primarni zauzet ili nedostupan, npr. big-pickle. Prazno znači bez rezerve.",
             "max_actions_per_hour": "Tool Gateway odbija dalje akcije u istom satu.",
             "skip_connection_test": "Sačuvaj bez kontaktiranja OpenCode-a (na primer dok Home Assistant još ne može da ga dosegne)."
@@ -480,7 +480,7 @@
           "data_description": {
             "opencode_url": "URL servera aplikacije (njena opcija \"OpenCode server URL\"), bez putanje.",
             "opencode_password": "\"LAN password\" aplikacije. Pri ponovnom podešavanju ostavi prazno da zadržiš sačuvanu.",
-            "primary_model": "ID OpenCode modela, npr. iceman-free.",
+            "primary_model": "OpenCode model: iceman-free, ili provajder/model za bilo kog provajdera povezanog u OpenCode aplikaciji (npr. plaćenog). Akcija hga_opencode_models ih navodi.",
             "fallback_model": "Koristi se kada je primarni zauzet ili nedostupan, npr. big-pickle. Prazno znači bez rezerve.",
             "max_actions_per_hour": "Tool Gateway odbija dalje akcije u istom satu.",
             "skip_connection_test": "Sačuvaj bez kontaktiranja OpenCode-a (na primer dok Home Assistant još ne može da ga dosegne)."

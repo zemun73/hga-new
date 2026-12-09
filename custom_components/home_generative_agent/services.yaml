@@ -528,3 +528,10 @@ hga_set_mode:
 hga_status:
   name: HGA NEW - status
   description: Return mode, kill switch, models, quotas, pending approvals and the last task.
+
+hga_opencode_models:
+  name: HGA NEW - OpenCode models
+  description: >-
+    List the models the OpenCode app offers (free and paid, from every provider
+    connected there), to pick HGA NEW's primary and fallback model. Use the
+    "model" value, for example opencode-go/kimi-k2.

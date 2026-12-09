@@ -36,6 +36,7 @@ from .config import (
     SERVICE_APPROVE,
     SERVICE_ICEMAN_RUN,
     SERVICE_KILL_SWITCH,
+    SERVICE_OPENCODE_MODELS,
     SERVICE_REJECT,
     SERVICE_SET_MODE,
     SERVICE_STATUS,
@@ -45,7 +46,7 @@ from .config import (
 )
 from .gateway import AuditLog, ToolGateway, ToolPolicy
 from .iceman import IcemanAgent, IcemanResult, IcemanTask, OpenCodeClient
-from .model_router import AiohttpTransport, ModelRouter, QuotaTracker
+from .model_router import AiohttpTransport, ModelRouter, ProviderError, QuotaTracker
 from .model_router.defaults import build_specs
 from .model_router.router import ModelSpec, TaskProfile
 from .types import PermissionLevel
@@ -311,6 +312,15 @@ def _register_services(  # noqa: PLR0915 - one handler per service
     async def status(_: ServiceCall) -> ServiceResponse:
         return runtime().status()
 
+    async def opencode_models(_: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        try:
+            models = await rt.client.list_models()
+        except ProviderError as err:
+            msg = f"OpenCode did not list its models: {err}"
+            raise HomeAssistantError(msg) from err
+        return {"models": models}
+
     reg(
         SERVICE_ICEMAN_RUN,
         iceman_run,
@@ -342,3 +352,9 @@ def _register_services(  # noqa: PLR0915 - one handler per service
         vol.Schema({vol.Required("mode"): vol.In(["observe", "execute"])}),
     )
     reg(SERVICE_STATUS, status, vol.Schema({}), SupportsResponse.ONLY)
+    reg(
+        SERVICE_OPENCODE_MODELS,
+        opencode_models,
+        vol.Schema({}),
+        SupportsResponse.ONLY,
+    )

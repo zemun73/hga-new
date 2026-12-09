@@ -48,6 +48,7 @@ SERVICES = (
     "hga_kill_switch",
     "hga_set_mode",
     "hga_status",
+    "hga_opencode_models",
 )
 
 
@@ -79,6 +80,7 @@ def fake_opencode(state: dict[str, Any]) -> web.Application:
     async def create(request: web.Request) -> web.Response:
         body = await request.json()
         state.setdefault("models", []).append(body["model"]["id"])
+        state.setdefault("refs", []).append(body["model"])
         if body["model"]["id"] in state.get("busy", set()):
             return web.json_response({"error": {"message": "rate"}}, status=429)
         return web.json_response({"data": {"id": f"ses_{len(state['models'])}"}})
@@ -89,6 +91,30 @@ def fake_opencode(state: dict[str, Any]) -> web.Application:
 
     async def wait(_: web.Request) -> web.Response:
         return web.Response(status=204)
+
+    async def models(_: web.Request) -> web.Response:
+        return web.json_response(
+            {
+                "data": [
+                    {
+                        "id": "iceman-free",
+                        "providerID": "opencode",
+                        "name": "Iceman Free",
+                        "status": "active",
+                        "enabled": True,
+                        "cost": {"input": 0, "output": 0},
+                    },
+                    {
+                        "id": "kimi-k2",
+                        "providerID": "opencode-go",
+                        "name": "Kimi K2",
+                        "status": "active",
+                        "enabled": True,
+                        "cost": {"input": 0.6, "output": 2.5},
+                    },
+                ]
+            }
+        )
 
     async def messages(_: web.Request) -> web.Response:
         return web.json_response(
@@ -111,6 +137,7 @@ def fake_opencode(state: dict[str, Any]) -> web.Application:
     app.router.add_post("/api/session/{sid}/prompt", prompt)
     app.router.add_post("/api/experimental/session/{sid}/wait", wait)
     app.router.add_get("/api/session/{sid}/message", messages)
+    app.router.add_get("/api/model", models)
     return app
 
 
@@ -427,3 +454,29 @@ async def test_flow_single_instance_and_reconfigure_keeps_password(
     assert res["type"] == "update"
     assert res["data"][CONF_OPENCODE_PASSWORD] == PASSWORD
     assert res["data"][CONF_MAX_ACTIONS_PER_HOUR] == 12
+
+
+async def test_paid_model_and_model_list(hass: HomeAssistant, opencode, lamp) -> None:
+    entry = make_entry(
+        hass,
+        opencode["url"],
+        **{CONF_PRIMARY_MODEL: "opencode-go/kimi-k2", CONF_FALLBACK_MODEL: ""},
+    )
+    await async_setup_hga_new(hass, entry)
+    listed = await hass.services.async_call(
+        DOMAIN, "hga_opencode_models", {}, blocking=True, return_response=True
+    )
+    by_model = {m["model"]: m for m in listed["models"]}
+    assert by_model["opencode/iceman-free"]["free"] is True
+    assert by_model["opencode-go/kimi-k2"]["free"] is False
+
+    res = await hass.services.async_call(
+        DOMAIN,
+        "hga_iceman_run",
+        {"goal": "ugasi lampu 3", "entity_id": ["light.lampa_3"]},
+        blocking=True,
+        return_response=True,
+    )
+    assert res["status"] == "uspesno"
+    assert res["model"] == "opencode/opencode-go/kimi-k2"
+    assert opencode["refs"][-1] == {"id": "kimi-k2", "providerID": "opencode-go"}

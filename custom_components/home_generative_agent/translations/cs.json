@@ -460,7 +460,7 @@
           "data_description": {
             "opencode_url": "URL serveru aplikace (její volba „OpenCode server URL“), bez cesty.",
             "opencode_password": "„LAN password“ aplikace. Při úpravě nechte prázdné pro zachování uloženého.",
-            "primary_model": "ID modelu OpenCode, např. iceman-free.",
+            "primary_model": "Model OpenCode: iceman-free, nebo poskytovatel/model pro libovolného poskytovatele připojeného v aplikaci OpenCode (např. placeného). Akce hga_opencode_models je vypíše.",
             "fallback_model": "Použije se, když je hlavní model vytížený nebo nedostupný, např. big-pickle. Prázdné = žádný.",
             "max_actions_per_hour": "Tool Gateway odmítne další akce ve stejné hodině.",
             "skip_connection_test": "Uložit bez kontaktování OpenCode (např. když k němu Home Assistant zatím nemá přístup)."
@@ -480,7 +480,7 @@
           "data_description": {
             "opencode_url": "URL serveru aplikace (její volba „OpenCode server URL“), bez cesty.",
             "opencode_password": "„LAN password“ aplikace. Při úpravě nechte prázdné pro zachování uloženého.",
-            "primary_model": "ID modelu OpenCode, např. iceman-free.",
+            "primary_model": "Model OpenCode: iceman-free, nebo poskytovatel/model pro libovolného poskytovatele připojeného v aplikaci OpenCode (např. placeného). Akce hga_opencode_models je vypíše.",
             "fallback_model": "Použije se, když je hlavní model vytížený nebo nedostupný, např. big-pickle. Prázdné = žádný.",
             "max_actions_per_hour": "Tool Gateway odmítne další akce ve stejné hodině.",
             "skip_connection_test": "Uložit bez kontaktování OpenCode (např. když k němu Home Assistant zatím nemá přístup)."

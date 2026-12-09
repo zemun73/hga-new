@@ -460,7 +460,7 @@
           "data_description": {
             "opencode_url": "应用的服务器 URL（其“OpenCode server URL”选项），不含路径。",
             "opencode_password": "应用的“LAN password”。重新配置时留空则保留已存储的密码。",
-            "primary_model": "OpenCode 模型 ID，例如 iceman-free。",
+            "primary_model": "OpenCode 模型：iceman-free，或 OpenCode 应用中已连接的任意提供方的 提供方/模型（例如付费模型）。hga_opencode_models 操作会列出它们。",
             "fallback_model": "主模型繁忙或不可用时使用，例如 big-pickle。留空表示不使用。",
             "max_actions_per_hour": "同一小时内超出后，Tool Gateway 将拒绝更多操作。",
             "skip_connection_test": "不联系 OpenCode 直接保存（例如 Home Assistant 暂时无法访问它时）。"
@@ -480,7 +480,7 @@
           "data_description": {
             "opencode_url": "应用的服务器 URL（其“OpenCode server URL”选项），不含路径。",
             "opencode_password": "应用的“LAN password”。重新配置时留空则保留已存储的密码。",
-            "primary_model": "OpenCode 模型 ID，例如 iceman-free。",
+            "primary_model": "OpenCode 模型：iceman-free，或 OpenCode 应用中已连接的任意提供方的 提供方/模型（例如付费模型）。hga_opencode_models 操作会列出它们。",
             "fallback_model": "主模型繁忙或不可用时使用，例如 big-pickle。留空表示不使用。",
             "max_actions_per_hour": "同一小时内超出后，Tool Gateway 将拒绝更多操作。",
             "skip_connection_test": "不联系 OpenCode 直接保存（例如 Home Assistant 暂时无法访问它时）。"
