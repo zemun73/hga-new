@@ -28,6 +28,7 @@ for a fresh reading; PM2.5 above the alert level raises one notification.
 from __future__ import annotations
 
 import logging
+import math
 import time
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -157,6 +158,11 @@ def _num(value: Any) -> float | None:
         return None
 
 
+def _snap(pct: float, step: float) -> int:
+    """Round ``pct`` up to the device's next step, as Home Assistant does."""
+    return min(100, round(math.ceil(pct / step - 0.01) * step))
+
+
 class EnvironmentEngine:
     """Periodic, deterministic air and climate supervision."""
 
@@ -232,7 +238,7 @@ class EnvironmentEngine:
         st = self._state(eid)
         return bool(st and st.state == "on")
 
-    def _purifier_pct(self) -> int | None:
+    def _purifier_pct(self) -> int | None:  # noqa: PLR0911
         st = self._state(self.entities.purifier)
         if st is None or st.state in _BAD:
             return None
@@ -241,11 +247,27 @@ class EnvironmentEngine:
         pct = _num(st.attributes.get("percentage"))
         if pct is None:
             return None
-        # Snap a device's step value (66.67 on a 3-step purifier) to the band.
+        step = _num(st.attributes.get("percentage_step"))
+        if step and step > 1:
+            # A stepped purifier (3 levels: 33/67/100) cannot run at 50 or 75:
+            # Home Assistant rounds a request up to the next level. The band
+            # whose request lands on the current level is the current band.
+            level = _snap(pct, step)
+            for _, band_pct in self.policy.bands:
+                if _snap(band_pct, step) == level:
+                    return band_pct
+            return level
+        # Snap a device's step value (66.67) to the band.
         for _, band_pct in self.policy.bands:
             if abs(pct - band_pct) <= 4:  # noqa: PLR2004
                 return band_pct
         return round(pct)
+
+    def _device_pct(self, pct: int) -> int:
+        """Return the percentage the purifier really runs at for ``pct``."""
+        st = self._state(self.entities.purifier)
+        step = _num(st.attributes.get("percentage_step")) if st else None
+        return _snap(pct, step) if step and step > 1 else pct
 
     # -- deciding --------------------------------------------------------
 
@@ -598,7 +620,7 @@ class EnvironmentEngine:
                     "fan",
                     "set_percentage",
                     [purifier],
-                    {"percentage": d.purifier_target},
+                    {"percentage": self._device_pct(d.purifier_target)},
                     task_id=task,
                     reason=reason,
                 )

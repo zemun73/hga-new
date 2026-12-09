@@ -480,11 +480,11 @@
             "fallback_model": "Použije se, když je hlavní model vytížený nebo nedostupný, např. big-pickle. Prázdné = žádný.",
             "max_actions_per_hour": "Tool Gateway odmítne další akce ve stejné hodině.",
             "skip_connection_test": "Uložit bez kontaktování OpenCode (např. když k němu Home Assistant zatím nemá přístup).",
-            "env_pm25": "Kvalita vzduchu: HGA NEW podle této hodnoty nastavuje rychlost čističky (vypnuto pod 10 µg/m³ po 10 minut, 33 % od 10, 66 % od 25, 100 % od 50).",
+            "env_pm25": "Kvalita vzduchu: HGA NEW podle této hodnoty nastavuje rychlost čističky (vypnuto pod 10 µg/m³, 33 % od 10, 50 % od 25, 75 % od 50; vypnutá čistička se každých 30 minut krátce zapne kvůli čerstvému měření). Akce hga_rules pravidla zobrazí a změní.",
             "env_purifier_owner": "input_boolean. HGA NEW ovládá čističku jen když je zapnutý; vypnutý = jen doporučení. Prázdné: jen doporučení.",
             "env_purifier_lease": "input_boolean zapnutý, když čističku ovládáte ručně; HGA NEW ji pak nechá být.",
-            "env_humidifier": "HGA NEW jej ovládá jen když je přepínač převzetí zapnutý (zapne pod 40 %, vypne od 47 %, cíl 45 %); jinak jen doporučuje.",
-            "env_climate": "HGA NEW ji ovládá jen když je přepínač převzetí zapnutý a vnitřní teplota je známa (topí pod 21,5 °C, přestane nad 23,5 °C, chladí nad 26 °C); jinak jen doporučuje."
+            "env_humidifier": "HGA NEW jej ovládá jen když je přepínač převzetí zapnutý (vypne od 45 %; pod 42 % běží, čím sušší, tím rychleji: Level1 až Level4); jinak jen doporučuje.",
+            "env_climate": "HGA NEW ji ovládá jen když je přepínač převzetí zapnutý a je známa vnitřní i venkovní teplota (topí pod 22–23,5 °C podle venkovní teploty, přestane při 24 °C, 20 °C při nepřítomnosti); jinak jen doporučuje."
           }
         },
         "reconfigure": {
@@ -521,11 +521,11 @@
             "fallback_model": "Použije se, když je hlavní model vytížený nebo nedostupný, např. big-pickle. Prázdné = žádný.",
             "max_actions_per_hour": "Tool Gateway odmítne další akce ve stejné hodině.",
             "skip_connection_test": "Uložit bez kontaktování OpenCode (např. když k němu Home Assistant zatím nemá přístup).",
-            "env_pm25": "Kvalita vzduchu: HGA NEW podle této hodnoty nastavuje rychlost čističky (vypnuto pod 10 µg/m³ po 10 minut, 33 % od 10, 66 % od 25, 100 % od 50).",
+            "env_pm25": "Kvalita vzduchu: HGA NEW podle této hodnoty nastavuje rychlost čističky (vypnuto pod 10 µg/m³, 33 % od 10, 50 % od 25, 75 % od 50; vypnutá čistička se každých 30 minut krátce zapne kvůli čerstvému měření). Akce hga_rules pravidla zobrazí a změní.",
             "env_purifier_owner": "input_boolean. HGA NEW ovládá čističku jen když je zapnutý; vypnutý = jen doporučení. Prázdné: jen doporučení.",
             "env_purifier_lease": "input_boolean zapnutý, když čističku ovládáte ručně; HGA NEW ji pak nechá být.",
-            "env_humidifier": "HGA NEW jej ovládá jen když je přepínač převzetí zapnutý (zapne pod 40 %, vypne od 47 %, cíl 45 %); jinak jen doporučuje.",
-            "env_climate": "HGA NEW ji ovládá jen když je přepínač převzetí zapnutý a vnitřní teplota je známa (topí pod 21,5 °C, přestane nad 23,5 °C, chladí nad 26 °C); jinak jen doporučuje."
+            "env_humidifier": "HGA NEW jej ovládá jen když je přepínač převzetí zapnutý (vypne od 45 %; pod 42 % běží, čím sušší, tím rychleji: Level1 až Level4); jinak jen doporučuje.",
+            "env_climate": "HGA NEW ji ovládá jen když je přepínač převzetí zapnutý a je známa vnitřní i venkovní teplota (topí pod 22–23,5 °C podle venkovní teploty, přestane při 24 °C, 20 °C při nepřítomnosti); jinak jen doporučuje."
           }
         }
       }

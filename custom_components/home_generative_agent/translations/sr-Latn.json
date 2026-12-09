@@ -480,11 +480,11 @@
             "fallback_model": "Koristi se kada je primarni zauzet ili nedostupan, npr. big-pickle. Prazno znači bez rezerve.",
             "max_actions_per_hour": "Tool Gateway odbija dalje akcije u istom satu.",
             "skip_connection_test": "Sačuvaj bez kontaktiranja OpenCode-a (na primer dok Home Assistant još ne može da ga dosegne).",
-            "env_pm25": "Kvalitet vazduha: HGA NEW po ovom očitavanju podešava brzinu prečišćivača (isključen ispod 10 µg/m³ duže od 10 minuta, 33 % od 10, 66 % od 25, 100 % od 50).",
+            "env_pm25": "Kvalitet vazduha: HGA NEW po ovom očitavanju podešava brzinu prečišćivača (isključen ispod 10 µg/m³, 33 % od 10, 50 % od 25, 75 % od 50; ugašen prečišćivač se na kratko pali svakih 30 minuta radi svežeg merenja). Akcija hga_rules prikazuje i menja pravila.",
             "env_purifier_owner": "input_boolean. HGA NEW upravlja prečišćivačem samo dok je uključen; kada je isključen, samo preporučuje. Prazno: samo preporuke.",
             "env_purifier_lease": "input_boolean koji je uključen dok ručno upravljaš prečišćivačem; HGA NEW ga tada ne dira.",
-            "env_humidifier": "HGA NEW njime upravlja samo dok je prekidač preuzimanja uključen (uključuje ispod 40 %, isključuje od 47 %, cilj 45 %); inače samo preporučuje.",
-            "env_climate": "HGA NEW njome upravlja samo dok je prekidač preuzimanja uključen i temperatura u stanu poznata (grejanje ispod 21,5 °C, prestaje iznad 23,5 °C, hlađenje iznad 26 °C); inače samo preporučuje."
+            "env_humidifier": "HGA NEW njime upravlja samo dok je prekidač preuzimanja uključen (gasi se od 45 %; ispod 42 % radi, jače što je suvlje: Level1 do Level4); inače samo preporučuje.",
+            "env_climate": "HGA NEW njome upravlja samo dok je prekidač preuzimanja uključen i poznate su unutrašnja i spoljna temperatura (greje ispod 22–23,5 °C zavisno od spoljne temperature, prestaje na 24 °C, 20 °C tokom odsustva); inače samo preporučuje."
           }
         },
         "reconfigure": {
@@ -521,11 +521,11 @@
             "fallback_model": "Koristi se kada je primarni zauzet ili nedostupan, npr. big-pickle. Prazno znači bez rezerve.",
             "max_actions_per_hour": "Tool Gateway odbija dalje akcije u istom satu.",
             "skip_connection_test": "Sačuvaj bez kontaktiranja OpenCode-a (na primer dok Home Assistant još ne može da ga dosegne).",
-            "env_pm25": "Kvalitet vazduha: HGA NEW po ovom očitavanju podešava brzinu prečišćivača (isključen ispod 10 µg/m³ duže od 10 minuta, 33 % od 10, 66 % od 25, 100 % od 50).",
+            "env_pm25": "Kvalitet vazduha: HGA NEW po ovom očitavanju podešava brzinu prečišćivača (isključen ispod 10 µg/m³, 33 % od 10, 50 % od 25, 75 % od 50; ugašen prečišćivač se na kratko pali svakih 30 minuta radi svežeg merenja). Akcija hga_rules prikazuje i menja pravila.",
             "env_purifier_owner": "input_boolean. HGA NEW upravlja prečišćivačem samo dok je uključen; kada je isključen, samo preporučuje. Prazno: samo preporuke.",
             "env_purifier_lease": "input_boolean koji je uključen dok ručno upravljaš prečišćivačem; HGA NEW ga tada ne dira.",
-            "env_humidifier": "HGA NEW njime upravlja samo dok je prekidač preuzimanja uključen (uključuje ispod 40 %, isključuje od 47 %, cilj 45 %); inače samo preporučuje.",
-            "env_climate": "HGA NEW njome upravlja samo dok je prekidač preuzimanja uključen i temperatura u stanu poznata (grejanje ispod 21,5 °C, prestaje iznad 23,5 °C, hlađenje iznad 26 °C); inače samo preporučuje."
+            "env_humidifier": "HGA NEW njime upravlja samo dok je prekidač preuzimanja uključen (gasi se od 45 %; ispod 42 % radi, jače što je suvlje: Level1 do Level4); inače samo preporučuje.",
+            "env_climate": "HGA NEW njome upravlja samo dok je prekidač preuzimanja uključen i poznate su unutrašnja i spoljna temperatura (greje ispod 22–23,5 °C zavisno od spoljne temperature, prestaje na 24 °C, 20 °C tokom odsustva); inače samo preporučuje."
           }
         }
       }

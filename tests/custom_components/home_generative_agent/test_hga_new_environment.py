@@ -508,3 +508,31 @@ async def test_climate_lease_holds(hass, devices) -> None:
     d = await engine.async_evaluate()
     assert d.climate.control == "held"
     assert hass.states.get("climate.ac").state == "off"
+
+
+async def test_stepped_purifier_runs_at_its_real_levels(hass, house) -> None:
+    # The Xiaomi MB5 has three levels: 75 % runs as 100 %, 50 % as 67 %.
+    hass.states.async_set("input_boolean.owner", "on")
+    hass.states.async_set(
+        "fan.air_purifier",
+        "on",
+        {
+            "percentage": 100,
+            "percentage_step": 33.333333333333336,
+            "preset_mode": "Manual",
+            "preset_modes": ["Manual"],
+        },
+    )
+    hass.states.async_set("sensor.pm25", "30")  # 50 % band
+    engine, _ = make(hass)
+    d = await engine.async_evaluate()
+    assert d.purifier_pct == 75  # 100 % is the 75 % band on this device
+    assert d.action == "purifier_50"
+    assert d.result == "verified"
+    assert house[-1].data["percentage"] == 67
+    hass.states.async_set("sensor.pm25", "200")
+    engine2, _ = make(hass)
+    d = await engine2.async_evaluate()
+    assert d.action == "purifier_75"
+    sent = [c for c in house if c.service == "set_percentage"]
+    assert sent[-1].data["percentage"] == 100

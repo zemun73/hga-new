@@ -480,11 +480,11 @@
             "fallback_model": "Used when the primary is busy or unavailable, e.g. big-pickle. Empty for none.",
             "max_actions_per_hour": "The Tool Gateway refuses further actions in the same hour.",
             "skip_connection_test": "Save without contacting OpenCode (for example while Home Assistant cannot reach it yet).",
-            "env_pm25": "Air quality: HGA NEW sets the purifier speed from this reading (off below 10 µg/m³ for 10 minutes, 33 % from 10, 66 % from 25, 100 % from 50).",
+            "env_pm25": "Air quality: HGA NEW sets the purifier speed from this reading (off below 10 µg/m³, 33 % from 10, 50 % from 25, 75 % from 50; an off purifier runs briefly every 30 minutes for a fresh reading). The hga_rules action shows and changes the rules.",
             "env_purifier_owner": "An input_boolean. HGA NEW switches the purifier only while it is on; off, it only recommends. Empty: recommend only.",
             "env_purifier_lease": "An input_boolean that is on while you control the purifier by hand; HGA NEW then leaves it alone.",
-            "env_humidifier": "HGA NEW switches it only while its ownership switch is on (on below 40 %, off from 47 %, target 45 %); otherwise it recommends.",
-            "env_climate": "HGA NEW switches it only while its ownership switch is on and an indoor temperature is known (heat below 21.5 °C, stop above 23.5 °C, cool above 26 °C); otherwise it recommends."
+            "env_humidifier": "HGA NEW switches it only while its ownership switch is on (off from 45 %; below 42 % on, faster the drier: Level1 to Level4); otherwise it recommends.",
+            "env_climate": "HGA NEW switches it only while its ownership switch is on and both indoor and outdoor temperatures are known (heat below 22–23.5 °C depending on outdoor temperature, stop at 24 °C, 20 °C while away); otherwise it recommends."
           }
         },
         "reconfigure": {
@@ -521,11 +521,11 @@
             "fallback_model": "Used when the primary is busy or unavailable, e.g. big-pickle. Empty for none.",
             "max_actions_per_hour": "The Tool Gateway refuses further actions in the same hour.",
             "skip_connection_test": "Save without contacting OpenCode (for example while Home Assistant cannot reach it yet).",
-            "env_pm25": "Air quality: HGA NEW sets the purifier speed from this reading (off below 10 µg/m³ for 10 minutes, 33 % from 10, 66 % from 25, 100 % from 50).",
+            "env_pm25": "Air quality: HGA NEW sets the purifier speed from this reading (off below 10 µg/m³, 33 % from 10, 50 % from 25, 75 % from 50; an off purifier runs briefly every 30 minutes for a fresh reading). The hga_rules action shows and changes the rules.",
             "env_purifier_owner": "An input_boolean. HGA NEW switches the purifier only while it is on; off, it only recommends. Empty: recommend only.",
             "env_purifier_lease": "An input_boolean that is on while you control the purifier by hand; HGA NEW then leaves it alone.",
-            "env_humidifier": "HGA NEW switches it only while its ownership switch is on (on below 40 %, off from 47 %, target 45 %); otherwise it recommends.",
-            "env_climate": "HGA NEW switches it only while its ownership switch is on and an indoor temperature is known (heat below 21.5 °C, stop above 23.5 °C, cool above 26 °C); otherwise it recommends."
+            "env_humidifier": "HGA NEW switches it only while its ownership switch is on (off from 45 %; below 42 % on, faster the drier: Level1 to Level4); otherwise it recommends.",
+            "env_climate": "HGA NEW switches it only while its ownership switch is on and both indoor and outdoor temperatures are known (heat below 22–23.5 °C depending on outdoor temperature, stop at 24 °C, 20 °C while away); otherwise it recommends."
           }
         }
       }

@@ -480,11 +480,11 @@
             "fallback_model": "主模型繁忙或不可用时使用，例如 big-pickle。留空表示不使用。",
             "max_actions_per_hour": "同一小时内超出后，Tool Gateway 将拒绝更多操作。",
             "skip_connection_test": "不联系 OpenCode 直接保存（例如 Home Assistant 暂时无法访问它时）。",
-            "env_pm25": "空气质量：HGA NEW 根据该读数设置净化器转速（低于 10 µg/m³ 持续 10 分钟则关闭，10 起 33 %，25 起 66 %，50 起 100 %）。",
+            "env_pm25": "空气质量：HGA NEW 根据该读数设置净化器转速（低于 10 µg/m³ 关闭，10 起 33 %，25 起 50 %，50 起 75 %；关闭的净化器每 30 分钟短暂运行以获取新读数）。hga_rules 操作可查看和修改规则。",
             "env_purifier_owner": "一个 input_boolean。仅在其开启时 HGA NEW 才控制净化器；关闭时只给出建议。留空：只给建议。",
             "env_purifier_lease": "手动控制净化器时开启的 input_boolean；此时 HGA NEW 不会干预。",
-            "env_humidifier": "仅当其接管开关开启时 HGA NEW 才控制它（低于 40 % 开启，47 % 起关闭，目标 45 %）；否则只给建议。",
-            "env_climate": "仅当其接管开关开启且已知室内温度时 HGA NEW 才控制它（低于 21.5 °C 制热，高于 23.5 °C 停止，高于 26 °C 制冷）；否则只给建议。"
+            "env_humidifier": "仅当其接管开关开启时 HGA NEW 才控制它（45 % 起关闭；低于 42 % 运行，越干越快：Level1 至 Level4）；否则只给建议。",
+            "env_climate": "仅当其接管开关开启且已知室内外温度时 HGA NEW 才控制它（根据室外温度低于 22–23.5 °C 制热，24 °C 停止，离家时 20 °C）；否则只给建议。"
           }
         },
         "reconfigure": {
@@ -521,11 +521,11 @@
             "fallback_model": "主模型繁忙或不可用时使用，例如 big-pickle。留空表示不使用。",
             "max_actions_per_hour": "同一小时内超出后，Tool Gateway 将拒绝更多操作。",
             "skip_connection_test": "不联系 OpenCode 直接保存（例如 Home Assistant 暂时无法访问它时）。",
-            "env_pm25": "空气质量：HGA NEW 根据该读数设置净化器转速（低于 10 µg/m³ 持续 10 分钟则关闭，10 起 33 %，25 起 66 %，50 起 100 %）。",
+            "env_pm25": "空气质量：HGA NEW 根据该读数设置净化器转速（低于 10 µg/m³ 关闭，10 起 33 %，25 起 50 %，50 起 75 %；关闭的净化器每 30 分钟短暂运行以获取新读数）。hga_rules 操作可查看和修改规则。",
             "env_purifier_owner": "一个 input_boolean。仅在其开启时 HGA NEW 才控制净化器；关闭时只给出建议。留空：只给建议。",
             "env_purifier_lease": "手动控制净化器时开启的 input_boolean；此时 HGA NEW 不会干预。",
-            "env_humidifier": "仅当其接管开关开启时 HGA NEW 才控制它（低于 40 % 开启，47 % 起关闭，目标 45 %）；否则只给建议。",
-            "env_climate": "仅当其接管开关开启且已知室内温度时 HGA NEW 才控制它（低于 21.5 °C 制热，高于 23.5 °C 停止，高于 26 °C 制冷）；否则只给建议。"
+            "env_humidifier": "仅当其接管开关开启时 HGA NEW 才控制它（45 % 起关闭；低于 42 % 运行，越干越快：Level1 至 Level4）；否则只给建议。",
+            "env_climate": "仅当其接管开关开启且已知室内外温度时 HGA NEW 才控制它（根据室外温度低于 22–23.5 °C 制热，24 °C 停止，离家时 20 °C）；否则只给建议。"
           }
         }
       }
