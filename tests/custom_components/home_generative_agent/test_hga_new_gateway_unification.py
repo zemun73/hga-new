@@ -292,3 +292,51 @@ async def test_arming_is_high_risk_and_disarming_is_critical_both_need_approval(
     res = await g.async_execute(CONTROL, disarm, approved_by="pin:Marko")
     assert res.ok
     assert "4821" not in str(audit.records())
+
+
+async def test_a_group_with_a_protected_member_is_protected(
+    hass: HomeAssistant, calls: list[ServiceCall]
+) -> None:
+    """Calling the group reaches the WiZ bulb, so the group is refused too."""
+    audit = AuditLog(None)
+    gw = ToolGateway(hass, ToolPolicy(), audit, execute=True)
+    hass.states.async_set("light.wiz_a", "off")
+    hass.states.async_set("light.kitchen", "off")
+    hass.states.async_set("light.plain", "off")
+    hass.states.async_set(
+        "light.group_wiz", "off", {"entity_id": ["light.kitchen", "light.wiz_a"]}
+    )
+    hass.states.async_set(
+        "light.group_outer", "off", {"entity_id": ["light.group_wiz"]}
+    )
+    hass.states.async_set(
+        "light.group_plain", "off", {"entity_id": ["light.kitchen", "light.plain"]}
+    )
+    for target, protected in (
+        ("light.group_wiz", True),
+        ("light.group_outer", True),
+        ("light.group_plain", False),
+    ):
+        verdict = await gw.async_authorize(
+            CONTROL, ToolCall("light", "turn_on", [target])
+        )
+        assert verdict.allowed is (not protected), target
+        if protected:
+            assert "protected" in verdict.reason
+
+
+async def test_a_snapshot_is_not_held_for_approval_but_other_camera_calls_are(
+    hass: HomeAssistant, calls: list[ServiceCall]
+) -> None:
+    gw = ToolGateway(hass, ToolPolicy(), AuditLog(None), execute=True)
+    hass.states.async_set("camera.door", "idle")
+    for svc in ("snapshot", "turn_on"):
+        hass.services.async_register("camera", svc, lambda _c: None)
+    snap = await gw.async_authorize(
+        CONTROL, ToolCall("camera", "snapshot", ["camera.door"])
+    )
+    other = await gw.async_authorize(
+        CONTROL, ToolCall("camera", "turn_on", ["camera.door"])
+    )
+    assert snap.allowed
+    assert other.outcome == ExecutionOutcome.AWAITING_APPROVAL

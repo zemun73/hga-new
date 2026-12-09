@@ -139,6 +139,9 @@ IDEMPOTENCY_WINDOW_S = 900.0
 _IDEMPOTENCY_MAX = 500
 
 
+_GROUP_DEPTH = 2
+
+
 class ToolGateway:
     """Single, audited path from agents to Home Assistant services."""
 
@@ -289,6 +292,29 @@ class ToolGateway:
                 LOGGER.exception("gateway observer failed")
         return result
 
+    def _with_members(self, entity_ids: list[str]) -> list[str]:
+        """
+        Return the entities plus, for a group, the members it acts on.
+
+        A call on a group reaches every member, so a protected member protects
+        the group. Only ever stricter: a group is looked up from its state's
+        ``entity_id`` list, two levels deep, and an unreadable one adds nothing.
+        """
+        seen: list[str] = []
+        todo = [(e, 0) for e in entity_ids]
+        while todo:
+            eid, depth = todo.pop()
+            if eid in seen:
+                continue
+            seen.append(eid)
+            if depth >= _GROUP_DEPTH:
+                continue
+            state = self._hass.states.get(eid)
+            members = state.attributes.get("entity_id") if state else None
+            if isinstance(members, (list, tuple)):
+                todo.extend((str(m), depth + 1) for m in members)
+        return seen
+
     def _preflight(
         self, ident: AgentIdentity, call: ToolCall, approved_by: str | None
     ) -> tuple[str | None, ToolRule | None, bool]:
@@ -310,7 +336,7 @@ class ToolGateway:
                     self._audit.record("identity_unregistered", agent=ident.agent_id)
         if why := self._validate(call):
             return why, None, False
-        if hits := self._policy.protected_hits(call.entity_ids):
+        if hits := self._policy.protected_hits(self._with_members(call.entity_ids)):
             return f"protected entities: {', '.join(hits)}", None, False
         rule = self._policy.rule_for(call.domain, call.service)
         needs_grant = (

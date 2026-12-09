@@ -61,7 +61,10 @@ DEFAULT_RULES: dict[str, ToolRule] = {
     "alarm_control_panel.alarm_arm_vacation": _APPROVAL_HIGH,
     "alarm_control_panel.alarm_arm_custom_bypass": _APPROVAL_HIGH,
     "siren.*": _APPROVAL_CRIT,
+    # A snapshot only saves a picture the user already set the system up to take
+    # (the video analyzer); the other camera services stay behind approval.
     "camera.*": _APPROVAL_HIGH,
+    "camera.snapshot": _CONTROL_MED,
     "automation.*": _ADMIN,
     "script.*": _ADMIN,
     "scene.create": _ADMIN,
