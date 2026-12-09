@@ -311,6 +311,11 @@ def test_understands_serbian_and_english(text, want) -> None:
         assert got.get(k) == v, (text, got)
 
 
+def test_youtube_source_words_do_not_leak_into_the_name() -> None:
+    i = parse("pusti Dire Straits sa YouTube Music-a", PLAYER_NAMES)
+    assert (i.source, i.artist) == ("youtube", "Dire Straits")
+
+
 def test_player_words_must_name_a_real_player() -> None:
     assert parse("pusti na cambridge-u", PLAYER_NAMES).player
     assert parse("prebaci muziku u dnevnu sobu", PLAYER_NAMES).player
