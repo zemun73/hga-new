@@ -31,6 +31,8 @@ from ..types import (  # noqa: TID252
 from .adapter import MusicAssistantError, match_player
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from homeassistant.core import HomeAssistant
 
     from ..gateway.gateway import ToolGateway  # noqa: TID252
@@ -75,6 +77,9 @@ class PlaybackOrchestrator:
         self._a = adapter
         self._wait = verify_wait
         self.default_player: str | None = None  # entity_id, optional preference
+        # Called with the players about to be changed by us, so the monitor
+        # does not read our own pause / next / new song as the user's skip.
+        self.on_command: Callable[[list[str]], None] | None = None
 
     # -- players -----------------------------------------------------------
 
@@ -143,6 +148,8 @@ class PlaybackOrchestrator:
         call = ToolCall(
             domain, service, eids, data, task_id=new_task_id(), reason=reason
         )
+        if self.on_command is not None:
+            self.on_command(list(eids))
         res = await self._gw.async_execute(AGENT, call)
         out = res.outcome
         if out in (ExecutionOutcome.VERIFIED, ExecutionOutcome.EXECUTED):

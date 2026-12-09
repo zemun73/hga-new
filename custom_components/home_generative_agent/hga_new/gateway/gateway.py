@@ -41,12 +41,13 @@ from ..types import (  # noqa: TID252
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
 
     from homeassistant.core import HomeAssistant
 
     from .audit import AuditLog
-    from .policy import ToolPolicy
+    from .policy import ToolPolicy, ToolRule
+    from .registry import AgentRegistry
 
 _SCALAR = (str, int, float, bool, type(None))
 _MAX_ENTITIES = 20
@@ -59,6 +60,12 @@ _TARGET_DOMAIN = {"music_assistant": "media_player"}
 _ON_OFF_DOMAINS = {"light", "switch", "fan", "humidifier", "media_player"}
 
 
+def _swallow(task: asyncio.Future[Any]) -> None:
+    """Mark the outcome of a call we stopped waiting for as seen (no log noise)."""
+    if not task.cancelled():
+        task.exception()
+
+
 @dataclass(slots=True)
 class GatewayResult:
     """What happened to one call."""
@@ -66,6 +73,7 @@ class GatewayResult:
     outcome: ExecutionOutcome
     detail: str = ""
     states: dict[str, Any] = field(default_factory=dict)
+    value: Any = None  # what a runner returned (see ``async_run_envelope``)
 
     @property
     def ok(self) -> bool:
@@ -117,6 +125,20 @@ def expected_state(call: ToolCall) -> tuple[str | None, str | None, Any]:
     return None, None, None
 
 
+@dataclass(slots=True, frozen=True)
+class Verdict:
+    """What the gateway would do with a call, without doing it."""
+
+    allowed: bool
+    outcome: ExecutionOutcome | None  # None when allowed
+    reason: str = ""
+    risk: str = ""
+
+
+IDEMPOTENCY_WINDOW_S = 900.0
+_IDEMPOTENCY_MAX = 500
+
+
 class ToolGateway:
     """Single, audited path from agents to Home Assistant services."""
 
@@ -131,6 +153,7 @@ class ToolGateway:
         call_timeout_s: float = 15.0,
         verify_timeout_s: float = 5.0,
         clock: Callable[[], float] = time.monotonic,
+        registry: AgentRegistry | None = None,
     ) -> None:
         """``execute=False`` is observe mode: calls are only recorded."""
         self._hass = hass
@@ -142,6 +165,10 @@ class ToolGateway:
         self._verify_timeout = verify_timeout_s
         self._clock = clock
         self._killed = False
+        self.registry = registry
+        self.strict_identities = False  # True: refuse agents not in the registry
+        self._unregistered_seen: set[str] = set()
+        self._idem: dict[str, float] = {}
         self._executed: deque[float] = deque()
         self._locks: dict[str, asyncio.Lock] = {}
         self._pending: dict[str, tuple[AgentIdentity, ToolCall]] = {}
@@ -225,7 +252,36 @@ class ToolGateway:
         self, ident: AgentIdentity, call: ToolCall, *, approved_by: str | None = None
     ) -> GatewayResult:
         """Run one call through every check, then tell the observers."""
-        result = await self._check_and_run(ident, call, approved_by=approved_by)
+        return await self._finish(ident, call, approved_by, None)
+
+    async def async_run_envelope(
+        self,
+        ident: AgentIdentity,
+        call: ToolCall,
+        runner: Callable[[], Awaitable[Any]],
+        *,
+        approved_by: str | None = None,
+    ) -> GatewayResult:
+        """
+        Run ``runner`` under the gateway's checks, locks, timeout and audit.
+
+        For paths whose own code makes the Home Assistant call (an LLM tool that
+        resolves a name into entities itself): the checks are the same as for
+        ``async_execute``, the call is the one ``runner`` makes. What it returns
+        is in ``GatewayResult.value``.
+        """
+        return await self._finish(ident, call, approved_by, runner)
+
+    async def _finish(
+        self,
+        ident: AgentIdentity,
+        call: ToolCall,
+        approved_by: str | None,
+        runner: Callable[[], Awaitable[Any]] | None,
+    ) -> GatewayResult:
+        result = await self._check_and_run(
+            ident, call, approved_by=approved_by, runner=runner
+        )
         for observer in list(self._observers):
             try:
                 observer(ident, call, result)
@@ -233,16 +289,29 @@ class ToolGateway:
                 LOGGER.exception("gateway observer failed")
         return result
 
-    async def _check_and_run(
-        self, ident: AgentIdentity, call: ToolCall, *, approved_by: str | None = None
-    ) -> GatewayResult:
-        """Run one call through every check (see module docstring)."""
+    def _preflight(
+        self, ident: AgentIdentity, call: ToolCall, approved_by: str | None
+    ) -> tuple[str | None, ToolRule | None, bool]:
+        """
+        Return (reason to refuse, rule, needs approval); no side effects.
+
+        The checks that need no state of their own, in the order of the module
+        docstring: kill switch, identity, validation, protected entities, level.
+        """
         if self._killed:
-            return self._deny(ident, call, "kill switch is on")
+            return "kill switch is on", None, False
+        if self.registry is not None:
+            why = self.registry.check(ident, call.domain)
+            if why is not None:
+                if self.strict_identities:
+                    return why, None, False
+                if ident.agent_id not in self._unregistered_seen:
+                    self._unregistered_seen.add(ident.agent_id)
+                    self._audit.record("identity_unregistered", agent=ident.agent_id)
         if why := self._validate(call):
-            return self._deny(ident, call, why)
+            return why, None, False
         if hits := self._policy.protected_hits(call.entity_ids):
-            return self._deny(ident, call, f"protected entities: {', '.join(hits)}")
+            return f"protected entities: {', '.join(hits)}", None, False
         rule = self._policy.rule_for(call.domain, call.service)
         needs_grant = (
             PermissionLevel.CONTROLLED_EXECUTION
@@ -250,19 +319,104 @@ class ToolGateway:
             else rule.level
         )
         if ident.granted < needs_grant:
-            return self._deny(
-                ident,
-                call,
-                f"{call.tool_id} needs {needs_grant.name}, "
-                f"granted {ident.granted.name}",
+            lack = (
+                f"{call.tool_id} needs {needs_grant.name}, granted {ident.granted.name}"
             )
-        if rule.level >= PermissionLevel.APPROVAL_REQUIRED and not approved_by:
+            return lack, rule, False
+        needs_approval = rule.level >= PermissionLevel.APPROVAL_REQUIRED and not (
+            approved_by
+        )
+        return None, rule, needs_approval
+
+    def _over_budget(self) -> bool:
+        now = self._clock()
+        while self._executed and now - self._executed[0] >= 3600:  # noqa: PLR2004
+            self._executed.popleft()
+        return len(self._executed) >= self._max_per_hour
+
+    async def async_authorize(
+        self, ident: AgentIdentity, call: ToolCall, *, approved_by: str | None = None
+    ) -> Verdict:
+        """
+        Say what the gateway would do with a call, and do nothing.
+
+        Writes an ``authorize`` record to the audit log (never ``denied``, so a
+        shadow check is not mistaken for a refusal). Used before an old path
+        makes its own call, to learn what enforcing would change.
+        """
+        why, rule, needs_approval = self._preflight(ident, call, approved_by)
+        risk = rule.risk.value if rule else ""
+        if why is not None:
+            verdict = Verdict(
+                allowed=False, outcome=ExecutionOutcome.DENIED, reason=why, risk=risk
+            )
+        elif needs_approval:
+            verdict = Verdict(
+                allowed=False,
+                outcome=ExecutionOutcome.AWAITING_APPROVAL,
+                reason=f"{risk} risk",
+                risk=risk,
+            )
+        elif self._over_budget():
+            verdict = Verdict(
+                allowed=False,
+                outcome=ExecutionOutcome.DENIED,
+                reason=f"budget of {self._max_per_hour}/h used",
+                risk=risk,
+            )
+        else:
+            verdict = Verdict(allowed=True, outcome=None, reason="allowed", risk=risk)
+        self._audit.record(
+            "authorize",
+            task_id=call.task_id,
+            call_id=call.call_id,
+            agent=ident.agent_id,
+            origin=call.origin,
+            tool=call.tool_id,
+            entities=call.entity_ids,
+            allowed=verdict.allowed,
+            would=verdict.outcome.value if verdict.outcome else "run",
+            reason=verdict.reason,
+            risk=risk,
+        )
+        return verdict
+
+    def _duplicate(self, ident: AgentIdentity, call: ToolCall) -> bool:
+        """Return True when this idempotency key ran lately; remember new keys."""
+        if not call.idempotency_key:
+            return False
+        now = self._clock()
+        key = f"{ident.agent_id}:{call.idempotency_key}"
+        for k in [k for k, t in self._idem.items() if now - t >= IDEMPOTENCY_WINDOW_S]:
+            del self._idem[k]
+        if key in self._idem:
+            return True
+        if len(self._idem) >= _IDEMPOTENCY_MAX:
+            self._idem.pop(next(iter(self._idem)))
+        self._idem[key] = now
+        return False
+
+    async def _check_and_run(
+        self,
+        ident: AgentIdentity,
+        call: ToolCall,
+        *,
+        approved_by: str | None = None,
+        runner: Callable[[], Awaitable[Any]] | None = None,
+    ) -> GatewayResult:
+        """Run one call through every check (see module docstring)."""
+        why, rule, needs_approval = self._preflight(ident, call, approved_by)
+        if why is not None:
+            return self._deny(ident, call, why)
+        assert rule is not None  # noqa: S101
+        if needs_approval:
             self._pending[call.call_id] = (ident, call)
             self._audit.record(
                 "awaiting_approval",
                 task_id=call.task_id,
                 call_id=call.call_id,
                 agent=ident.agent_id,
+                origin=call.origin,
                 tool=call.tool_id,
                 entities=call.entity_ids,
                 risk=rule.risk.value,
@@ -270,10 +424,7 @@ class ToolGateway:
             return GatewayResult(
                 ExecutionOutcome.AWAITING_APPROVAL, f"{rule.risk.value} risk"
             )
-        now = self._clock()
-        while self._executed and now - self._executed[0] >= 3600:  # noqa: PLR2004
-            self._executed.popleft()
-        if len(self._executed) >= self._max_per_hour:
+        if self._over_budget():
             return self._deny(ident, call, f"budget of {self._max_per_hour}/h used")
         if not self._execute:
             self._audit.record(
@@ -281,6 +432,7 @@ class ToolGateway:
                 task_id=call.task_id,
                 call_id=call.call_id,
                 agent=ident.agent_id,
+                origin=call.origin,
                 tool=call.tool_id,
                 entities=call.entity_ids,
                 data=call.data,
@@ -290,8 +442,22 @@ class ToolGateway:
                 ExecutionOutcome.DRY_RUN,
                 f"would run {call.tool_id} on {call.entity_ids}",
             )
-        self._executed.append(now)
-        return await self._run(ident, call, rule.risk.value, approved_by)
+        if self._duplicate(ident, call):
+            self._audit.record(
+                "duplicate",
+                task_id=call.task_id,
+                call_id=call.call_id,
+                agent=ident.agent_id,
+                origin=call.origin,
+                tool=call.tool_id,
+                entities=call.entity_ids,
+                key=call.idempotency_key,
+            )
+            return GatewayResult(
+                ExecutionOutcome.DUPLICATE, "the same call already ran lately"
+            )
+        self._executed.append(self._clock())
+        return await self._run(ident, call, rule.risk.value, approved_by, runner)
 
     async def async_approve(self, call_id: str, user: str) -> GatewayResult:
         """Run a pending call the user approved; the grant check is repeated."""
@@ -311,17 +477,24 @@ class ToolGateway:
         return pending is not None
 
     async def _run(
-        self, ident: AgentIdentity, call: ToolCall, risk: str, approved_by: str | None
+        self,
+        ident: AgentIdentity,
+        call: ToolCall,
+        risk: str,
+        approved_by: str | None,
+        runner: Callable[[], Awaitable[Any]] | None = None,
     ) -> GatewayResult:
         locks = [
             self._locks.setdefault(e, asyncio.Lock()) for e in sorted(call.entity_ids)
         ]
         for lock in locks:
             await lock.acquire()
+        value: Any = None
+        timeout = call.timeout_s or self._call_timeout
         try:
             try:
-                await asyncio.wait_for(
-                    self._hass.services.async_call(
+                if runner is None:
+                    awaitable: Awaitable[Any] = self._hass.services.async_call(
                         call.domain,
                         call.service,
                         {
@@ -333,9 +506,21 @@ class ToolGateway:
                             ),
                         },
                         blocking=True,
-                    ),
-                    timeout=self._call_timeout,
-                )
+                        context=call.context,
+                    )
+                else:
+                    awaitable = runner()
+                if call.cancel_on_timeout:
+                    value = await asyncio.wait_for(awaitable, timeout=timeout)
+                else:
+                    # A slow device is waited for, not cut off half-way: past
+                    # the limit the call goes on and the gateway stops waiting.
+                    task = asyncio.ensure_future(awaitable)
+                    done, _ = await asyncio.wait({task}, timeout=timeout)
+                    if not done:
+                        task.add_done_callback(_swallow)
+                        raise TimeoutError  # noqa: TRY301
+                    value = task.result()
             except (HomeAssistantError, TimeoutError, ValueError) as err:
                 detail = f"{type(err).__name__}: {err}"[:300]
                 self._audit.record(
@@ -343,12 +528,14 @@ class ToolGateway:
                     task_id=call.task_id,
                     call_id=call.call_id,
                     agent=ident.agent_id,
+                    origin=call.origin,
                     tool=call.tool_id,
                     entities=call.entity_ids,
                     error=detail,
                 )
                 return GatewayResult(ExecutionOutcome.FAILED, detail)
             result = await self._verify(call)
+            result.value = value
         finally:
             for lock in reversed(locks):
                 lock.release()
@@ -357,11 +544,13 @@ class ToolGateway:
             task_id=call.task_id,
             call_id=call.call_id,
             agent=ident.agent_id,
+            origin=call.origin,
             tool=call.tool_id,
             entities=call.entity_ids,
             data=call.data,
             risk=risk,
             approved_by=approved_by,
+            approval_evidence=call.approval_evidence,
             reason=call.reason,
             detail=result.detail,
             states=result.states,

@@ -266,6 +266,7 @@ def build(hass, *, execute=True, memory=None, protected=None):
     session = MusicSession()
     pb = PlaybackOrchestrator(hass, gw, adapter, verify_wait=0.6)
     mon = MusicMonitor(taste, session, adapter)
+    pb.on_command = lambda eids: [mon.command_sent(e) for e in eids]
     agent = MusicAgent(adapter, pb, taste, Recommender(adapter, taste), session, mon)
     return agent, taste, session, gw, mon
 
@@ -881,3 +882,47 @@ def test_air_questions_in_every_serbian_form() -> None:
         assert is_air_question(text), text
     for text in ("ugasi svetlo", "pusti muziku", "vazduh"):
         assert not is_air_question(text), text
+
+
+async def test_our_commands_are_marked_so_the_monitor_ignores_them(hass, ma) -> None:
+    agent, _, _, _, mon = build(hass)
+    await agent.handle("Pusti Dire Straits na cambridge-u")
+    assert CAMBRIDGE in mon._our_command_at  # the play itself was ours
+
+
+async def test_skipping_early_is_one_weak_skip(hass, ma) -> None:
+    import time
+
+    agent, taste, session, _, _ = build(hass)
+    await agent.handle("Pusti Dire Straits na cambridge-u")
+    session.last_play_at = time.monotonic() - 5
+    assert (await agent.handle("sledeća")).ok
+    assert len(taste._tagged("skip")) == 1
+
+
+async def test_skipping_a_song_that_was_heard_is_not_a_dislike(hass, ma) -> None:
+    import time
+
+    agent, taste, session, _, _ = build(hass)
+    await agent.handle("Pusti Dire Straits na cambridge-u")
+    session.last_play_at = time.monotonic() - 90
+    assert (await agent.handle("sledeća")).ok
+    assert taste._tagged("skip") == []
+
+
+def test_a_missing_command_time_does_not_look_like_a_fresh_command(hass) -> None:
+    """The monotonic clock can be small; no command must never mean "just now"."""
+    from unittest.mock import patch
+
+    from homeassistant.core import State
+
+    taste = MusicMemory(MemoryStore(None))
+    mon = MusicMonitor(taste, MusicSession(), MusicAssistantAdapter(hass, "e"))
+
+    def st(title):
+        return State(CAMBRIDGE, "playing", {"media_title": title, "active_queue": "q"})
+
+    with patch("time.monotonic", return_value=10.0):  # a young machine
+        mon.observe(CAMBRIDGE, None, st("A"))
+        mon.observe(CAMBRIDGE, None, st("B"))  # A lasted 0 s, nobody told it to
+    assert taste._tagged("skip")

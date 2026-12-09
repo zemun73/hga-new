@@ -66,6 +66,7 @@ class ExecutionOutcome(StrEnum):
     DENIED = "denied"
     AWAITING_APPROVAL = "awaiting_approval"
     FAILED = "failed"
+    DUPLICATE = "duplicate"
 
 
 def new_task_id() -> str:
@@ -102,6 +103,14 @@ class ToolCall:
     task_id: str = field(default_factory=new_task_id)
     call_id: str = field(default_factory=new_call_id)
     reason: str = ""
+    # Added for the unification of execution paths; every one is optional and
+    # a call without them behaves as before.
+    origin: str = ""  # which path asked: "llm-conversation", "sentinel", ...
+    context: Any = None  # the Home Assistant Context (who, for the logbook)
+    idempotency_key: str | None = None  # the same key twice runs once
+    timeout_s: float | None = None  # overrides the gateway's call timeout
+    cancel_on_timeout: bool = True  # False: wait for a slow call, do not cut it
+    approval_evidence: str | None = None  # e.g. "pin:Marko" (never the secret)
 
     @property
     def tool_id(self) -> str:

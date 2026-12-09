@@ -58,7 +58,7 @@ from .config import (
 )
 from .environment import EnvEntities, EnvironmentEngine
 from .environment.policy import RULES_SOURCE, AirPolicy
-from .gateway import AuditLog, ToolGateway, ToolPolicy
+from .gateway import AgentRegistry, AuditLog, ToolGateway, ToolPolicy
 from .ha_adapter import HomeAssistantAdapter
 from .health import HealthSupervisor, Readiness
 from .health.components import build_checks
@@ -151,6 +151,15 @@ class HgaNewRuntime:
         return {
             "mode": "execute" if self.gateway.execute_enabled else "observe",
             "kill_switch": self.gateway.killed,
+            "identities": {
+                "registered": [
+                    c.agent_id
+                    for c in (
+                        self.gateway.registry.all() if self.gateway.registry else []
+                    )
+                ],
+                "strict": self.gateway.strict_identities,
+            },
             "opencode_url": self.opencode_url,
             "models": [s.key for s in self.router.specs],
             "quota": self.router.quota.snapshot(),
@@ -339,6 +348,7 @@ async def async_setup_hga_new(
         max_actions_per_hour=int(
             data.get(CONF_MAX_ACTIONS_PER_HOUR) or DEFAULT_MAX_ACTIONS_PER_HOUR
         ),
+        registry=_build_registry(),
     )
     if saved.get("killed"):
         gateway.set_kill_switch(True, by="restored")
@@ -387,6 +397,28 @@ async def async_setup_hga_new(
     return runtime
 
 
+def _build_registry() -> AgentRegistry:
+    """List the agents the brain issues identities to (reported, not yet enforced)."""
+    reg = AgentRegistry()
+    control = PermissionLevel.CONTROLLED_EXECUTION
+    reg.register("iceman", control, description="LLM operational agent")
+    reg.register("environment", control, description="air, humidity, climate")
+    reg.register(
+        "music",
+        control,
+        domains={"media_player", "music_assistant"},
+        description="music assistant",
+    )
+    reg.register(
+        "watchdog",
+        control,
+        domains={"persistent_notification"},
+        description="incident announcements",
+    )
+    reg.register("mcp-reader", PermissionLevel.READ_ONLY, description="MCP listing")
+    return reg
+
+
 def _start_music(
     hass: HomeAssistant, entry: ConfigEntry, runtime: HgaNewRuntime
 ) -> None:
@@ -400,6 +432,7 @@ def _start_music(
         adapter, playback, taste, Recommender(adapter, taste), session, monitor
     )
     runtime.music_monitor = monitor
+    playback.on_command = lambda eids: [monitor.command_sent(e) for e in eids]
     runtime.music_adapter = adapter
 
     @callback

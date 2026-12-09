@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 from .adapter import MusicAssistantError
 from .intent import parse
 from .models import MusicIntent, MusicItem, PlayerInfo, fold
+from .monitor import FULL_PLAY_SECONDS
 from .playback import PlayResult
 from .reasoning import build_plan
 from .search import UnifiedSearch
@@ -351,10 +352,14 @@ class MusicAgent:
                 else self._reply(intent, tgt.message, ok=False)
             )
         player = tgt.player
-        if intent.action == "next" and self.session.current:
-            self._mem.record_skip(
-                self.session.current, self.session.seconds_into_track()
-            )
+        heard = self.session.seconds_into_track()
+        # Skipping a song that was already heard is not a dislike.
+        if (
+            intent.action == "next"
+            and self.session.current
+            and (heard is None or heard < FULL_PLAY_SECONDS)
+        ):
+            self._mem.record_skip(self.session.current, heard)
         res = await self._pb.simple(intent.action, player)
         if not res.ok:
             return self._reply(intent, res.message, ok=False)

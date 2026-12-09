@@ -54,6 +54,12 @@ DEFAULT_RULES: dict[str, ToolRule] = {
     "vacuum.*": _CONTROL_MED,
     "lock.*": _APPROVAL_CRIT,
     "alarm_control_panel.*": _APPROVAL_CRIT,
+    # Arming is less dangerous than disarming; both still wait for approval.
+    "alarm_control_panel.alarm_arm_home": _APPROVAL_HIGH,
+    "alarm_control_panel.alarm_arm_away": _APPROVAL_HIGH,
+    "alarm_control_panel.alarm_arm_night": _APPROVAL_HIGH,
+    "alarm_control_panel.alarm_arm_vacation": _APPROVAL_HIGH,
+    "alarm_control_panel.alarm_arm_custom_bypass": _APPROVAL_HIGH,
     "siren.*": _APPROVAL_CRIT,
     "camera.*": _APPROVAL_HIGH,
     "automation.*": _ADMIN,
