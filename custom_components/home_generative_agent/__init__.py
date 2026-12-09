@@ -79,6 +79,7 @@ from psycopg.rows import DictRow, dict_row
 from psycopg_pool import AsyncConnectionPool
 from pydantic import SecretStr
 
+from custom_components.home_generative_agent.agent.pin_scrub import install_pin_scrub
 from custom_components.home_generative_agent.hga_new.shadow import (
     observe as shadow_observe,
 )
@@ -3777,6 +3778,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HGAConfigEntry) -> bool:
             # The schema needs pgvector in this database (#756).
             await async_ensure_pgvector(pool)
             # First-time setup (if needed)
+            install_pin_scrub(checkpointer)
             await _bootstrap_db_once(hass, entry, store, checkpointer, pool)
             await _bootstrap_vectors_once(
                 hass, entry, store, pool, current_embedding_fingerprint
@@ -3857,6 +3859,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: HGAConfigEntry) -> bool:
         )
         person_gallery = None
         checkpointer = MemorySaver()
+        install_pin_scrub(checkpointer)
         pool = None
         store = NullStore()
 
