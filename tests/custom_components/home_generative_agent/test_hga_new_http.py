@@ -222,6 +222,7 @@ def _opencode_app(state: dict[str, Any]) -> web.Application:
                         "content": content,
                         "finish": "stop",
                         "tokens": {"input": 11, "output": 7},
+                        **({"error": state["error"]} if "error" in state else {}),
                     },
                 ],
                 "cursor": {"previous": None, "next": None},
@@ -334,5 +335,25 @@ async def test_opencode_timeout_interrupts(session) -> None:
                 "iceman-free", [{"role": "user", "content": "x"}], timeout=0.2
             )
         assert state["interrupted"] is True
+    finally:
+        await server.close()
+
+
+async def test_opencode_free_limit_is_a_rate_limit(session) -> None:
+    """A real answer seen on 2026-12-09 from both free models."""
+    state: dict[str, Any] = {
+        "content": [],
+        "error": {
+            "message": "Free usage limit reached. Connect a provider or "
+            "subscribe to OpenCode Go to keep going, or switch models."
+        },
+    }
+    server = await _serve(_opencode_app(state))
+    try:
+        client = OpenCodeClient(
+            str(server.make_url("")), PASSWORD, AiohttpTransport(session)
+        )
+        with pytest.raises(RateLimitedError, match="Free usage limit"):
+            await client.chat("iceman-free", [{"role": "user", "content": "x"}])
     finally:
         await server.close()

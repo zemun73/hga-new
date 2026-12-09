@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import re
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -36,6 +37,7 @@ from ..model_router.adapters import ChatResult, classify_http_error  # noqa: TID
 from ..model_router.errors import (  # noqa: TID252
     BadRequestError,
     ModelGoneError,
+    RateLimitedError,
     TransientError,
 )
 
@@ -45,6 +47,9 @@ if TYPE_CHECKING:
     from ..model_router.http import HttpResponse, HttpTransport  # noqa: TID252
 
 PROVIDER = "opencode"
+_LIMIT_WORDS = re.compile(
+    r"usage limit|rate limit|quota|too many requests", re.IGNORECASE
+)
 LAN_USER = "opencode"
 # Deny every action on every resource: the session may only produce text.
 DENY_ALL: list[dict[str, str]] = [{"action": "*", "resource": "*", "effect": "deny"}]
@@ -190,7 +195,11 @@ class OpenCodeClient:
         msg = await self._wait(sid, timeout)
         if msg.get("error"):
             err = msg["error"]
-            text = err.get("message") if isinstance(err, dict) else str(err)
+            text = str(err.get("message") if isinstance(err, dict) else err)
+            if _LIMIT_WORDS.search(text):
+                # e.g. "Free usage limit reached": cool the model down instead
+                # of counting it towards the circuit breaker.
+                raise RateLimitedError(f"model limit: {text}"[:300], provider=PROVIDER)
             raise TransientError(f"model error: {text}"[:300], provider=PROVIDER)
         content = msg.get("content") or []
         if any(isinstance(c, dict) and c.get("type") == "tool" for c in content):

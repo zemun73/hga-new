@@ -131,7 +131,10 @@ async def test_service_error_is_failed_not_raised(hass, calls) -> None:
     res = await gw.async_execute(
         CONTROL,
         ToolCall(
-            "climate", "set_temperature", ["climate.living_room_ac"], {"temperature": 22}
+            "climate",
+            "set_temperature",
+            ["climate.living_room_ac"],
+            {"temperature": 22},
         ),
     )
     assert res.outcome is ExecutionOutcome.FAILED
