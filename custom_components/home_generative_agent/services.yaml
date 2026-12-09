@@ -736,6 +736,7 @@ hga_tasks:
             - incidents
             - status
             - resolve
+            - selftest
     kind:
       name: Task kind
       selector:

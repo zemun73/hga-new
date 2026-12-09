@@ -379,3 +379,43 @@ async def test_stop_leaves_no_tasks_behind() -> None:
     eng.start()
     await eng.stop()
     assert eng.metrics()["workers"] == {}
+
+
+async def test_selftest_kills_one_idle_worker_and_sees_it_come_back() -> None:
+    eng = make_engine(workers=2)
+    eng.handlers["k"] = lambda t: asyncio.sleep(0)
+    eng.start()
+    try:
+        report = await eng.selftest("w1")
+        assert report["ok"] is True
+        assert report["noticed"]
+        assert report["restarted"]
+        assert report["incident_closed"]
+        assert report["workers_alive"] == 2
+        with pytest.raises(ValueError, match="no worker"):
+            await eng.selftest("nope")
+    finally:
+        await eng.stop()
+
+
+async def test_selftest_refuses_while_a_task_is_running() -> None:
+    eng = make_engine(workers=1)
+    gate = asyncio.Event()
+
+    async def slow(_t: object) -> None:
+        await gate.wait()
+
+    eng.handlers["k"] = slow
+    eng.start()
+    try:
+        eng.add("k", {})
+        for _ in range(50):
+            await asyncio.sleep(0.01)
+            if any(t.state.value == "running" for t in eng.queue.all()):
+                break
+        report = await eng.selftest("w0")
+        assert report == {"ok": False, "worker": "w0", "reason": "a task is running"}
+        assert not eng._worker_tasks["w0"].done()  # nothing was cut off
+    finally:
+        gate.set()
+        await eng.stop()

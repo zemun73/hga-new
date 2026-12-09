@@ -151,6 +151,37 @@ class TaskEngine:
         self._maint = None
         self._save()
 
+    async def selftest(self, name: str = "w0") -> dict[str, Any]:
+        """
+        Stop one idle worker and report whether the watchdog brings it back.
+
+        Touches only the engine's own worker (no device, no queue entry). It
+        refuses while a task is running, so no work is cut off.
+        """
+        old = self._worker_tasks.get(name)
+        if old is None:
+            msg = f"no worker {name}"
+            raise ValueError(msg)
+        if any(t.state is State.RUNNING for t in self.queue.all()):
+            return {"ok": False, "worker": name, "reason": "a task is running"}
+        old.cancel()
+        await asyncio.gather(old, return_exceptions=True)
+        await self._watchdog()
+        new = self._worker_tasks.get(name)
+        replaced = new is not None and new is not old and not new.done()
+        opened = f"worker:{name}" in self.incidents.incidents
+        await asyncio.sleep(0)
+        await self._watchdog()
+        inc = self.incidents.incidents.get(f"worker:{name}")
+        return {
+            "ok": bool(replaced and opened and inc is not None and not inc.open),
+            "worker": name,
+            "noticed": opened,
+            "restarted": replaced,
+            "incident_closed": inc is not None and not inc.open,
+            "workers_alive": self.health()["workers_alive"],
+        }
+
     # -- adding --------------------------------------------------------------
 
     def add(

@@ -1030,6 +1030,13 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
                 }
         except ValueError as err:
             raise HomeAssistantError(str(err)) from err
+        if action == "selftest":
+            try:
+                report = await eng.selftest(call.data.get("name") or "w0")
+            except ValueError as err:
+                raise HomeAssistantError(str(err)) from err
+            rt.audit.record("tasks_selftest", by=who, **report)
+            return report
         if action == "cancel":
             return {"cancelled": eng.queue.cancel(call.data.get("id", ""))}
         if action == "unschedule":
@@ -1235,6 +1242,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
                         "incidents",
                         "status",
                         "resolve",
+                        "selftest",
                     ]
                 ),
                 vol.Optional("kind"): cv.string,
