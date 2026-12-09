@@ -1,50 +1,103 @@
 """
-Air-quality policy: pure functions, no Home Assistant, fully testable.
+House rules for air and climate: pure functions, no Home Assistant.
 
-Purifier speed from indoor PM2.5 (the house rules HGA already used):
+Reference values come from the automations the central brain replaced
+(read from the user's Home Assistant on 2026-12-09):
 
-- PM2.5 below 10 µg/m³ for at least 10 minutes -> off
-- 10 to < 25 -> 33 %
-- 25 to < 50 -> 66 %
-- 50 and above -> 100 %
+- "Prečišćavanje vazduha": PM2.5 < 10 off, 10-25 -> 33 %, 25-50 -> 50 %,
+  >= 50 -> 75 %, preset Manual. When the purifier is off, it runs at 33 %
+  every 30 minutes to get a fresh reading (its PM sensor is inside it).
+  Paused while away.
+- "Ovlaživač prostora": humidity >= 45 % off; < 30 Level4, 30-34 Level3,
+  34-38 Level2, 38-42 Level1; 42-45 unchanged. Paused while away.
+- "Klima zima - automatsko grejanje": heat when indoor is below a threshold
+  that depends on outdoor temperature (outdoor > 8 -> 22, > 0 -> 22.5,
+  > -5 -> 23, else 23.5 °C); stop at indoor >= 24 °C; while away hold
+  20 °C. Needs both temperatures.
+- "Upozorenje - PM2.5 iznad 35": notify above 35 µg/m³.
 
-Going *down* a band needs the reading to be ``hysteresis`` below the band's
-lower edge, so a value wobbling around 25 does not flip 33/66 every minute.
-An unknown reading never leads to a change.
+``heat_setpoint`` (24 °C) is the setpoint the air conditioner held when the
+automation was retired (its "on" scene no longer exists).
+
+Every value is a field of ``AirPolicy``; the ``hga_rules`` action changes
+them and HGA NEW remembers the change across restarts.
 """
 
 from __future__ import annotations
 
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field, fields, replace
+from typing import Any
 
-# (lower edge µg/m³, purifier %), highest first
-DEFAULT_BANDS: tuple[tuple[float, int], ...] = ((50.0, 100), (25.0, 66), (10.0, 33))
-OFF_BELOW = 10.0
-OFF_AFTER_S = 600.0
-HYSTERESIS = 3.0
-RISE_ALERT = 30.0  # µg/m³ within RISE_WINDOW_S
-RISE_WINDOW_S = 600.0
+RULES_SOURCE = "automatizacije korisnika, 2026-12-09"
 
 
 @dataclass(frozen=True, slots=True)
 class AirPolicy:
-    """Thresholds; every value can be changed in one place."""
+    """All thresholds in one place."""
 
-    bands: tuple[tuple[float, int], ...] = DEFAULT_BANDS
-    off_below: float = OFF_BELOW
-    off_after_s: float = OFF_AFTER_S
-    hysteresis: float = HYSTERESIS
-    humidity_min: float = 40.0
-    humidity_max: float = 45.0
-    temperature_min: float = 22.0
-    temperature_max: float = 23.0
+    # Purifier
+    bands: tuple[tuple[float, int], ...] = ((50.0, 75), (25.0, 50), (10.0, 33))
+    off_below: float = 10.0
+    off_after_s: float = 0.0
+    hysteresis: float = 2.0
+    probe_interval_s: float = 1800.0
+    probe_wait_s: float = 90.0
+    pm_alert_above: float = 35.0
+    pm_alert_rearm_below: float = 30.0
+    # Humidifier
+    humidity_off_at: float = 45.0
+    humidity_levels: tuple[tuple[float, str], ...] = (
+        (30.0, "Level4"),
+        (34.0, "Level3"),
+        (38.0, "Level2"),
+        (42.0, "Level1"),
+    )
+    # Climate (winter heating)
+    heat_thresholds: tuple[tuple[float, float], ...] = (
+        (8.0, 22.0),
+        (0.0, 22.5),
+        (-5.0, 23.0),
+    )
+    heat_threshold_coldest: float = 23.5
+    heat_off_at: float = 24.0
+    heat_setpoint: float = 24.0
+    away_temperature: float = 20.0
+    # Advice only
     outdoor_ventilation_max: float = 25.0
-    humidity_target: float = 45.0
-    humidity_hysteresis: float = 2.0
-    temperature_target: float = 22.0
-    temperature_hysteresis: float = 0.5
-    cooling_above: float = 26.0
+
+    def to_dict(self) -> dict[str, Any]:
+        """Return a JSON-safe dict (tuples become lists)."""
+        return asdict(self)
+
+    def with_values(self, values: dict[str, Any]) -> AirPolicy:
+        """Return a copy with ``values`` applied; unknown keys are refused."""
+        known = {f.name for f in fields(self)}
+        clean: dict[str, Any] = {}
+        for key, value in values.items():
+            if key not in known:
+                msg = f"unknown rule {key!r}"
+                raise ValueError(msg)
+            current = getattr(self, key)
+            if isinstance(current, tuple):
+                if not isinstance(value, (list, tuple)) or not value:
+                    msg = f"rule {key!r} needs a non-empty list of pairs"
+                    raise ValueError(msg)
+                first = current[0]
+                clean[key] = tuple(
+                    (float(a), type(first[1])(b))
+                    for a, b in value  # type: ignore[misc]
+                )
+            elif isinstance(current, bool):
+                clean[key] = bool(value)
+            elif isinstance(current, int):
+                clean[key] = int(value)
+            else:
+                clean[key] = float(value)
+        return replace(self, **clean)
+
+
+# -- purifier ------------------------------------------------------------
 
 
 def band_speed(pm: float, policy: AirPolicy) -> int:
@@ -63,27 +116,87 @@ def target_speed(
     policy: AirPolicy,
 ) -> int:
     """
-    Return the purifier % to aim for.
+    Return the purifier % to aim for (0 = off).
 
-    ``current_pct`` is the purifier's speed now (``None`` or 0 when off).
-    ``below_off_for_s`` is how long the reading has stayed below ``off_below``.
+    Going *down* a band needs the reading to be ``hysteresis`` below the
+    current band's lower edge, so a value wobbling at an edge does not flip
+    the speed every minute.
     """
     raw = band_speed(pm, policy)
     if raw == 0:
         if below_off_for_s >= policy.off_after_s:
             return 0
-        # Below the lowest band, but not long enough: keep the lowest speed
-        # if it is running, never turn it on just for this.
         lowest = policy.bands[-1][1]
         return lowest if current_pct else 0
     if current_pct and raw < current_pct:
-        # Stepping down: only when clearly below the current band's edge.
         current_edge = next(
             (edge for edge, pct in policy.bands if pct == current_pct), None
         )
         if current_edge is not None and pm > current_edge - policy.hysteresis:
             return current_pct
     return raw
+
+
+# -- humidifier ----------------------------------------------------------
+
+
+def humidifier_plan(
+    humidity: float | None,
+    is_on: bool,  # noqa: FBT001
+    policy: AirPolicy,
+) -> tuple[bool | None, str | None]:
+    """
+    Return (run, fan level).
+
+    ``run`` is None when the reading is unknown; ``level`` is None when the
+    level should not change.
+    """
+    if humidity is None:
+        return None, None
+    if humidity >= policy.humidity_off_at:
+        return False, None
+    for edge, level in policy.humidity_levels:
+        if humidity < edge:
+            return True, level
+    return is_on, None  # between the last level edge and the off point
+
+
+# -- climate -------------------------------------------------------------
+
+
+def heat_threshold(outdoor: float, policy: AirPolicy) -> float:
+    """Indoor temperature below which heating starts, for ``outdoor``."""
+    for above, threshold in policy.heat_thresholds:
+        if outdoor > above:
+            return threshold
+    return policy.heat_threshold_coldest
+
+
+def climate_plan(
+    indoor: float | None,
+    outdoor: float | None,
+    *,
+    heating: bool,
+    away: bool,
+    policy: AirPolicy,
+) -> str | None:
+    """
+    Return ``heat``, ``off``, ``away`` (hold ``away_temperature``) or None.
+
+    Like the automation it replaces, it needs both temperatures.
+    """
+    if indoor is None or outdoor is None:
+        return None
+    if away:
+        return "away"
+    if heating and indoor >= policy.heat_off_at:
+        return "off"
+    if not heating and indoor < heat_threshold(outdoor, policy):
+        return "heat"
+    return None
+
+
+# -- history -------------------------------------------------------------
 
 
 @dataclass(slots=True)
@@ -108,16 +221,16 @@ class PmHistory:
         """Seconds the reading has stayed below the off threshold."""
         return 0.0 if self.below_since is None else now - self.below_since
 
-    def rise(self, now: float) -> float | None:
-        """Change over the last RISE_WINDOW_S, or None with too little data."""
-        window = [pm for ts, pm in self.samples if now - ts <= RISE_WINDOW_S]
+    def rise(self, now: float, window_s: float = 600.0) -> float | None:
+        """Change over the last ``window_s``, or None with too little data."""
+        window = [pm for ts, pm in self.samples if now - ts <= window_s]
         if len(window) < 2:  # noqa: PLR2004
             return None
         return window[-1] - min(window[:-1])
 
 
 def category(pm: float) -> str:
-    """Air-quality category key for indoor PM2.5 (WHO-style bands)."""
+    """Air-quality category key for indoor PM2.5."""
     if pm < 10:  # noqa: PLR2004
         return "good"
     if pm < 25:  # noqa: PLR2004
@@ -127,51 +240,3 @@ def category(pm: float) -> str:
     if pm < 100:  # noqa: PLR2004
         return "very_poor"
     return "hazardous"
-
-
-def humidifier_should_run(
-    humidity: float | None,
-    is_on: bool,  # noqa: FBT001
-    policy: AirPolicy,
-) -> bool | None:
-    """
-    Return True (run), False (stop) or None (no decision: unknown reading).
-
-    On below ``humidity_min``; off from ``humidity_max + hysteresis``; in
-    between the humidifier keeps doing what it does.
-    """
-    if humidity is None:
-        return None
-    if humidity < policy.humidity_min:
-        return True
-    if humidity >= policy.humidity_max + policy.humidity_hysteresis:
-        return False
-    return is_on
-
-
-def climate_target(
-    temperature: float | None, hvac_mode: str | None, policy: AirPolicy
-) -> str | None:
-    """
-    Return the HVAC mode to aim for: ``heat``, ``cool``, ``off``, or None.
-
-    None means no decision (unknown temperature or the current mode is
-    already right). Heat below ``temperature_min - hysteresis``; stop heating
-    above ``temperature_max + hysteresis``; cool only above
-    ``cooling_above``; stop cooling below ``temperature_max``.
-    """
-    if temperature is None:
-        return None
-    t, p = temperature, policy
-    mode = hvac_mode or "off"
-    if t < p.temperature_min - p.temperature_hysteresis:
-        want = "heat"
-    elif t > p.cooling_above:
-        want = "cool"
-    elif (mode == "heat" and t > p.temperature_max + p.temperature_hysteresis) or (
-        mode == "cool" and t < p.temperature_max
-    ):
-        want = "off"
-    else:
-        return None
-    return None if want == mode else want

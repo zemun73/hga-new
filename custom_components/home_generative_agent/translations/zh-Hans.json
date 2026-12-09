@@ -468,7 +468,10 @@
             "env_humidifier_owner": "加湿器接管开关",
             "env_humidifier_lease": "加湿器手动控制开关",
             "env_climate_owner": "空调接管开关",
-            "env_climate_lease": "空调手动控制开关"
+            "env_climate_lease": "空调手动控制开关",
+            "env_outdoor_temperature": "室外温度传感器",
+            "env_humidifier_level": "加湿器风速选择",
+            "env_away": "离家模式开关"
           },
           "data_description": {
             "opencode_url": "应用的服务器 URL（其“OpenCode server URL”选项），不含路径。",
@@ -506,7 +509,10 @@
             "env_humidifier_owner": "加湿器接管开关",
             "env_humidifier_lease": "加湿器手动控制开关",
             "env_climate_owner": "空调接管开关",
-            "env_climate_lease": "空调手动控制开关"
+            "env_climate_lease": "空调手动控制开关",
+            "env_outdoor_temperature": "室外温度传感器",
+            "env_humidifier_level": "加湿器风速选择",
+            "env_away": "离家模式开关"
           },
           "data_description": {
             "opencode_url": "应用的服务器 URL（其“OpenCode server URL”选项），不含路径。",

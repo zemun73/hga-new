@@ -17,8 +17,12 @@ and when indoor PM2.5 changes, it:
 Humidifier and climate follow the same rule as the purifier: each has its
 own ownership flag and manual lease, and the engine switches it only while
 its flag is on (the user's choice, 2026-12-09: the central brain, not
-separate automations, controls the devices). The climate is never touched
-without a valid indoor temperature.
+separate automations, controls the devices).
+
+The rules are the ones of the automations it replaced (see ``policy``):
+purifier and humidifier pause while the away switch is on, the climate then
+holds the away temperature; an off purifier is run briefly every 30 minutes
+for a fresh reading; PM2.5 above the alert level raises one notification.
 """
 
 from __future__ import annotations
@@ -46,8 +50,9 @@ from .policy import (
     AirPolicy,
     PmHistory,
     category,
-    climate_target,
-    humidifier_should_run,
+    climate_plan,
+    heat_threshold,
+    humidifier_plan,
     target_speed,
 )
 
@@ -82,6 +87,9 @@ class EnvEntities:
     climate: str | None = None
     climate_owner: str | None = None
     climate_lease: str | None = None
+    outdoor_temperature: str | None = None
+    humidifier_level: str | None = None  # select with the fan levels
+    away: str | None = None  # input_boolean: on = nobody home
 
 
 @dataclass(slots=True)
@@ -112,6 +120,9 @@ class EnvDecision:
     action: str = "none"
     result: str | None = None
     advice: list[str] = field(default_factory=list)
+    outdoor_temperature: float | None = None
+    away: bool = False
+    alert: str | None = None
     humidifier: DeviceDecision = field(default_factory=DeviceDecision)
     climate: DeviceDecision = field(default_factory=DeviceDecision)
 
@@ -131,6 +142,9 @@ class EnvDecision:
             "action": self.action,
             "result": self.result,
             "advice": list(self.advice),
+            "outdoor_temperature": self.outdoor_temperature,
+            "away": self.away,
+            "alert": self.alert,
         }
 
 
@@ -166,6 +180,9 @@ class EnvironmentEngine:
         self._history = PmHistory()
         self._last_action_at: float | None = None
         self._last_device_action: dict[str, float] = {}
+        self._last_probe_at: float | None = None
+        self._last_running_at: float | None = None
+        self._alerted = False
         self._unsubs: list[Callable[[], None]] = []
         self.last: EnvDecision | None = None
         self.listeners: list[Callable[[], None]] = []
@@ -236,14 +253,19 @@ class EnvironmentEngine:
         p = self.policy
         out: list[str] = []
         if d.humidity is not None:
-            if d.humidity < p.humidity_min:
+            if d.humidity < p.humidity_levels[-1][0]:
                 out.append("humidity_low")
-            elif d.humidity > p.humidity_max:
+            elif d.humidity > p.humidity_off_at + 10:
                 out.append("humidity_high")
         if d.temperature is not None:
-            if d.temperature < p.temperature_min:
+            low = (
+                heat_threshold(d.outdoor_temperature, p)
+                if d.outdoor_temperature is not None
+                else p.heat_thresholds[0][1]
+            )
+            if d.temperature < low:
                 out.append("temperature_low")
-            elif d.temperature > p.temperature_max:
+            elif d.temperature > p.heat_off_at + 2:
                 out.append("temperature_high")
         if d.outdoor_pm25 is not None and d.outdoor_pm25 > p.outdoor_ventilation_max:
             out.append("keep_windows_closed")
@@ -257,7 +279,8 @@ class EnvironmentEngine:
         rise = self._history.rise(self._clock())
         if rise is not None and rise >= 30:  # noqa: PLR2004
             out.append("pm25_rising_fast")
-        if d.pm25 is not None and d.purifier_pct == 100 and d.pm25 >= 100:  # noqa: PLR2004
+        top = p.bands[0][1]
+        if d.pm25 is not None and d.purifier_pct == top and d.pm25 >= 100:  # noqa: PLR2004
             out.append("purifier_at_max_air_still_hazardous")
         return out
 
@@ -269,18 +292,61 @@ class EnvironmentEngine:
             pm25=self._value(e.pm25),
             outdoor_pm25=self._value(e.outdoor_pm25),
             temperature=self._value(e.temperature),
+            outdoor_temperature=self._value(e.outdoor_temperature),
             humidity=self._humidity(),
             purifier_pct=self._purifier_pct(),
+            away=self._is_on(e.away),
         )
+        # A purifier that is off does not refresh its own PM sensor: such a
+        # reading is stale and decides nothing until the next probe.
+        fresh = d.purifier_pct != 0 or not e.purifier
+        if d.purifier_pct:
+            self._last_running_at = now
         if d.pm25 is not None:
-            self._history.add(now, d.pm25, self.policy)
             d.air = category(d.pm25)
+            if fresh:
+                self._history.add(now, d.pm25, self.policy)
         d.advice = self._advice(d)
+        await self._purifier(d, now, act=act, fresh=fresh)
+        if act:
+            if fresh:
+                d.alert = await self._pm_alert(d)
+            d.humidifier = await self._humidifier(d, now)
+            d.climate = await self._climate(d, now)
+        self._remember(d)
+        return d
 
+    async def _purifier(
+        self, d: EnvDecision, now: float, *, act: bool, fresh: bool
+    ) -> None:
+        e = self.entities
         if not e.purifier:
             d.control = "no_purifier"
-        elif d.pm25 is None or d.purifier_pct is None:
+            return
+        if d.purifier_pct is None:
             d.control = "no_data"
+            return
+        d.control = self._gate(e.purifier_owner, e.purifier_lease)
+        if d.away:
+            d.control = "away"
+            return
+        probing = (
+            self._last_probe_at is not None
+            and now - self._last_probe_at < self.policy.probe_wait_s
+        )
+        if not fresh:
+            last = max(
+                (t for t in (self._last_probe_at, self._last_running_at) if t),
+                default=None,
+            )
+            due = last is None or now - last >= self.policy.probe_interval_s
+            if not due:
+                return
+            d.purifier_target = self.policy.bands[-1][1]
+            d.action = "purifier_probe"
+        elif d.pm25 is None:
+            d.control = "no_data"
+            return
         else:
             d.purifier_target = target_speed(
                 d.pm25,
@@ -288,27 +354,50 @@ class EnvironmentEngine:
                 below_off_for_s=self._history.below_for(now),
                 policy=self.policy,
             )
-            if not e.purifier_owner or not self._is_on(e.purifier_owner):
-                d.control = "recommend"
-            elif self._is_on(e.purifier_lease):
-                d.control = "held"
-            else:
-                d.control = "control"
-            if d.purifier_target != d.purifier_pct:
-                d.action = (
-                    "purifier_off"
-                    if d.purifier_target == 0
-                    else f"purifier_{d.purifier_target}"
-                )
-                if d.control == "control" and act:
-                    d.result = await self._act(d, now)
-                else:
-                    d.result = "recommended"
-        if act:
-            d.humidifier = await self._humidifier(d, now)
-            d.climate = await self._climate(d, now)
-        self._remember(d)
-        return d
+            if probing and d.purifier_target == 0:
+                d.purifier_target = d.purifier_pct  # wait for a fresh reading
+            if d.purifier_target == d.purifier_pct:
+                return
+            d.action = (
+                "purifier_off"
+                if d.purifier_target == 0
+                else f"purifier_{d.purifier_target}"
+            )
+        if d.control == "control" and act:
+            if d.action == "purifier_probe":
+                self._last_probe_at = now
+                self._last_action_at = None  # a probe is never "too soon"
+            d.result = await self._act(d, now)
+        else:
+            d.result = "recommended"
+
+    async def _pm_alert(self, d: EnvDecision) -> str | None:
+        p = self.policy
+        if d.pm25 is None:
+            return None
+        if d.pm25 < p.pm_alert_rearm_below:
+            self._alerted = False
+            return None
+        if d.pm25 <= p.pm_alert_above or self._alerted:
+            return None
+        self._alerted = True
+        call = ToolCall(
+            "persistent_notification",
+            "create",
+            [],
+            {
+                "notification_id": "hga_new_pm25",
+                "title": "HGA NEW - kvalitet vazduha",
+                "message": (
+                    f"PM2.5 je {d.pm25:g} µg/m³ (prag {p.pm_alert_above:g}). "
+                    f"Prečišćivač: {d.purifier_pct} %."
+                ),
+            },
+            task_id=new_task_id(),
+            reason=f"PM2.5 {d.pm25:g} > {p.pm_alert_above:g}",
+        )
+        res = await self._gw.async_execute(AGENT, call)
+        return res.outcome.value
 
     def _gate(self, owner: str | None, lease: str | None) -> str:
         if not owner or not self._is_on(owner):
@@ -330,7 +419,9 @@ class EnvironmentEngine:
                 break
         return outcome.value
 
-    async def _humidifier(self, d: EnvDecision, now: float) -> DeviceDecision:
+    async def _humidifier(  # noqa: PLR0911
+        self, d: EnvDecision, now: float
+    ) -> DeviceDecision:
         e = self.entities
         out = DeviceDecision(control="none")
         st = self._state(e.humidifier)
@@ -339,14 +430,34 @@ class EnvironmentEngine:
         if st.state in _BAD:
             return DeviceDecision()
         is_on = st.state == "on"
-        want = humidifier_should_run(d.humidity, is_on, self.policy)
         out.control = self._gate(e.humidifier_owner, e.humidifier_lease)
-        if want is None:
+        if d.away:
+            out.control = "away"
+            return out
+        run, level = humidifier_plan(d.humidity, is_on, self.policy)
+        if run is None:
             out.control = "no_data"
             return out
-        if want == is_on:
+        lvl = self._state(e.humidifier_level)
+        current_level = lvl.state if lvl is not None else None
+        options = (lvl.attributes.get("options") or []) if lvl is not None else []
+        change_level = (
+            run
+            and level is not None
+            and level != current_level
+            and (not options or level in options)
+            and e.humidifier_level is not None
+        )
+        if run == is_on and not change_level:
             return out
-        out.action = "humidifier_on" if want else "humidifier_off"
+        if run != is_on:
+            out.action = "humidifier_on" if run else "humidifier_off"
+        if change_level:
+            out.action = (
+                f"humidifier_{level}"
+                if out.action == "none"
+                else f"{out.action}_{level}"
+            )
         if out.control != "control":
             out.result = "recommended"
             return out
@@ -354,30 +465,29 @@ class EnvironmentEngine:
         reason = f"vlažnost {d.humidity:g} %"
         hid = e.humidifier
         assert hid is not None  # noqa: S101
-        calls = [
-            ToolCall(
-                "humidifier",
-                "turn_on" if want else "turn_off",
-                [hid],
-                task_id=task,
-                reason=reason,
-            )
-        ]
-        if want:
-            lo = _num(st.attributes.get("min_humidity")) or 0
-            hi = _num(st.attributes.get("max_humidity")) or 100
-            target = round(min(max(self.policy.humidity_target, lo), hi))
-            if _num(st.attributes.get("humidity")) != target:
-                calls.append(
-                    ToolCall(
-                        "humidifier",
-                        "set_humidity",
-                        [hid],
-                        {"humidity": target},
-                        task_id=task,
-                        reason=reason,
-                    )
+        calls: list[ToolCall] = []
+        if run != is_on:
+            calls.append(
+                ToolCall(
+                    "humidifier",
+                    "turn_on" if run else "turn_off",
+                    [hid],
+                    task_id=task,
+                    reason=reason,
                 )
+            )
+        if change_level:
+            assert e.humidifier_level is not None  # noqa: S101
+            calls.append(
+                ToolCall(
+                    "select",
+                    "select_option",
+                    [e.humidifier_level],
+                    {"option": level},
+                    task_id=task,
+                    reason=reason,
+                )
+            )
         out.result = await self._run("humidifier", now, calls)
         return out
 
@@ -387,14 +497,25 @@ class EnvironmentEngine:
         st = self._state(e.climate)
         if st is None:
             return out
-        temperature = d.temperature
-        if temperature is None:
-            temperature = _num(st.attributes.get("current_temperature"))
-        want = climate_target(temperature, st.state, self.policy)
+        indoor = d.temperature
+        if indoor is None:
+            indoor = _num(st.attributes.get("current_temperature"))
         out.control = self._gate(e.climate_owner, e.climate_lease)
-        if temperature is None or st.state in _BAD:
+        if st.state in _BAD or indoor is None or d.outdoor_temperature is None:
             out.control = "no_data"
             return out
+        want = climate_plan(
+            indoor,
+            d.outdoor_temperature,
+            heating=st.state == "heat",
+            away=d.away,
+            policy=self.policy,
+        )
+        p = self.policy
+        if want == "away" and _num(st.attributes.get("temperature")) == (
+            p.away_temperature
+        ):
+            want = None
         if want is None:
             return out
         out.action = f"climate_{want}"
@@ -402,31 +523,34 @@ class EnvironmentEngine:
             out.result = "recommended"
             return out
         task = new_task_id()
-        reason = f"temperatura {temperature:g} °C"
+        reason = f"unutra {indoor:g} °C, napolju {d.outdoor_temperature:g} °C" + (
+            ", odsustvo" if d.away else ""
+        )
         cid = e.climate
         assert cid is not None  # noqa: S101
-        calls = [
-            ToolCall(
-                "climate",
-                "set_hvac_mode",
-                [cid],
-                {"hvac_mode": want},
-                task_id=task,
-                reason=reason,
+        calls: list[ToolCall] = []
+        if want in ("heat", "off"):
+            calls.append(
+                ToolCall(
+                    "climate",
+                    "set_hvac_mode",
+                    [cid],
+                    {"hvac_mode": want},
+                    task_id=task,
+                    reason=reason,
+                )
             )
-        ]
-        if want in ("heat", "cool"):
-            target = (
-                self.policy.temperature_target
-                if want == "heat"
-                else self.policy.temperature_max
-            )
+        if want in ("heat", "away"):
             calls.append(
                 ToolCall(
                     "climate",
                     "set_temperature",
                     [cid],
-                    {"temperature": target},
+                    {
+                        "temperature": p.heat_setpoint
+                        if want == "heat"
+                        else p.away_temperature
+                    },
                     task_id=task,
                     reason=reason,
                 )
@@ -444,7 +568,11 @@ class EnvironmentEngine:
         purifier = self.entities.purifier
         assert purifier is not None  # noqa: S101 - checked by the caller
         task = new_task_id()
-        reason = f"PM2.5 {d.pm25:g} µg/m³ -> {d.purifier_target} %"
+        reason = (
+            f"provera vazduha -> {d.purifier_target} %"
+            if d.action == "purifier_probe"
+            else f"PM2.5 {d.pm25:g} µg/m³ -> {d.purifier_target} %"
+        )
         calls: list[ToolCall] = []
         if d.purifier_target == 0:
             calls.append(

@@ -549,3 +549,24 @@ hga_environment:
       default: false
       selector:
         boolean:
+
+hga_rules:
+  name: HGA NEW - house rules
+  description: >-
+    Show the air and climate rules HGA NEW follows (taken from the automations
+    it replaced) and change them. Changes are remembered across restarts.
+    Changing or resetting needs an admin user.
+  fields:
+    set:
+      name: Set
+      description: >-
+        Rules to change, for example {"humidity_off_at": 47, "heat_setpoint": 23}.
+        Call without fields to see every rule name.
+      selector:
+        object:
+    reset:
+      name: Reset
+      description: Go back to the rules taken from the automations.
+      default: false
+      selector:
+        boolean:

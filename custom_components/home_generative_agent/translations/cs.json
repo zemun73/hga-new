@@ -468,7 +468,10 @@
             "env_humidifier_owner": "Přepínač převzetí zvlhčovače",
             "env_humidifier_lease": "Přepínač ručního ovládání zvlhčovače",
             "env_climate_owner": "Přepínač převzetí klimatizace",
-            "env_climate_lease": "Přepínač ručního ovládání klimatizace"
+            "env_climate_lease": "Přepínač ručního ovládání klimatizace",
+            "env_outdoor_temperature": "Čidlo venkovní teploty",
+            "env_humidifier_level": "Volba rychlosti zvlhčovače",
+            "env_away": "Přepínač režimu nepřítomnosti"
           },
           "data_description": {
             "opencode_url": "URL serveru aplikace (její volba „OpenCode server URL“), bez cesty.",
@@ -506,7 +509,10 @@
             "env_humidifier_owner": "Přepínač převzetí zvlhčovače",
             "env_humidifier_lease": "Přepínač ručního ovládání zvlhčovače",
             "env_climate_owner": "Přepínač převzetí klimatizace",
-            "env_climate_lease": "Přepínač ručního ovládání klimatizace"
+            "env_climate_lease": "Přepínač ručního ovládání klimatizace",
+            "env_outdoor_temperature": "Čidlo venkovní teploty",
+            "env_humidifier_level": "Volba rychlosti zvlhčovače",
+            "env_away": "Přepínač režimu nepřítomnosti"
           },
           "data_description": {
             "opencode_url": "URL serveru aplikace (její volba „OpenCode server URL“), bez cesty.",

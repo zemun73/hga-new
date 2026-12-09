@@ -468,7 +468,10 @@
             "env_humidifier_owner": "Humidifier ownership switch",
             "env_humidifier_lease": "Humidifier manual-lease switch",
             "env_climate_owner": "Air conditioner ownership switch",
-            "env_climate_lease": "Air conditioner manual-lease switch"
+            "env_climate_lease": "Air conditioner manual-lease switch",
+            "env_outdoor_temperature": "Outdoor temperature sensor",
+            "env_humidifier_level": "Humidifier fan-level select",
+            "env_away": "Away switch"
           },
           "data_description": {
             "opencode_url": "The app's server URL (its \"OpenCode server URL\" option), without a path.",
@@ -506,7 +509,10 @@
             "env_humidifier_owner": "Humidifier ownership switch",
             "env_humidifier_lease": "Humidifier manual-lease switch",
             "env_climate_owner": "Air conditioner ownership switch",
-            "env_climate_lease": "Air conditioner manual-lease switch"
+            "env_climate_lease": "Air conditioner manual-lease switch",
+            "env_outdoor_temperature": "Outdoor temperature sensor",
+            "env_humidifier_level": "Humidifier fan-level select",
+            "env_away": "Away switch"
           },
           "data_description": {
             "opencode_url": "The app's server URL (its \"OpenCode server URL\" option), without a path.",

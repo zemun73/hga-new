@@ -40,6 +40,7 @@ from .config import (
     SERVICE_KILL_SWITCH,
     SERVICE_OPENCODE_MODELS,
     SERVICE_REJECT,
+    SERVICE_RULES,
     SERVICE_SET_MODE,
     SERVICE_STATUS,
     STATE_STORAGE_KEY,
@@ -47,6 +48,7 @@ from .config import (
     SUBENTRY_TYPE_HGA_NEW,
 )
 from .environment import EnvEntities, EnvironmentEngine
+from .environment.policy import RULES_SOURCE, AirPolicy
 from .gateway import AuditLog, ToolGateway, ToolPolicy
 from .iceman import IcemanAgent, IcemanResult, IcemanTask, OpenCodeClient
 from .model_router import AiohttpTransport, ModelRouter, ProviderError, QuotaTracker
@@ -78,6 +80,7 @@ class HgaNewRuntime:
     opencode_url: str
     environment: EnvironmentEngine | None = None
     last_task: dict[str, Any] | None = None
+    rules: dict[str, Any] = field(default_factory=dict)  # user overrides
     listeners: list[Callable[[], None]] = field(default_factory=list)
 
     def notify(self) -> None:
@@ -88,7 +91,11 @@ class HgaNewRuntime:
     async def async_save_state(self) -> None:
         """Persist mode and kill switch."""
         await self.store.async_save(
-            {"execute": self.gateway.execute_enabled, "killed": self.gateway.killed}
+            {
+                "execute": self.gateway.execute_enabled,
+                "killed": self.gateway.killed,
+                "rules": self.rules,
+            }
         )
 
     def status(self) -> dict[str, Any]:
@@ -229,9 +236,18 @@ async def async_setup_hga_new(
         store=store,
         opencode_url=url,
     )
+    rules = saved.get("rules") or {}
+    try:
+        policy = AirPolicy().with_values(rules)
+    except (TypeError, ValueError) as err:
+        LOGGER.warning("HGA NEW: saved rules ignored (%s)", err)
+        policy, rules = AirPolicy(), {}
+    runtime.rules = dict(rules)
     env = EnvEntities(**{k.removeprefix("env_"): data.get(k) for k in ENV_FIELDS})
     if env.pm25 or env.purifier:
-        runtime.environment = EnvironmentEngine(hass, env, gateway, audit)
+        runtime.environment = EnvironmentEngine(
+            hass, env, gateway, audit, policy=policy
+        )
         runtime.environment.listeners.append(runtime.notify)
         runtime.environment.async_start()
         entry.async_on_unload(runtime.environment.async_stop)
@@ -335,6 +351,34 @@ def _register_services(  # noqa: PLR0915 - one handler per service
         decision = await rt.environment.async_evaluate(act=call.data["act"])
         return decision.as_dict()
 
+    async def rules(call: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        changes = call.data.get("set") or {}
+        reset = bool(call.data.get("reset"))
+        if changes or reset:
+            who = await _require_admin(hass, call, SERVICE_RULES)
+            merged = {} if reset else dict(rt.rules)
+            merged.update(changes)
+            try:
+                policy = AirPolicy().with_values(merged)
+            except (TypeError, ValueError) as err:
+                msg = f"Rules not changed: {err}"
+                raise HomeAssistantError(msg) from err
+            rt.rules = merged
+            if rt.environment is not None:
+                rt.environment.policy = policy
+            await rt.async_save_state()
+            rt.audit.record(
+                "rules_changed", agent="user", by=who, reset=reset, set=changes
+            )
+            rt.notify()
+        policy = rt.environment.policy if rt.environment else AirPolicy()
+        return {
+            "rules": policy.to_dict(),
+            "changed_by_user": sorted(rt.rules),
+            "source": RULES_SOURCE,
+        }
+
     async def opencode_models(_: ServiceCall) -> ServiceResponse:
         rt = runtime()
         try:
@@ -380,6 +424,17 @@ def _register_services(  # noqa: PLR0915 - one handler per service
         environment,
         vol.Schema({vol.Optional("act", default=False): cv.boolean}),
         SupportsResponse.ONLY,
+    )
+    reg(
+        SERVICE_RULES,
+        rules,
+        vol.Schema(
+            {
+                vol.Optional("set"): vol.Schema({cv.string: object}),
+                vol.Optional("reset", default=False): cv.boolean,
+            }
+        ),
+        SupportsResponse.OPTIONAL,
     )
     reg(
         SERVICE_OPENCODE_MODELS,

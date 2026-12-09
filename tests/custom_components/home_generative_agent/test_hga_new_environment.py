@@ -1,5 +1,5 @@
 # ruff: noqa: S101, TC002, ARG001
-"""HGA NEW Environmental Intelligence: policy and engine on a test HA."""
+"""HGA NEW Environmental Intelligence: house rules and engine on a test HA."""
 
 from __future__ import annotations
 
@@ -17,6 +17,11 @@ from custom_components.home_generative_agent.hga_new.environment import (
     category,
     target_speed,
 )
+from custom_components.home_generative_agent.hga_new.environment.policy import (
+    climate_plan,
+    heat_threshold,
+    humidifier_plan,
+)
 from custom_components.home_generative_agent.hga_new.gateway import (
     AuditLog,
     ToolGateway,
@@ -25,29 +30,76 @@ from custom_components.home_generative_agent.hga_new.gateway import (
 
 P = AirPolicy()
 
+# -- rules taken from the user's automations ------------------------------
+
 
 @pytest.mark.parametrize(
     ("pm", "pct"),
-    [(5, 0), (10, 33), (24.9, 33), (25, 66), (49, 66), (50, 100), (167, 100)],
+    [(5, 0), (9.9, 0), (10, 33), (24.9, 33), (25, 50), (49, 50), (50, 75), (167, 75)],
 )
-def test_band_speed(pm: float, pct: int) -> None:
+def test_purifier_bands_match_the_automation(pm: float, pct: int) -> None:
     assert band_speed(pm, P) == pct
 
 
 def test_hysteresis_on_the_way_down() -> None:
-    # At 66 %, 23.5 is within 3 of the 25 edge: stay.
-    assert target_speed(23.5, 66, below_off_for_s=0, policy=P) == 66
-    # 21.9 is clearly below: step down.
-    assert target_speed(21.9, 66, below_off_for_s=0, policy=P) == 33
-    # Going up needs no margin.
-    assert target_speed(25.0, 33, below_off_for_s=0, policy=P) == 66
+    assert target_speed(23.5, 50, below_off_for_s=0, policy=P) == 50
+    assert target_speed(22.9, 50, below_off_for_s=0, policy=P) == 33
+    assert target_speed(25.0, 33, below_off_for_s=0, policy=P) == 50
 
 
-def test_off_only_after_ten_minutes_below_ten() -> None:
-    assert target_speed(8, 33, below_off_for_s=300, policy=P) == 33
-    assert target_speed(8, 33, below_off_for_s=600, policy=P) == 0
-    # Never switched on just for a low reading.
+def test_off_below_ten_like_the_automation() -> None:
+    assert target_speed(8, 33, below_off_for_s=0, policy=P) == 0
     assert target_speed(8, 0, below_off_for_s=0, policy=P) == 0
+
+
+@pytest.mark.parametrize(
+    ("h", "on", "want"),
+    [
+        (None, False, (None, None)),
+        (29, False, (True, "Level4")),
+        (30, False, (True, "Level3")),
+        (35, False, (True, "Level2")),
+        (40, True, (True, "Level1")),
+        (43, True, (True, None)),  # 42-45: unchanged
+        (43, False, (False, None)),
+        (45, True, (False, None)),
+    ],
+)
+def test_humidifier_levels_match_the_automation(h, on, want) -> None:
+    assert humidifier_plan(h, on, P) == want
+
+
+@pytest.mark.parametrize(
+    ("outdoor", "threshold"),
+    [(10, 22.0), (8, 22.5), (3, 22.5), (0, 23.0), (-5, 23.5), (-10, 23.5)],
+)
+def test_heat_threshold_follows_outdoor(outdoor, threshold) -> None:
+    assert heat_threshold(outdoor, P) == threshold
+
+
+@pytest.mark.parametrize(
+    ("indoor", "outdoor", "heating", "away", "want"),
+    [
+        (None, 5, False, False, None),
+        (21, None, False, False, None),  # needs both, like the automation
+        (21, 5, False, False, "heat"),
+        (22.6, 5, False, False, None),
+        (23.9, 5, True, False, None),
+        (24, 5, True, False, "off"),
+        (21, -6, True, True, "away"),
+    ],
+)
+def test_climate_plan(indoor, outdoor, heating, away, want) -> None:
+    assert climate_plan(indoor, outdoor, heating=heating, away=away, policy=P) == want
+
+
+def test_rules_can_be_changed_and_refuse_unknown_names() -> None:
+    p = P.with_values({"humidity_off_at": 47, "bands": [[60, 100], [20, 40]]})
+    assert p.humidity_off_at == 47
+    assert p.bands == ((60.0, 100), (20.0, 40))
+    assert p.to_dict()["heat_setpoint"] == 24
+    with pytest.raises(ValueError, match="unknown rule"):
+        P.with_values({"nope": 1})
 
 
 def test_history_below_and_rise() -> None:
@@ -69,6 +121,9 @@ def test_category(pm: float, cat: str) -> None:
     assert category(pm) == cat
 
 
+# -- engine ----------------------------------------------------------------
+
+
 class Clock:
     """Monotonic stand-in the tests move by hand."""
 
@@ -86,7 +141,7 @@ def house(hass: HomeAssistant) -> list[ServiceCall]:
     async def set_pct(call: ServiceCall) -> None:
         calls.append(call)
         pct = call.data["percentage"]
-        real = {33: 33.333, 66: 66.667, 100: 100}[pct]
+        real = {33: 33.333}.get(pct, pct)
         for eid in call.data["entity_id"]:
             attrs = dict(hass.states.get(eid).attributes)
             attrs["percentage"] = real
@@ -105,19 +160,24 @@ def house(hass: HomeAssistant) -> list[ServiceCall]:
         for eid in call.data["entity_id"]:
             hass.states.async_set(eid, "off", dict(hass.states.get(eid).attributes))
 
+    async def notify(call: ServiceCall) -> None:
+        calls.append(call)
+
     hass.services.async_register("fan", "set_percentage", set_pct)
     hass.services.async_register("fan", "set_preset_mode", set_preset)
     hass.services.async_register("fan", "turn_off", off)
+    hass.services.async_register("persistent_notification", "create", notify)
     hass.states.async_set(
         "fan.air_purifier",
         "on",
-        {"percentage": 100, "preset_mode": "Auto", "preset_modes": ["Auto", "Manual"]},
+        {"percentage": 75, "preset_mode": "Manual", "preset_modes": ["Auto", "Manual"]},
     )
     hass.states.async_set("sensor.pm25", "167.0")
     hass.states.async_set("sensor.pm25_out", "93.4")
     hass.states.async_set("sensor.temp", "unavailable")
     hass.states.async_set("input_boolean.owner", "off")
     hass.states.async_set("input_boolean.lease", "off")
+    hass.states.async_set("input_boolean.away", "off")
     hass.states.async_set("humidifier.h", "off", {"current_humidity": 35})
     return calls
 
@@ -137,6 +197,7 @@ def make(
         "purifier_owner": "input_boolean.owner",
         "purifier_lease": "input_boolean.lease",
         "humidifier": "humidifier.h",
+        "away": "input_boolean.away",
     }
     base.update(ents)
     return EnvironmentEngine(
@@ -144,32 +205,40 @@ def make(
     ), audit
 
 
-async def test_reads_real_shaped_home_and_advises(hass, house) -> None:
+def services(calls: list[ServiceCall]) -> list[str]:
+    return [f"{c.domain}.{c.service}" for c in calls]
+
+
+async def test_reads_real_shaped_home_advises_and_alerts_once(hass, house) -> None:
     engine, audit = make(hass)
     d = await engine.async_evaluate()
     assert d.pm25 == 167
     assert d.air == "hazardous"
     assert d.humidity == 35  # from the humidifier, no humidity sensor set
-    assert d.temperature is None  # unavailable is not a value
-    assert d.purifier_pct == 100
-    assert d.purifier_target == 100
-    assert d.control == "recommend"  # ownership flag is off
+    assert d.temperature is None
+    assert d.purifier_pct == 75
+    assert d.purifier_target == 75
+    assert d.control == "recommend"
     assert d.action == "none"
     assert set(d.advice) >= {
         "humidity_low",
         "keep_windows_closed",
         "purifier_at_max_air_still_hazardous",
     }
-    assert house == []
-    assert audit.records()[-1]["event"] == "environment"
+    assert d.alert == "executed"  # a notification has no state to verify
+    assert services(house) == ["persistent_notification.create"]
+    d = await engine.async_evaluate()
+    assert d.alert is None  # once, until PM2.5 falls below 30
+    assert len(house) == 1
+    assert any(r["event"] == "environment" for r in audit.records())
 
 
 async def test_recommends_but_does_not_switch_without_ownership(hass, house) -> None:
     hass.states.async_set("sensor.pm25", "30")
     engine, _ = make(hass)
     d = await engine.async_evaluate()
-    assert d.purifier_target == 66
-    assert d.action == "purifier_66"
+    assert d.purifier_target == 50
+    assert d.action == "purifier_50"
     assert d.result == "recommended"
     assert house == []
 
@@ -177,22 +246,20 @@ async def test_recommends_but_does_not_switch_without_ownership(hass, house) -> 
 async def test_controls_with_ownership_sets_manual_then_speed(hass, house) -> None:
     hass.states.async_set("sensor.pm25", "30")
     hass.states.async_set("input_boolean.owner", "on")
-    engine, audit = make(hass)
+    hass.states.async_set(
+        "fan.air_purifier",
+        "on",
+        {"percentage": 75, "preset_mode": "Auto", "preset_modes": ["Auto", "Manual"]},
+    )
+    engine, _ = make(hass)
     d = await engine.async_evaluate()
     assert d.control == "control"
     assert d.result == "verified"
-    assert [c.service for c in house] == ["set_preset_mode", "set_percentage"]
+    assert services(house) == ["fan.set_preset_mode", "fan.set_percentage"]
     st = hass.states.get("fan.air_purifier")
     assert st.attributes["preset_mode"] == "Manual"
-    assert st.attributes["percentage"] == pytest.approx(66.667)
-    # Next evaluation sees 66.667 as the 66 band: nothing to do.
-    d2 = await engine.async_evaluate()
-    assert d2.purifier_pct == 66
-    assert d2.action == "none"
-    assert any(
-        r["event"] == "verified" and r["agent"] == "environment"
-        for r in audit.records()
-    )
+    assert st.attributes["percentage"] == 50
+    assert (await engine.async_evaluate()).action == "none"
 
 
 async def test_manual_lease_holds_the_purifier(hass, house) -> None:
@@ -206,9 +273,18 @@ async def test_manual_lease_holds_the_purifier(hass, house) -> None:
     assert house == []
 
 
-async def test_turns_off_after_ten_clean_minutes_and_waits_between_actions(
-    hass, house
-) -> None:
+async def test_away_pauses_purifier(hass, house) -> None:
+    hass.states.async_set("sensor.pm25", "30")
+    hass.states.async_set("input_boolean.owner", "on")
+    hass.states.async_set("input_boolean.away", "on")
+    engine, _ = make(hass)
+    d = await engine.async_evaluate()
+    assert d.control == "away"
+    assert d.action == "none"
+    assert "fan.set_percentage" not in services(house)
+
+
+async def test_off_purifier_is_probed_every_half_hour(hass, house) -> None:
     clock = Clock()
     hass.states.async_set("input_boolean.owner", "on")
     hass.states.async_set("sensor.pm25", "8")
@@ -218,21 +294,37 @@ async def test_turns_off_after_ten_clean_minutes_and_waits_between_actions(
         {"percentage": 33.333, "preset_mode": "Manual", "preset_modes": ["Manual"]},
     )
     engine, _ = make(hass, clock)
-    assert (await engine.async_evaluate()).action == "none"
-    clock.t += 601
     d = await engine.async_evaluate()
     assert d.action == "purifier_off"
-    assert d.result == "verified"
     assert hass.states.get("fan.air_purifier").state == "off"
-    # PM jumps; the 2-minute gap stops chasing a noisy sensor.
+    # Off: its own sensor is stale, so a high old value decides nothing...
     hass.states.async_set("sensor.pm25", "60")
-    clock.t += 30
+    clock.t += 60
+    assert (await engine.async_evaluate()).action == "none"
+    # ...until the probe, 30 minutes after it last ran.
+    clock.t += 1800
     d = await engine.async_evaluate()
-    assert d.action == "purifier_100"
-    assert d.result == "waiting"
-    clock.t += 120
-    d = await engine.async_evaluate()
+    assert d.action == "purifier_probe"
     assert d.result == "verified"
+    assert hass.states.get("fan.air_purifier").attributes["percentage"] == 33.333
+    # Running again: the fresh reading decides (after the 2-minute gap).
+    clock.t += 130
+    d = await engine.async_evaluate()
+    assert d.action == "purifier_75"
+    assert d.result == "verified"
+
+
+async def test_probe_waits_for_a_fresh_reading_before_turning_off(hass, house) -> None:
+    clock = Clock()
+    hass.states.async_set("input_boolean.owner", "on")
+    hass.states.async_set("sensor.pm25", "5")
+    hass.states.async_set("fan.air_purifier", "off", {"preset_modes": ["Manual"]})
+    engine, _ = make(hass, clock)
+    assert (await engine.async_evaluate()).action == "purifier_probe"
+    clock.t += 30
+    assert (await engine.async_evaluate()).action == "none"  # still probing
+    clock.t += 200
+    assert (await engine.async_evaluate()).action == "purifier_off"
 
 
 async def test_unknown_reading_never_changes_anything(hass, house) -> None:
@@ -276,45 +368,7 @@ async def test_timer_and_state_listener_start_and_stop(hass, house) -> None:
     engine.async_stop()
 
 
-# --------------------------------------------------------------------------
-# Humidifier and climate (central brain controls them under ownership flags)
-# --------------------------------------------------------------------------
-
-from custom_components.home_generative_agent.hga_new.environment.policy import (  # noqa: E402
-    climate_target,
-    humidifier_should_run,
-)
-
-
-@pytest.mark.parametrize(
-    ("h", "on", "want"),
-    [
-        (None, False, None),
-        (35, False, True),
-        (42, False, False),
-        (42, True, True),
-        (47, True, False),
-    ],
-)
-def test_humidifier_policy(h, on, want) -> None:
-    assert humidifier_should_run(h, on, P) is want
-
-
-@pytest.mark.parametrize(
-    ("t", "mode", "want"),
-    [
-        (None, "heat", None),
-        (21.0, "off", "heat"),
-        (21.0, "heat", None),
-        (22.5, "heat", None),
-        (23.6, "heat", "off"),
-        (27.0, "off", "cool"),
-        (22.9, "cool", "off"),
-        (22.5, "off", None),
-    ],
-)
-def test_climate_policy(t, mode, want) -> None:
-    assert climate_target(t, mode, P) == want
+# -- humidifier and climate -------------------------------------------------
 
 
 @pytest.fixture
@@ -323,15 +377,14 @@ def devices(hass: HomeAssistant, house) -> list[ServiceCall]:
         house.append(call)
         for eid in call.data["entity_id"]:
             st = hass.states.get(eid)
-            attrs = dict(st.attributes)
-            new = st.state
-            if call.service == "turn_on":
-                new = "on"
-            elif call.service == "turn_off":
-                new = "off"
-            elif call.service == "set_humidity":
-                attrs["humidity"] = call.data["humidity"]
-            hass.states.async_set(eid, new, attrs)
+            new = "on" if call.service == "turn_on" else "off"
+            hass.states.async_set(eid, new, dict(st.attributes))
+
+    async def select(call: ServiceCall) -> None:
+        house.append(call)
+        for eid in call.data["entity_id"]:
+            st = hass.states.get(eid)
+            hass.states.async_set(eid, call.data["option"], dict(st.attributes))
 
     async def clim(call: ServiceCall) -> None:
         house.append(call)
@@ -345,88 +398,112 @@ def devices(hass: HomeAssistant, house) -> list[ServiceCall]:
                 attrs["temperature"] = call.data["temperature"]
             hass.states.async_set(eid, new, attrs)
 
-    for svc in ("turn_on", "turn_off", "set_humidity"):
+    for svc in ("turn_on", "turn_off"):
         hass.services.async_register("humidifier", svc, hum)
+    hass.services.async_register("select", "select_option", select)
     for svc in ("set_hvac_mode", "set_temperature"):
         hass.services.async_register("climate", svc, clim)
     hass.states.async_set(
-        "humidifier.h",
-        "off",
-        {
-            "current_humidity": 35,
-            "humidity": 50,
-            "min_humidity": 40,
-            "max_humidity": 70,
-        },
+        "humidifier.h", "off", {"current_humidity": 35, "humidity": 50}
+    )
+    hass.states.async_set(
+        "select.level", "Level1", {"options": ["Level1", "Level2", "Level3", "Level4"]}
     )
     hass.states.async_set(
         "climate.ac", "off", {"current_temperature": None, "temperature": 24}
     )
+    hass.states.async_set("sensor.out_temp", "5")
     hass.states.async_set("input_boolean.h_owner", "on")
     hass.states.async_set("input_boolean.c_owner", "on")
     return house
 
 
-async def test_brain_turns_humidifier_on_with_target(hass, devices) -> None:
-    engine, _ = make(
-        hass,
-        humidifier_owner="input_boolean.h_owner",
-        climate="climate.ac",
-        climate_owner="input_boolean.c_owner",
-    )
+def make_devices(
+    hass: HomeAssistant, clock: Clock | None = None, **ents: Any
+) -> tuple[EnvironmentEngine, AuditLog]:
+    base = {
+        "humidifier_owner": "input_boolean.h_owner",
+        "humidifier_level": "select.level",
+        "climate": "climate.ac",
+        "climate_owner": "input_boolean.c_owner",
+        "outdoor_temperature": "sensor.out_temp",
+    }
+    base.update(ents)
+    return make(hass, clock, **base)
+
+
+async def test_brain_runs_humidifier_at_the_automation_level(hass, devices) -> None:
+    engine, _ = make_devices(hass)
     d = await engine.async_evaluate()
     assert d.humidifier.control == "control"
-    assert d.humidifier.action == "humidifier_on"
+    assert d.humidifier.action == "humidifier_on_Level2"  # 34-38 -> Level2
     assert d.humidifier.result == "verified"
-    st = hass.states.get("humidifier.h")
-    assert st.state == "on"
-    assert st.attributes["humidity"] == 45
-    # The AC has no temperature anywhere: never touched.
+    assert hass.states.get("humidifier.h").state == "on"
+    assert hass.states.get("select.level").state == "Level2"
+    # No indoor temperature anywhere: the AC is never touched.
     assert d.climate.control == "no_data"
     assert hass.states.get("climate.ac").state == "off"
 
 
+async def test_humidifier_off_at_45(hass, devices) -> None:
+    hass.states.async_set("humidifier.h", "on", {"current_humidity": 45})
+    engine, _ = make_devices(hass)
+    d = await engine.async_evaluate()
+    assert d.humidifier.action == "humidifier_off"
+    assert hass.states.get("humidifier.h").state == "off"
+
+
 async def test_humidifier_only_recommended_without_ownership(hass, devices) -> None:
     hass.states.async_set("input_boolean.h_owner", "off")
-    engine, _ = make(hass, humidifier_owner="input_boolean.h_owner")
+    engine, _ = make_devices(hass)
     d = await engine.async_evaluate()
     assert d.humidifier.control == "recommend"
     assert d.humidifier.result == "recommended"
     assert hass.states.get("humidifier.h").state == "off"
 
 
-async def test_brain_heats_when_cold_and_stops_when_warm(hass, devices) -> None:
+async def test_away_pauses_humidifier_and_holds_20_degrees(hass, devices) -> None:
+    hass.states.async_set("input_boolean.away", "on")
+    hass.states.async_set("sensor.temp", "21")
+    engine, _ = make_devices(hass)
+    d = await engine.async_evaluate()
+    assert d.humidifier.control == "away"
+    assert hass.states.get("humidifier.h").state == "off"
+    assert d.climate.action == "climate_away"
+    assert hass.states.get("climate.ac").attributes["temperature"] == 20
+
+
+async def test_brain_heats_by_outdoor_threshold_and_stops_at_24(hass, devices) -> None:
     clock = Clock()
-    hass.states.async_set("sensor.temp", "20.5")
-    engine, _ = make(
-        hass,
-        clock,
-        climate="climate.ac",
-        climate_owner="input_boolean.c_owner",
-        humidifier=None,
-    )
+    hass.states.async_set("sensor.temp", "22.4")  # outdoor 5 -> threshold 22.5
+    engine, _ = make_devices(hass, clock, humidifier=None)
     d = await engine.async_evaluate()
     assert d.climate.action == "climate_heat"
     assert d.climate.result == "verified"
     st = hass.states.get("climate.ac")
     assert st.state == "heat"
-    assert st.attributes["temperature"] == 22
-    hass.states.async_set("sensor.temp", "23.8")
+    assert st.attributes["temperature"] == 24
+    hass.states.async_set("sensor.temp", "24.0")
     clock.t += 200
     d = await engine.async_evaluate()
     assert d.climate.action == "climate_off"
     assert hass.states.get("climate.ac").state == "off"
 
 
+async def test_climate_needs_outdoor_temperature(hass, devices) -> None:
+    hass.states.async_set("sensor.temp", "20")
+    hass.states.async_set("sensor.out_temp", "unavailable")
+    engine, _ = make_devices(hass, humidifier=None)
+    d = await engine.async_evaluate()
+    assert d.climate.control == "no_data"
+    assert hass.states.get("climate.ac").state == "off"
+
+
 async def test_climate_lease_holds(hass, devices) -> None:
     hass.states.async_set("sensor.temp", "20.0")
     hass.states.async_set("input_boolean.c_lease", "on")
-    engine, _ = make(
-        hass,
-        climate="climate.ac",
-        climate_owner="input_boolean.c_owner",
-        climate_lease="input_boolean.c_lease",
-        humidifier=None,
+    engine, _ = make_devices(
+        hass, climate_lease="input_boolean.c_lease", humidifier=None
     )
     d = await engine.async_evaluate()
     assert d.climate.control == "held"

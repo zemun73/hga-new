@@ -468,7 +468,10 @@
             "env_humidifier_owner": "Prekidač preuzimanja ovlaživača",
             "env_humidifier_lease": "Prekidač ručnog upravljanja ovlaživačem",
             "env_climate_owner": "Prekidač preuzimanja klime",
-            "env_climate_lease": "Prekidač ručnog upravljanja klimom"
+            "env_climate_lease": "Prekidač ručnog upravljanja klimom",
+            "env_outdoor_temperature": "Senzor spoljne temperature",
+            "env_humidifier_level": "Izbor brzine ovlaživača",
+            "env_away": "Prekidač režima odsustva"
           },
           "data_description": {
             "opencode_url": "URL servera aplikacije (njena opcija \"OpenCode server URL\"), bez putanje.",
@@ -506,7 +509,10 @@
             "env_humidifier_owner": "Prekidač preuzimanja ovlaživača",
             "env_humidifier_lease": "Prekidač ručnog upravljanja ovlaživačem",
             "env_climate_owner": "Prekidač preuzimanja klime",
-            "env_climate_lease": "Prekidač ručnog upravljanja klimom"
+            "env_climate_lease": "Prekidač ručnog upravljanja klimom",
+            "env_outdoor_temperature": "Senzor spoljne temperature",
+            "env_humidifier_level": "Izbor brzine ovlaživača",
+            "env_away": "Prekidač režima odsustva"
           },
           "data_description": {
             "opencode_url": "URL servera aplikacije (njena opcija \"OpenCode server URL\"), bez putanje.",

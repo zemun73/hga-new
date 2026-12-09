@@ -48,6 +48,7 @@ DEFAULT_RULES: dict[str, ToolRule] = {
     "notify.*": ToolRule(P.RECOMMENDATION, Risk.LOW),
     "persistent_notification.create": ToolRule(P.RECOMMENDATION, Risk.LOW),
     "scene.turn_on": _CONTROL_MED,
+    "select.select_option": _CONTROL_MED,
     "cover.*": _APPROVAL_HIGH,
     "valve.*": _APPROVAL_HIGH,
     "vacuum.*": _CONTROL_MED,
@@ -78,6 +79,7 @@ UNKNOWN_RULE = _APPROVAL_HIGH
 DEFAULT_PROTECTED: tuple[str, ...] = (
     "light.wiz_*",
     "automation.gha_pojacalo_prema_stanju_strimera_cambridge_axn10",
+    "automation.cambridge_strimer_automatsko_pojacalo",
 )
 
 

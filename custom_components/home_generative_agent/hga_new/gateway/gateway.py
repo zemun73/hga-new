@@ -104,6 +104,8 @@ def expected_state(call: ToolCall) -> tuple[str | None, str | None, Any]:
         return call.data.get("hvac_mode"), None, None
     if call.domain == "humidifier" and call.service == "set_humidity":
         return None, "humidity", call.data.get("humidity")
+    if call.domain in ("select", "input_select") and call.service == "select_option":
+        return call.data.get("option"), None, None
     if call.domain == "media_player" and call.service == "media_pause":
         return "paused", None, None
     if call.domain == "media_player" and call.service == "volume_set":

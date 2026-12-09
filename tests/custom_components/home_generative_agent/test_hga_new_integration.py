@@ -50,6 +50,7 @@ SERVICES = (
     "hga_status",
     "hga_opencode_models",
     "hga_environment",
+    "hga_rules",
 )
 
 
@@ -507,8 +508,57 @@ async def test_environment_service_and_sensor(hass: HomeAssistant, opencode) -> 
     status = await hass.services.async_call(
         DOMAIN, "hga_status", {}, blocking=True, return_response=True
     )
-    assert status["environment"]["purifier_target"] == 100
+    assert status["environment"]["purifier_target"] == 75
     rt.environment.async_stop()
+
+
+async def test_rules_service_shows_changes_and_remembers(
+    hass: HomeAssistant, opencode, hass_admin_user
+) -> None:
+    hass.states.async_set("sensor.pm25", "30")
+    hass.states.async_set("fan.air_purifier", "on", {"percentage": 50})
+    entry = make_entry(
+        hass, opencode["url"], env_pm25="sensor.pm25", env_purifier="fan.air_purifier"
+    )
+    rt = await async_setup_hga_new(hass, entry)
+    assert rt.environment is not None
+    rt.environment.async_stop()
+    got = await hass.services.async_call(
+        DOMAIN, "hga_rules", {}, blocking=True, return_response=True
+    )
+    assert got["rules"]["humidity_off_at"] == 45
+    assert got["changed_by_user"] == []
+    # Changing needs an admin.
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            DOMAIN, "hga_rules", {"set": {"heat_setpoint": 23}}, blocking=True
+        )
+    admin = Context(user_id=hass_admin_user.id)
+    with pytest.raises(HomeAssistantError, match="unknown rule"):
+        await hass.services.async_call(
+            DOMAIN, "hga_rules", {"set": {"nope": 1}}, blocking=True, context=admin
+        )
+    got = await hass.services.async_call(
+        DOMAIN,
+        "hga_rules",
+        {"set": {"heat_setpoint": 23}},
+        blocking=True,
+        context=admin,
+        return_response=True,
+    )
+    assert got["rules"]["heat_setpoint"] == 23
+    assert rt.environment.policy.heat_setpoint == 23
+    assert (await rt.store.async_load())["rules"] == {"heat_setpoint": 23}
+    got = await hass.services.async_call(
+        DOMAIN,
+        "hga_rules",
+        {"reset": True},
+        blocking=True,
+        context=admin,
+        return_response=True,
+    )
+    assert got["rules"]["heat_setpoint"] == 24
+    assert got["changed_by_user"] == []
 
 
 async def test_environment_service_without_entities(

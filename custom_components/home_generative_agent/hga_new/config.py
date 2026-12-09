@@ -41,6 +41,9 @@ CONF_ENV_HUMIDIFIER_LEASE = "env_humidifier_lease"
 CONF_ENV_CLIMATE = "env_climate"
 CONF_ENV_CLIMATE_OWNER = "env_climate_owner"
 CONF_ENV_CLIMATE_LEASE = "env_climate_lease"
+CONF_ENV_OUTDOOR_TEMPERATURE = "env_outdoor_temperature"
+CONF_ENV_HUMIDIFIER_LEVEL = "env_humidifier_level"
+CONF_ENV_AWAY = "env_away"
 ENV_FIELDS = (
     CONF_ENV_PM25,
     CONF_ENV_OUTDOOR_PM25,
@@ -55,5 +58,9 @@ ENV_FIELDS = (
     CONF_ENV_CLIMATE,
     CONF_ENV_CLIMATE_OWNER,
     CONF_ENV_CLIMATE_LEASE,
+    CONF_ENV_OUTDOOR_TEMPERATURE,
+    CONF_ENV_HUMIDIFIER_LEVEL,
+    CONF_ENV_AWAY,
 )
 SERVICE_ENVIRONMENT = "hga_environment"
+SERVICE_RULES = "hga_rules"
