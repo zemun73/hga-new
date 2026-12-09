@@ -1,0 +1,105 @@
+# ruff: noqa: S101
+"""HGA NEW memory: recall, replacement, validation, decay, bounds, redaction."""
+
+from __future__ import annotations
+
+from datetime import timedelta
+
+import pytest
+
+from custom_components.home_generative_agent.hga_new.memory import MemoryStore
+from custom_components.home_generative_agent.hga_new.types import utcnow
+
+
+def test_remember_requires_text_source_and_known_kind() -> None:
+    m = MemoryStore(None)
+    with pytest.raises(ValueError, match="unknown memory kind"):
+        m.remember("dream", "x", source="t")
+    with pytest.raises(ValueError, match="needs text and a source"):
+        m.remember("semantic", "x", source=" ")
+    with pytest.raises(ValueError, match="needs text and a source"):
+        m.remember("semantic", " ", source="t")
+
+
+def test_secrets_are_redacted_before_storing() -> None:
+    m = MemoryStore(None)
+    item = m.remember(
+        "semantic",
+        "poziv sa Bearer abcdefghijklmnop",
+        source="t",
+        data={"api_key": "supersecret", "ok": 1},
+    )
+    assert "abcdefghijklmnop" not in item.text
+    assert item.data == {"api_key": "**redacted**", "ok": 1}
+
+
+def test_key_replaces_the_old_memory() -> None:
+    m = MemoryStore(None)
+    m.remember("semantic", "granica 45", source="a", key="humidity")
+    m.remember("semantic", "granica 47", source="b", key="humidity")
+    assert m.counts()["semantic"] == 1
+    assert "47" in m.recall("granica")[0].text
+
+
+def test_recall_ranks_by_overlap_and_filters_by_kind_and_tags() -> None:
+    m = MemoryStore(None)
+    m.remember("episodic", "prečišćivač 75 verified", source="t", tags=["fan"])
+    m.remember("episodic", "klima heat executed", source="t", tags=["climate"])
+    m.remember("preference", "klima uveče 23", source="t", tags=["climate"])
+    assert [i.text for i in m.recall("klima", kind="episodic")] == [
+        "klima heat executed"
+    ]
+    assert len(m.recall("klima", tags=["climate"])) == 2
+    assert m.recall("nepostojeće") == []
+    assert len(m.recall("")) == 3  # no query: everything, best first
+
+
+def test_recall_counts_as_use() -> None:
+    m = MemoryStore(None)
+    item = m.remember("episodic", "nešto", source="t")
+    m.recall("nešto")
+    assert item.uses == 1
+    assert item.last_used is not None
+
+
+def test_contradiction_lowers_confidence_and_forgets() -> None:
+    m = MemoryStore(None)
+    item = m.remember("semantic", "tvrdnja", source="t", confidence=0.6)
+    m.contradict(item.id)
+    assert m.get(item.id) is not None  # 0.3: still above the floor
+    m.contradict(item.id)
+    assert m.get(item.id) is None
+    other = m.remember("semantic", "druga", source="t", confidence=0.5)
+    m.reinforce(other.id, 0.9)
+    assert other.confidence == 1.0
+
+
+def test_decay_drops_only_old_unused_episodes() -> None:
+    m = MemoryStore(None, episodic_days=30)
+    old_unused = m.remember("episodic", "staro", source="t")
+    old_used = m.remember("episodic", "staro korišćeno", source="t")
+    fact = m.remember("semantic", "činjenica", source="t")
+    fresh = m.remember("episodic", "sveže", source="t")
+    long_ago = (utcnow() - timedelta(days=40)).isoformat()
+    for it in (old_unused, old_used, fact):
+        it.created = long_ago
+    old_used.uses = 2
+    assert m.decay() == 1
+    assert m.get(old_unused.id) is None
+    assert all(m.get(i.id) for i in (old_used, fact, fresh))
+
+
+def test_store_is_bounded_and_keeps_facts_over_episodes() -> None:
+    m = MemoryStore(None, max_items=5)
+    fact = m.remember("semantic", "pravilo", source="t")
+    for n in range(10):
+        m.remember("episodic", f"događaj {n}", source="t")
+    assert sum(m.counts().values()) == 5
+    assert m.get(fact.id) is not None
+
+
+def test_forget() -> None:
+    m = MemoryStore(None)
+    item = m.remember("semantic", "x1", source="t")
+    assert m.forget(item.id)
+    assert not m.forget(item.id)

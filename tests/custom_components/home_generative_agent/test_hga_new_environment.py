@@ -596,3 +596,42 @@ async def test_ir_remote_heating_that_works_is_left_alone(hass, devices) -> None
     d = await engine.async_evaluate()
     assert d.climate.action == "none"
     assert not any(a.startswith("climate_no_effect") for a in d.advice)
+
+
+async def test_outcomes_are_remembered_and_repeated_failures_flagged(
+    hass, house
+) -> None:
+    from custom_components.home_generative_agent.hga_new.memory import (  # noqa: PLC0415
+        MemoryStore,
+    )
+
+    memory = MemoryStore(None)
+    hass.states.async_set("input_boolean.owner", "on")
+    hass.states.async_set("sensor.pm25", "30")
+    hass.states.async_set(
+        "fan.air_purifier",
+        "on",
+        {"percentage": 100, "preset_mode": "Manual", "preset_modes": ["Manual"]},
+    )
+    engine, _ = make(hass)
+    engine.memory = memory
+    d = await engine.async_evaluate()
+    assert d.result == "verified"
+    eps = memory.recall("purifier_50", kind="episodic")
+    assert eps
+    assert eps[0].data["result"] == "verified"
+    assert eps[0].source == "environment engine"
+    # Three earlier failures of the same action: the brain says so.
+    for _ in range(3):
+        memory.remember(
+            "episodic",
+            "purifier_75: verification_failed",
+            source="environment engine",
+            tags=["environment", "action:purifier_75"],
+            data={"result": "verification_failed", "ok": False},
+        )
+    hass.states.async_set("sensor.pm25", "200")
+    engine._last_device_action.clear()
+    engine._last_action_at = None
+    d = await engine.async_evaluate()
+    assert "purifier_75_failed_before" in d.advice

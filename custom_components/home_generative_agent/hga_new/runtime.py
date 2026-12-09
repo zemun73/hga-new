@@ -38,6 +38,7 @@ from .config import (
     SERVICE_ENVIRONMENT,
     SERVICE_ICEMAN_RUN,
     SERVICE_KILL_SWITCH,
+    SERVICE_MEMORY,
     SERVICE_OPENCODE_MODELS,
     SERVICE_REJECT,
     SERVICE_RULES,
@@ -51,6 +52,7 @@ from .environment import EnvEntities, EnvironmentEngine
 from .environment.policy import RULES_SOURCE, AirPolicy
 from .gateway import AuditLog, ToolGateway, ToolPolicy
 from .iceman import IcemanAgent, IcemanResult, IcemanTask, OpenCodeClient
+from .memory import KINDS, MemoryStore
 from .model_router import AiohttpTransport, ModelRouter, ProviderError, QuotaTracker
 from .model_router.defaults import build_specs
 from .model_router.router import ModelSpec, TaskProfile
@@ -78,6 +80,7 @@ class HgaNewRuntime:
     agent: IcemanAgent
     store: Store
     opencode_url: str
+    memory: MemoryStore
     environment: EnvironmentEngine | None = None
     last_task: dict[str, Any] | None = None
     rules: dict[str, Any] = field(default_factory=dict)  # user overrides
@@ -108,12 +111,44 @@ class HgaNewRuntime:
             "quota": self.router.quota.snapshot(),
             "pending_approvals": self.gateway.pending_approvals(),
             "last_task": self.last_task,
+            "memory": self.memory.counts(),
             "environment": (
                 self.environment.last.as_dict()
                 if self.environment and self.environment.last
                 else None
             ),
         }
+
+
+_RULE_GROUPS = {
+    "purifier": ("bands", "off_below", "probe_interval_s", "hysteresis"),
+    "humidifier": ("humidity_off_at", "humidity_levels"),
+    "climate": (
+        "heat_thresholds",
+        "heat_threshold_coldest",
+        "heat_off_at",
+        "heat_setpoint",
+        "away_temperature",
+    ),
+    "alert": ("pm_alert_above", "pm_alert_rearm_below"),
+}
+
+
+def remember_rules(memory: MemoryStore, policy: AirPolicy, *, source: str) -> None:
+    """Keep the house rules as semantic memory (one replaceable entry each)."""
+    values = policy.to_dict()
+    for group, keys in _RULE_GROUPS.items():
+        data = {k: values[k] for k in keys}
+        memory.remember(
+            "semantic",
+            f"Pravila kuće ({group}): "
+            + ", ".join(f"{k}={v}" for k, v in data.items()),
+            source=source,
+            tags=["rules", group],
+            data=data,
+            confidence=1.0,
+            key=f"rules-{group}",
+        )
 
 
 def find_subentry(entry: ConfigEntry) -> ConfigSubentry | None:
@@ -227,7 +262,11 @@ async def async_setup_hga_new(
     )
     if saved.get("killed"):
         gateway.set_kill_switch(True, by="restored")
+    memory = MemoryStore(hass)
+    await memory.async_load()
+    memory.decay()
     runtime = HgaNewRuntime(
+        memory=memory,
         client=client,
         router=router,
         gateway=gateway,
@@ -243,10 +282,13 @@ async def async_setup_hga_new(
         LOGGER.warning("HGA NEW: saved rules ignored (%s)", err)
         policy, rules = AirPolicy(), {}
     runtime.rules = dict(rules)
+    remember_rules(
+        memory, policy, source=RULES_SOURCE if not rules else "korisnik (hga_rules)"
+    )
     env = EnvEntities(**{k.removeprefix("env_"): data.get(k) for k in ENV_FIELDS})
     if env.pm25 or env.purifier:
         runtime.environment = EnvironmentEngine(
-            hass, env, gateway, audit, policy=policy
+            hass, env, gateway, audit, policy=policy, memory=memory
         )
         runtime.environment.listeners.append(runtime.notify)
         runtime.environment.async_start()
@@ -260,7 +302,7 @@ async def async_setup_hga_new(
     return runtime
 
 
-def _register_services(  # noqa: PLR0915 - one handler per service
+def _register_services(  # noqa: PLR0915, C901 - one handler per service
     hass: HomeAssistant, entry: ConfigEntry, holder: dict[str, HgaNewRuntime | None]
 ) -> None:
     def runtime() -> HgaNewRuntime:
@@ -371,6 +413,21 @@ def _register_services(  # noqa: PLR0915 - one handler per service
             rt.audit.record(
                 "rules_changed", agent="user", by=who, reset=reset, set=changes
             )
+            remember_rules(
+                rt.memory,
+                policy,
+                source=RULES_SOURCE if reset else f"korisnik {who} (hga_rules)",
+            )
+            if changes:
+                rt.memory.remember(
+                    "preference",
+                    "Korisnik je promenio pravila: "
+                    + ", ".join(f"{k}={v}" for k, v in changes.items()),
+                    source=f"korisnik {who}",
+                    tags=["rules", "correction"],
+                    data={"set": changes},
+                    confidence=1.0,
+                )
             rt.notify()
         policy = rt.environment.policy if rt.environment else AirPolicy()
         return {
@@ -378,6 +435,41 @@ def _register_services(  # noqa: PLR0915 - one handler per service
             "changed_by_user": sorted(rt.rules),
             "source": RULES_SOURCE,
         }
+
+    async def memory_service(call: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        action = call.data["action"]
+        if action == "recall":
+            items = rt.memory.recall(
+                call.data.get("query", ""),
+                kind=call.data.get("kind"),
+                tags=call.data.get("tags"),
+                limit=call.data["limit"],
+            )
+            return {"items": [i.as_dict() for i in items], "counts": rt.memory.counts()}
+        who = await _require_admin(hass, call, f"{SERVICE_MEMORY} {action}")
+        if action == "remember":
+            text = call.data.get("text")
+            if not text:
+                msg = "remember needs text"
+                raise HomeAssistantError(msg)
+            try:
+                item = rt.memory.remember(
+                    call.data.get("kind", "semantic"),
+                    text,
+                    source=f"korisnik {who}",
+                    tags=call.data.get("tags"),
+                    confidence=1.0,
+                )
+            except ValueError as err:
+                raise HomeAssistantError(str(err)) from err
+            return {"item": item.as_dict()}
+        if action == "forget":
+            if not rt.memory.forget(call.data.get("id", "")):
+                msg = "No memory with that id."
+                raise HomeAssistantError(msg)
+            return {"forgotten": call.data["id"]}
+        return {"counts": rt.memory.counts()}
 
     async def opencode_models(_: ServiceCall) -> ServiceResponse:
         rt = runtime()
@@ -432,6 +524,26 @@ def _register_services(  # noqa: PLR0915 - one handler per service
             {
                 vol.Optional("set"): vol.Schema({cv.string: object}),
                 vol.Optional("reset", default=False): cv.boolean,
+            }
+        ),
+        SupportsResponse.OPTIONAL,
+    )
+    reg(
+        SERVICE_MEMORY,
+        memory_service,
+        vol.Schema(
+            {
+                vol.Required("action"): vol.In(
+                    ["recall", "remember", "forget", "counts"]
+                ),
+                vol.Optional("query", default=""): cv.string,
+                vol.Optional("kind"): vol.In(list(KINDS)),
+                vol.Optional("tags"): vol.All(cv.ensure_list, [cv.string]),
+                vol.Optional("text"): vol.All(cv.string, vol.Length(max=500)),
+                vol.Optional("id"): cv.string,
+                vol.Optional("limit", default=10): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=50)
+                ),
             }
         ),
         SupportsResponse.OPTIONAL,

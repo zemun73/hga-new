@@ -570,3 +570,46 @@ hga_rules:
       default: false
       selector:
         boolean:
+
+hga_memory:
+  name: HGA NEW - memory
+  description: >-
+    Look at what the brain remembers (episodes of its own decisions and their
+    results, facts and the house rules with their source, your corrections),
+    or add or remove a memory. Remembering and forgetting need an admin user.
+  fields:
+    action:
+      name: Action
+      required: true
+      selector:
+        select:
+          options: [recall, remember, forget, counts]
+    query:
+      name: Search words
+      selector:
+        text:
+    kind:
+      name: Kind
+      selector:
+        select:
+          options: [episodic, semantic, preference, procedural]
+    tags:
+      name: Tags
+      selector:
+        object:
+    text:
+      name: Text to remember
+      selector:
+        text:
+          multiline: true
+    id:
+      name: Memory id (to forget)
+      selector:
+        text:
+    limit:
+      name: Most results
+      default: 10
+      selector:
+        number:
+          min: 1
+          max: 50

@@ -51,6 +51,7 @@ SERVICES = (
     "hga_opencode_models",
     "hga_environment",
     "hga_rules",
+    "hga_memory",
 )
 
 
@@ -570,3 +571,65 @@ async def test_environment_service_without_entities(
         await hass.services.async_call(
             DOMAIN, "hga_environment", {}, blocking=True, return_response=True
         )
+
+
+async def test_memory_keeps_rules_and_obeys_admin(
+    hass: HomeAssistant, opencode, hass_admin_user
+) -> None:
+    hass.states.async_set("sensor.pm25", "30")
+    hass.states.async_set("fan.air_purifier", "on", {"percentage": 50})
+    entry = make_entry(
+        hass, opencode["url"], env_pm25="sensor.pm25", env_purifier="fan.air_purifier"
+    )
+    rt = await async_setup_hga_new(hass, entry)
+    assert rt.environment is not None
+    rt.environment.async_stop()
+    got = await hass.services.async_call(
+        DOMAIN,
+        "hga_memory",
+        {"action": "recall", "query": "ovlaživač humidifier", "kind": "semantic"},
+        blocking=True,
+        return_response=True,
+    )
+    assert got["items"]
+    assert got["items"][0]["source"].startswith("automatizacije korisnika")
+    assert got["counts"]["semantic"] == 4  # purifier, humidifier, climate, alert
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            DOMAIN,
+            "hga_memory",
+            {"action": "remember", "text": "x"},
+            blocking=True,
+        )
+    admin = Context(user_id=hass_admin_user.id)
+    got = await hass.services.async_call(
+        DOMAIN,
+        "hga_memory",
+        {"action": "remember", "kind": "preference", "text": "Ne pali klimu pre 7h"},
+        blocking=True,
+        context=admin,
+        return_response=True,
+    )
+    mid = got["item"]["id"]
+    assert got["item"]["source"].startswith("korisnik")
+    await hass.services.async_call(
+        DOMAIN,
+        "hga_memory",
+        {"action": "forget", "id": mid},
+        blocking=True,
+        context=admin,
+    )
+    assert rt.memory.get(mid) is None
+    # A changed rule is remembered, with who changed it.
+    await hass.services.async_call(
+        DOMAIN,
+        "hga_rules",
+        {"set": {"humidity_off_at": 47}},
+        blocking=True,
+        context=admin,
+    )
+    prefs = rt.memory.recall("pravila", kind="preference")
+    assert prefs
+    sem = rt.memory.recall("humidifier", tags=["rules", "humidifier"])
+    assert "47" in sem[0].text
+    assert sem[0].source.startswith("korisnik")

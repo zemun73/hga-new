@@ -63,6 +63,7 @@ if TYPE_CHECKING:
     from homeassistant.core import Event, HomeAssistant
 
     from ..gateway import AuditLog, ToolGateway  # noqa: TID252
+    from ..memory import MemoryStore  # noqa: TID252
 
 LOGGER = logging.getLogger(__name__)
 AGENT = AgentIdentity("environment", PermissionLevel.CONTROLLED_EXECUTION)
@@ -174,6 +175,7 @@ class EnvironmentEngine:
         audit: AuditLog,
         *,
         policy: AirPolicy | None = None,
+        memory: MemoryStore | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         """Nothing runs until ``async_start``."""
@@ -182,6 +184,7 @@ class EnvironmentEngine:
         self._gw = gateway
         self._audit = audit
         self.policy = policy or AirPolicy()
+        self.memory = memory
         self._clock = clock
         self._history = PmHistory()
         self._last_action_at: float | None = None
@@ -341,8 +344,52 @@ class EnvironmentEngine:
                 d.alert = await self._pm_alert(d)
             d.humidifier = await self._humidifier(d, now)
             d.climate = await self._climate(d, now)
+        self._learn_from_experience(d)
         self._remember(d)
         return d
+
+    def _actions(self, d: EnvDecision) -> list[tuple[str, str | None]]:
+        return [
+            (a, r)
+            for a, r in (
+                (d.action, d.result),
+                (d.humidifier.action, d.humidifier.result),
+                (d.climate.action, d.climate.result),
+            )
+            if a != "none"
+        ]
+
+    def _learn_from_experience(self, d: EnvDecision) -> None:
+        """Recall earlier outcomes of the same action (cycle steps 3 and 9)."""
+        if self.memory is None:
+            return
+        for action, result in self._actions(d):
+            if result in (None, "recommended", "waiting"):
+                continue
+            past = self.memory.recall(
+                action,
+                kind="episodic",
+                tags=["environment", f"action:{action}"],
+                limit=3,
+            )
+            failed = [
+                m
+                for m in past
+                if m.data.get("result") != "verified"
+                and m.data.get("result") != "executed"
+            ]
+            if len(past) == 3 and len(failed) == 3:  # noqa: PLR2004
+                d.advice.append(f"{action}_failed_before")
+            ok = result in ("verified", "executed")
+            self.memory.remember(
+                "episodic",
+                f"{action}: {result} (PM2.5 {d.pm25}, vlažnost {d.humidity}, "
+                f"temperatura {d.temperature})",
+                source="environment engine",
+                tags=["environment", f"action:{action}"],
+                data={"result": result, "pm25": d.pm25, "ok": ok},
+                confidence=0.9 if ok else 0.5,
+            )
 
     async def _purifier(
         self, d: EnvDecision, now: float, *, act: bool, fresh: bool

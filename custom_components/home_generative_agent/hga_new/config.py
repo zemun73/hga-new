@@ -64,3 +64,4 @@ ENV_FIELDS = (
 )
 SERVICE_ENVIRONMENT = "hga_environment"
 SERVICE_RULES = "hga_rules"
+SERVICE_MEMORY = "hga_memory"
