@@ -82,6 +82,9 @@ from custom_components.home_generative_agent.const import (
     TOOL_CALL_TRANSIENT_ERROR_TEMPLATE,
     TOOL_INCLUSIONS_MAX_PER_TURN,
 )
+from custom_components.home_generative_agent.hga_new.shadow import (
+    observe_tool as shadow_observe_tool,
+)
 
 from ..core.fallback import (  # noqa: TID252
     DROPPABLE_SAMPLING_PARAMS,
@@ -730,6 +733,7 @@ async def _run_ha_tool(
         return redirect
 
     tool_input = llm.ToolInput(tool_name=tool_name, tool_args=prepared_args)
+    await shadow_observe_tool(ctx.hass, "llm-conversation", tool_name, prepared_args)
     try:
         response = tool_call_data(await ctx.ha_llm_api.async_call_tool(tool_input))
     except (HomeAssistantError, vol.Invalid) as err:

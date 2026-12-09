@@ -94,6 +94,9 @@ from custom_components.home_generative_agent.core.utils import (
     verify_pin,
     wait_sentinel_call_gap,
 )
+from custom_components.home_generative_agent.hga_new.shadow import (
+    observe as shadow_observe,
+)
 from custom_components.home_generative_agent.snapshot.builder import (
     async_build_full_state_snapshot,
 )
@@ -4158,6 +4161,7 @@ async def _call_action(
         # it first runs, and nothing may start acting after that (#988).
         if refuses is not None and refuses("auto-execute action"):
             return _NOT_RUN
+        await shadow_observe(hass, "sentinel", domain, service, targets)
         return await hass.services.async_call(
             domain, service, {"entity_id": targets}, blocking=True
         )

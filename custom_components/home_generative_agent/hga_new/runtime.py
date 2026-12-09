@@ -25,6 +25,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 
+from . import shadow as shadow_mod
 from .config import (
     CONF_FALLBACK_MODEL,
     CONF_MAX_ACTIONS_PER_HOUR,
@@ -50,6 +51,7 @@ from .config import (
     SERVICE_REJECT,
     SERVICE_RULES,
     SERVICE_SET_MODE,
+    SERVICE_SHADOW,
     SERVICE_STATUS,
     SERVICE_TASKS,
     STATE_STORAGE_KEY,
@@ -123,6 +125,7 @@ class HgaNewRuntime:
     tasks: TaskEngine | None = None
     health: HealthSupervisor | None = None
     grace_mode: str = "shadow"
+    shadow: shadow_mod.Shadow | None = None
     orchestrator: AgentOrchestrator | None = None
     mcp: McpManager | None = None
     ha: HomeAssistantAdapter | None = None
@@ -143,6 +146,7 @@ class HgaNewRuntime:
                 "killed": self.gateway.killed,
                 "rules": self.rules,
                 "grace_mode": self.grace_mode,
+                "shadow_modes": self.shadow.modes if self.shadow else {},
             }
         )
 
@@ -160,6 +164,7 @@ class HgaNewRuntime:
                 ],
                 "strict": self.gateway.strict_identities,
             },
+            "shadow": self.shadow.summary() if self.shadow else None,
             "opencode_url": self.opencode_url,
             "models": [s.key for s in self.router.specs],
             "quota": self.router.quota.snapshot(),
@@ -388,6 +393,7 @@ async def async_setup_hga_new(
     _start_orchestrator(hass, runtime)
     await _start_tasks(hass, entry, runtime)
     _start_health(hass, entry, runtime, saved.get("grace_mode"))
+    _start_shadow(hass, entry, runtime, saved.get("shadow_modes"))
     holder["rt"] = runtime
     LOGGER.info(
         "HGA NEW started (%s mode, models: %s)",
@@ -417,6 +423,25 @@ def _build_registry() -> AgentRegistry:
     )
     reg.register("mcp-reader", PermissionLevel.READ_ONLY, description="MCP listing")
     return reg
+
+
+def _start_shadow(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    runtime: HgaNewRuntime,
+    saved_modes: Any,
+) -> None:
+    """Let the old execution paths ask the gateway what it would do (no blocking)."""
+    sh = shadow_mod.Shadow(runtime.gateway)
+    if isinstance(saved_modes, dict):
+        for origin, mode in saved_modes.items():
+            try:
+                sh.set_mode(origin, mode)
+            except ValueError:
+                continue
+    runtime.shadow = sh
+    shadow_mod.install(hass, sh)
+    entry.async_on_unload(lambda: shadow_mod.install(hass, None))
 
 
 def _start_music(
@@ -1030,6 +1055,29 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
         except KeyError as err:
             raise HomeAssistantError(str(err.args[0])) from err
 
+    async def shadow_service(call: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        sh = rt.shadow
+        if sh is None:
+            msg = "The shadow checks are not running."
+            raise HomeAssistantError(msg)
+        action = call.data["action"]
+        if action == "status":
+            return sh.summary()
+        who = await _require_admin(hass, call, f"{SERVICE_SHADOW} {action}")
+        try:
+            sh.set_mode(call.data.get("origin", "*"), call.data.get("mode", ""))
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
+        await rt.async_save_state()
+        rt.audit.record(
+            "shadow_mode",
+            origin=call.data.get("origin", "*"),
+            mode=call.data.get("mode"),
+            by=who,
+        )
+        return sh.summary()
+
     async def opencode_models(_: ServiceCall) -> ServiceResponse:
         rt = runtime()
         try:
@@ -1192,6 +1240,18 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
                 vol.Optional("limit", default=20): vol.All(
                     vol.Coerce(int), vol.Range(min=1, max=200)
                 ),
+            }
+        ),
+        SupportsResponse.ONLY,
+    )
+    reg(
+        SERVICE_SHADOW,
+        shadow_service,
+        vol.Schema(
+            {
+                vol.Required("action"): vol.In(["status", "mode"]),
+                vol.Optional("origin"): vol.In(["*", *shadow_mod.ORIGINS]),
+                vol.Optional("mode"): vol.In(list(shadow_mod.MODES)),
             }
         ),
         SupportsResponse.ONLY,

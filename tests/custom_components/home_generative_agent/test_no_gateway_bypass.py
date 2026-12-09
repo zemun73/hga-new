@@ -121,3 +121,15 @@ def test_the_legacy_list_has_a_phase_for_every_entry() -> None:
     """Keep the list honest: each legacy path belongs to a planned phase."""
     text = Path(__file__).read_text(encoding="utf-8")
     assert text.count("# phase ") >= 5
+
+
+def test_every_old_path_with_a_gateway_question_asks_before_it_acts() -> None:
+    """Sentinel, Undo, alarm and both LLM tool paths call the shadow first."""
+    for rel, needle in (
+        ("sentinel/engine.py", 'shadow_observe(hass, "sentinel"'),
+        ("notify/actions.py", '"undo"'),
+        ("agent/tools.py", '"alarm", "alarm_control_panel"'),
+        ("agent/graph.py", '"llm-conversation"'),
+        ("agent/tools.py", '"llm-pending-action"'),
+    ):
+        assert needle in (PACKAGE / rel).read_text(encoding="utf-8"), (rel, needle)

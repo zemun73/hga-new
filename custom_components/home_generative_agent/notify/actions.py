@@ -19,6 +19,9 @@ from custom_components.home_generative_agent.const import (
     DOMAIN,
 )
 from custom_components.home_generative_agent.core.utils import extract_final
+from custom_components.home_generative_agent.hga_new.shadow import (
+    observe as shadow_observe,
+)
 from custom_components.home_generative_agent.sentinel.models import (
     REVERSE_SERVICE,
     STATE_AFTER_SERVICE,
@@ -441,6 +444,7 @@ class ActionHandler:
     ) -> str | None:
         """Call *service* on *entity_ids* as the user who tapped; return the error."""
         domain, _, name = service.partition(".")
+        await shadow_observe(self._hass, "undo", domain, name, entity_ids)
         task = self._hass.async_create_task(
             self._hass.services.async_call(
                 domain,

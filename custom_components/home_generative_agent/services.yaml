@@ -815,3 +815,29 @@ hga_health:
         number:
           min: 1
           max: 100
+
+hga_shadow:
+  name: HGA NEW - shadow checks
+  description: >-
+    Shadow checks of the old execution paths (Sentinel, Undo, alarm, the LLM
+    tools). Before each of their own calls they ask the Tool Gateway what it
+    would do and only record the answer, so nothing is blocked. Status shows,
+    per origin, how many calls it would have allowed or blocked and the latest
+    blocked ones. The mode action (admin) turns one origin, or all with *, off
+    or back to shadow.
+  fields:
+    action:
+      name: Action
+      required: true
+      selector:
+        select:
+          options: [status, mode]
+    origin:
+      name: Origin (mode action)
+      selector:
+        text:
+    mode:
+      name: Mode (mode action)
+      selector:
+        select:
+          options: [off, shadow]

@@ -46,6 +46,13 @@ from langgraph.store.base import BaseStore  # noqa: TC002
 from ollama import ResponseError as OllamaResponseError
 from voluptuous import MultipleInvalid
 
+from custom_components.home_generative_agent.hga_new.shadow import (
+    observe as shadow_observe,
+)
+from custom_components.home_generative_agent.hga_new.shadow import (
+    observe_tool as shadow_observe_tool,
+)
+
 from ..const import (  # noqa: TID252
     AUTOMATION_TOOL_BLUEPRINT_NAME,
     AUTOMATION_TOOL_EVENT_REGISTERED,
@@ -346,6 +353,10 @@ async def _perform_alarm_control(
     entity_id = _resolve_alarm_entity(hass, tool_args)
 
     data: dict[str, Any] = {"entity_id": entity_id, "code": code}
+    # Only the service and the panel are shown to the gateway, never the code.
+    await shadow_observe(
+        hass, "alarm", "alarm_control_panel", resolved_service, entity_id
+    )
     await hass.services.async_call(
         "alarm_control_panel",
         resolved_service,
@@ -1737,6 +1748,10 @@ async def _execute_pending_action(  # noqa: PLR0911, PLR0912
             else tool_name
         )
         tool_input = llm.ToolInput(tool_name=own_name, tool_args=tool_args)
+        if (held_hass := cfg.get("hass")) is not None and not origin.remote:
+            await shadow_observe_tool(
+                held_hass, "llm-pending-action", tool_name, tool_args
+            )
         async with asyncio.timeout_at(deadline):
             response = tool_call_data(await target_api.async_call_tool(tool_input))
         # A tool that reports failure in its payload (success: false, an

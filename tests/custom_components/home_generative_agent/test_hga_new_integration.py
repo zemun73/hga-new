@@ -60,6 +60,7 @@ SERVICES = (
     "hga_mcp",
     "hga_tasks",
     "hga_health",
+    "hga_shadow",
 )
 
 
