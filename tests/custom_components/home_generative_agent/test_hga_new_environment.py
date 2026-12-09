@@ -553,3 +553,46 @@ async def test_configured_room_sensor_is_the_only_source(hass, devices) -> None:
     assert d.climate.control == "no_data"
     assert hass.states.get("humidifier.h").state == "off"
     assert hass.states.get("climate.ac").state == "off"
+
+
+async def test_ir_remote_ac_is_checked_by_the_room_sensor(hass, devices) -> None:
+    # climate.daljinac_lg is an IR remote: assumed state, no feedback.
+    clock = Clock()
+    hass.states.async_set(
+        "climate.ac",
+        "off",
+        {"current_temperature": None, "temperature": 24, "assumed_state": True},
+    )
+    hass.states.async_set("sensor.temp", "21.0")
+    engine, _ = make_devices(hass, clock, humidifier=None)
+    d = await engine.async_evaluate()
+    assert d.climate.action == "climate_heat"
+    assert d.climate.result == "executed"  # sent, never "verified"
+    sent = len([c for c in devices if c.domain == "climate"])
+    # 45 minutes and the room has not warmed: send once more.
+    clock.t += 2700
+    d = await engine.async_evaluate()
+    assert "climate_no_effect_resending" in d.advice
+    assert d.climate.action == "climate_heat"
+    assert len([c for c in devices if c.domain == "climate"]) == sent + 2
+    # Still nothing: advise only, no endless resending.
+    clock.t += 2700
+    d = await engine.async_evaluate()
+    assert "climate_no_effect" in d.advice
+    assert d.climate.action == "none"
+    assert len([c for c in devices if c.domain == "climate"]) == sent + 2
+
+
+async def test_ir_remote_heating_that_works_is_left_alone(hass, devices) -> None:
+    clock = Clock()
+    hass.states.async_set(
+        "climate.ac", "off", {"temperature": 24, "assumed_state": True}
+    )
+    hass.states.async_set("sensor.temp", "21.0")
+    engine, _ = make_devices(hass, clock, humidifier=None)
+    await engine.async_evaluate()
+    hass.states.async_set("sensor.temp", "21.6")
+    clock.t += 2700
+    d = await engine.async_evaluate()
+    assert d.climate.action == "none"
+    assert not any(a.startswith("climate_no_effect") for a in d.advice)

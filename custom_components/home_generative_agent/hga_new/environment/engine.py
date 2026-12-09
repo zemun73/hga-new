@@ -188,6 +188,9 @@ class EnvironmentEngine:
         self._last_device_action: dict[str, float] = {}
         self._last_probe_at: float | None = None
         self._last_running_at: float | None = None
+        # (time, indoor °C, how many times) "heat" was sent to an IR-driven AC
+        self._heat_sent: tuple[float, float, int] | None = None
+        self._heat_resend = False
         self._alerted = False
         self._unsubs: list[Callable[[], None]] = []
         self.last: EnvDecision | None = None
@@ -541,6 +544,12 @@ class EnvironmentEngine:
             p.away_temperature
         ):
             want = None
+        blind = bool(st.attributes.get("assumed_state"))
+        self._heat_resend = False
+        if want is None and blind and st.state == "heat":
+            want = self._heat_effect(d, indoor, now)
+        elif want != "heat":
+            self._heat_sent = None
         if want is None:
             return out
         out.action = f"climate_{want}"
@@ -581,7 +590,37 @@ class EnvironmentEngine:
                 )
             )
         out.result = await self._run("climate", now, calls)
+        if blind and want == "heat" and out.result in ("executed", "verified"):
+            times = (
+                self._heat_sent[2] + 1 if self._heat_resend and self._heat_sent else 1
+            )
+            self._heat_sent = (now, indoor, times)
         return out
+
+    def _heat_effect(self, d: EnvDecision, indoor: float, now: float) -> str | None:
+        """
+        Check that heating sent by IR actually warms the room.
+
+        An IR remote gives no feedback, so the room sensor is the proof. No
+        rise within the window: send "heat" once more; still nothing after
+        that: only advise (the AC may be off at the wall or the remote may
+        not reach it).
+        """
+        p = self.policy
+        if self._heat_sent is None:
+            return None
+        sent_at, start, times = self._heat_sent
+        if indoor - start >= p.heat_effect_min_rise:
+            self._heat_sent = None  # it works
+            return None
+        if now - sent_at < p.heat_effect_window_s:
+            return None
+        if times < 2:  # noqa: PLR2004
+            d.advice.append("climate_no_effect_resending")
+            self._heat_resend = True
+            return "heat"
+        d.advice.append("climate_no_effect")
+        return None
 
     async def _act(self, d: EnvDecision, now: float) -> str:
         if (

@@ -367,6 +367,10 @@ class ToolGateway:
             return have == value
         return True
 
+    def _assumed(self, entity_id: str) -> bool:
+        st = self._hass.states.get(entity_id)
+        return bool(st and st.attributes.get("assumed_state"))
+
     async def _verify(self, call: ToolCall) -> GatewayResult:
         want = expected_state(call)
         if want == (None, None, None) or not call.entity_ids:
@@ -381,6 +385,15 @@ class ToolGateway:
                 break
             await asyncio.sleep(0.25)
         states = {e: self._read(e)["state"] for e in call.entity_ids}
+        blind = [e for e in call.entity_ids if self._assumed(e)]
+        if blind:
+            # An IR remote reports what it sent, not what the device did:
+            # never call that a confirmation.
+            return GatewayResult(
+                ExecutionOutcome.EXECUTED,
+                f"sent; no feedback from {', '.join(blind)} (assumed state)",
+                states,
+            )
         if pending:
             return GatewayResult(
                 ExecutionOutcome.VERIFICATION_FAILED,

@@ -63,6 +63,10 @@ class AirPolicy:
     heat_off_at: float = 24.0
     heat_setpoint: float = 24.0
     away_temperature: float = 20.0
+    # The AC is driven by an IR remote with no feedback: the room sensor is
+    # the only proof. No rise within this window after "heat" -> send again.
+    heat_effect_window_s: float = 2700.0
+    heat_effect_min_rise: float = 0.3
     # Advice only
     outdoor_ventilation_max: float = 25.0
 
