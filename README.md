@@ -1,6 +1,6 @@
 # Home Generative Agent — HGA NEW fork
 
-This is a fork of [goruck/home-generative-agent](https://github.com/goruck/home-generative-agent) v3.46.0 (MIT) that adds **HGA NEW**:
+This is a fork of [goruck/home-generative-agent](https://github.com/goruck/home-generative-agent) (MIT), based on its main branch after v3.46.1, that adds **HGA NEW**:
 
 - **ICEMAN** operational agent using OpenCode's free models (`iceman-free`, fallback `big-pickle`) through the OpenCode Home Assistant app's LAN API, in sessions with every tool denied; ICEMAN only proposes actions in a JSON protocol.
 - **Model Router** with per-model quotas, cooldowns on 429, circuit breaker and bounded fallback (optional, off by default: Gemini, Groq, OpenRouter `:free`).
