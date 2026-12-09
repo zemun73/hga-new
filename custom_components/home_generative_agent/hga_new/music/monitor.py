@@ -89,7 +89,10 @@ class MusicMonitor:
                 media_type="track",
                 artists=[who] if who else [],
             )
-            ours = now - self._our_command_at.get(entity_id, 0) < EARLY_SKIP_SECONDS + 5
+            last_cmd = self._our_command_at.get(entity_id)
+            # None, not 0: the monotonic clock can be small, and then "no command"
+            # would look like "a command a moment ago".
+            ours = last_cmd is not None and now - last_cmd < EARLY_SKIP_SECONDS + 5
             if seconds >= FULL_PLAY_SECONDS:
                 self._mem.record_play(item, entity_id, full=True)
             elif seconds < EARLY_SKIP_SECONDS and not ours:

@@ -130,6 +130,6 @@ def is_air_question(text: str) -> bool:
     f = fold(text)
     return bool(_AIR_WORDS.search(f)) and bool(
         re.search(
-            r"\b(kolik\w*|kakv\w*|kako|stanje|status|sta|how|what|is|da li|koliko)\b", f
+            r"\b(kolik\w*|kak\w*|stanje|status|sta|how|what|is|da li|koliko)\b", f
         )
     )

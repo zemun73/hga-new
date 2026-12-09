@@ -863,3 +863,21 @@ async def test_mcp_nothing_is_callable_until_allowed(hass) -> None:
     assert await mgr.servers() == []
     events = [x["event"] for x in audit.records()]
     assert events.count("mcp_denied") == 3
+
+
+def test_air_questions_in_every_serbian_form() -> None:
+    from custom_components.home_generative_agent.hga_new.orchestrator import (
+        is_air_question,
+    )
+
+    for text in (
+        "kakav je vazduh u kući",
+        "kakva je temperatura",
+        "kakvo je stanje vazduha",
+        "kolika je vlažnost",
+        "how is the air",
+        "what is the humidity",
+    ):
+        assert is_air_question(text), text
+    for text in ("ugasi svetlo", "pusti muziku", "vazduh"):
+        assert not is_air_question(text), text
