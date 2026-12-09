@@ -52,6 +52,9 @@ SERVICES = (
     "hga_environment",
     "hga_rules",
     "hga_memory",
+    "hga_music",
+    "hga_music_status",
+    "hga_music_search",
 )
 
 
@@ -633,3 +636,36 @@ async def test_memory_keeps_rules_and_obeys_admin(
     sem = rt.memory.recall("humidifier", tags=["rules", "humidifier"])
     assert "47" in sem[0].text
     assert sem[0].source.startswith("korisnik")
+
+
+async def test_music_services_answer_even_without_music_assistant(
+    hass: HomeAssistant, opencode
+) -> None:
+    """With no Music Assistant, the music services say so; nothing is invented."""
+    entry = make_entry(hass, opencode["url"])
+    rt = await async_setup_hga_new(hass, entry)
+    assert rt is not None
+    assert rt.music is not None
+    status = await hass.services.async_call(
+        DOMAIN, "hga_music_status", {}, blocking=True, return_response=True
+    )
+    assert status["players"] == []
+    assert status["counters"]["requests"] == 0
+    got = await hass.services.async_call(
+        DOMAIN,
+        "hga_music",
+        {"text": "pusti Dire Straits"},
+        blocking=True,
+        return_response=True,
+    )
+    assert got["ok"] is False
+    assert got["action"] == "play"
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            DOMAIN,
+            "hga_music_search",
+            {"query": "Azra"},
+            blocking=True,
+            return_response=True,
+        )
+    assert rt.status()["music"]["counters"]["requests"] == 1

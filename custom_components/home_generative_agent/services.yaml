@@ -613,3 +613,55 @@ hga_memory:
         number:
           min: 1
           max: 50
+
+hga_music:
+  name: HGA NEW - music
+  description: >-
+    Say what you want to hear, in Serbian or English ("pusti nešto kao Pink
+    Floyd, ali življe", "prebaci muziku u dnevnu sobu", "play something
+    relaxing on the Cambridge"). The music assistant understands it, finds it
+    in Music Assistant (all providers), plays it through the Tool Gateway and
+    checks that the player really plays. It asks only when something is truly
+    ambiguous. Answers with a short reply.
+  fields:
+    text:
+      name: Request
+      required: true
+      example: pusti Dire Straits na cambridge-u
+      selector:
+        text:
+
+hga_music_status:
+  name: HGA NEW - music status
+  description: >-
+    Music players with their real states, providers that answered, the
+    conversation context, counters, the latest actions and errors.
+
+hga_music_search:
+  name: HGA NEW - music search
+  description: >-
+    Search Music Assistant (all providers at once) without playing anything.
+  fields:
+    query:
+      name: Search words
+      required: true
+      selector:
+        text:
+    types:
+      name: Types
+      selector:
+        select:
+          multiple: true
+          options: [artist, album, track, playlist, radio]
+    library_only:
+      name: Library only
+      default: false
+      selector:
+        boolean:
+    limit:
+      name: Limit
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 25

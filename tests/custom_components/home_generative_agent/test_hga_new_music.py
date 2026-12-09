@@ -1,0 +1,675 @@
+# ruff: noqa: S101, ARG001, ANN202, FBT003, PLC0415
+"""HGA NEW music assistant: intent, search, playback, memory, safety (mock players)."""
+
+from __future__ import annotations
+
+from typing import Any
+
+import pytest
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+
+from custom_components.home_generative_agent.hga_new.gateway import (
+    AuditLog,
+    ToolGateway,
+    ToolPolicy,
+)
+from custom_components.home_generative_agent.hga_new.memory import MemoryStore
+from custom_components.home_generative_agent.hga_new.music.adapter import (
+    MusicAssistantAdapter,
+    match_player,
+)
+from custom_components.home_generative_agent.hga_new.music.agent import MusicAgent
+from custom_components.home_generative_agent.hga_new.music.intent import parse
+from custom_components.home_generative_agent.hga_new.music.models import (
+    MusicItem,
+    fold,
+    provider_of,
+)
+from custom_components.home_generative_agent.hga_new.music.monitor import MusicMonitor
+from custom_components.home_generative_agent.hga_new.music.playback import (
+    PlaybackOrchestrator,
+)
+from custom_components.home_generative_agent.hga_new.music.recommend import Recommender
+from custom_components.home_generative_agent.hga_new.music.session import MusicSession
+from custom_components.home_generative_agent.hga_new.music.taste import MusicMemory
+from custom_components.home_generative_agent.hga_new.types import ToolCall
+
+CAMBRIDGE = "media_player.cambrige_strimer"
+LIVING = "media_player.dnevna_soba"
+AUTOMATION = "automation.gha_pojacalo_prema_stanju_strimera_cambridge_axn10"
+PLAYER_NAMES = ["Cambrige strimer", "Dnevna soba"]
+
+
+def art(name: str, prov: str = "library", n: int = 1) -> dict[str, Any]:
+    return {"media_type": "artist", "uri": f"{prov}://artist/{n}", "name": name}
+
+
+def alb(name: str, artist: str, prov: str = "library", n: int = 1) -> dict[str, Any]:
+    return {
+        "media_type": "album",
+        "uri": f"{prov}://album/{n}",
+        "name": name,
+        "artists": [{"name": artist}],
+    }
+
+
+def trk(name: str, artist: str, prov: str = "library", n: int = 1) -> dict[str, Any]:
+    return {
+        "media_type": "track",
+        "uri": f"{prov}://track/{n}",
+        "name": name,
+        "artists": [{"name": artist}],
+        "album": {"name": "Some Album"},
+    }
+
+
+class FakeMA:
+    """Services of Music Assistant and of two mock players, recorded."""
+
+    def __init__(self, hass: HomeAssistant) -> None:
+        self.hass = hass
+        self.search_data: dict[str, dict[str, list]] = {}
+        self.library_data: dict[str, list] = {}
+        self.fail_search: set[str] = set()
+        self.refuse_play = False
+        self.calls: list[ServiceCall] = []
+        self.queue_items: list[dict[str, Any]] = []
+        for eid, name in ((CAMBRIDGE, "Cambrige strimer"), (LIVING, "Dnevna soba")):
+            self.set_player(eid, "idle", name)
+
+        async def search(call: ServiceCall) -> dict[str, Any]:
+            self.calls.append(call)
+            key = fold(call.data["name"])
+            if any(k in key for k in self.fail_search):
+                msg = "provider down"
+                raise RuntimeError(msg)
+            base = {
+                "artists": [],
+                "albums": [],
+                "tracks": [],
+                "playlists": [],
+                "radio": [],
+            }
+            for k, v in self.search_data.items():
+                if k in key:
+                    for kind, items in v.items():
+                        base[kind] = base[kind] + items
+            return base
+
+        async def get_library(call: ServiceCall) -> dict[str, Any]:
+            self.calls.append(call)
+            items = self.library_data.get(call.data["media_type"], [])
+            if call.data.get("favorite"):
+                items = [i for i in items if i.get("favorite")]
+            return {"items": items}
+
+        async def get_queue(call: ServiceCall) -> dict[str, Any]:
+            ids = call.data["entity_id"]
+            ids = [ids] if isinstance(ids, str) else ids
+            return {eid: {"items": self.queue_items} for eid in ids}
+
+        async def play_media(call: ServiceCall) -> None:
+            self.calls.append(call)
+            if not self.refuse_play:
+                for eid in call.data["entity_id"]:
+                    self.set_player(eid, "playing", title=call.data["media_id"])
+
+        async def transfer(call: ServiceCall) -> None:
+            self.calls.append(call)
+            src = call.data["source_player"]
+            for eid in call.data["entity_id"]:
+                self.set_player(eid, "playing")
+            self.set_player(src, "idle")
+
+        def reg(domain: str, name: str, fn: Any, resp: bool = False) -> None:  # noqa: FBT001, FBT002
+            hass.services.async_register(
+                domain,
+                name,
+                fn,
+                supports_response=SupportsResponse.ONLY
+                if resp
+                else SupportsResponse.NONE,
+            )
+
+        reg("music_assistant", "search", search, True)
+        reg("music_assistant", "get_library", get_library, True)
+        reg("music_assistant", "get_queue", get_queue, True)
+        reg("music_assistant", "play_media", play_media)
+        reg("music_assistant", "transfer_queue", transfer)
+        for service, state in (
+            ("media_pause", "paused"),
+            ("media_play", "playing"),
+            ("media_stop", "idle"),
+            ("media_next_track", "playing"),
+            ("media_previous_track", "playing"),
+            ("clear_playlist", "idle"),
+        ):
+            reg("media_player", service, self._state_setter(state))
+
+        async def volume_set(call: ServiceCall) -> None:
+            self.calls.append(call)
+            for eid in call.data["entity_id"]:
+                self.set_player(
+                    eid, hass.states.get(eid).state, volume=call.data["volume_level"]
+                )
+
+        reg("media_player", "volume_set", volume_set)
+        for service in ("shuffle_set", "repeat_set"):
+            reg("media_player", service, self._state_setter(None))
+
+    def _state_setter(self, state: str | None):
+        async def handler(call: ServiceCall) -> None:
+            self.calls.append(call)
+            if state:
+                for eid in call.data["entity_id"]:
+                    self.set_player(eid, state)
+
+        return handler
+
+    def set_player(
+        self,
+        eid: str,
+        state: str,
+        name: str | None = None,
+        title: str | None = None,
+        volume: float | None = None,
+    ) -> None:
+        old = self.hass.states.get(eid)
+        attrs = dict(old.attributes) if old else {}
+        attrs.update(
+            {
+                "friendly_name": name or attrs.get("friendly_name", eid),
+                "supported_features": 512 | 4 | 16384,
+                "active_queue": eid,
+            }
+        )
+        if title:
+            attrs["media_title"] = title
+        if volume is not None:
+            attrs["volume_level"] = volume
+        self.hass.states.async_set(eid, state, attrs)
+
+    def played(self) -> list[ServiceCall]:
+        return [c for c in self.calls if c.service == "play_media"]
+
+
+@pytest.fixture
+def ma(hass: HomeAssistant) -> FakeMA:
+    fake = FakeMA(hass)
+    fake.search_data = {
+        "dire straits": {
+            "artists": [art("Dire Straits", n=7)],
+            "albums": [
+                alb("Brothers In Arms", "Dire Straits", n=21),
+                alb("Love Over Gold", "Dire Straits", n=22),
+            ],
+            "tracks": [trk("Sultans Of Swing", "Dire Straits", n=31)],
+        },
+        "sultans of swing": {
+            "tracks": [
+                trk("Sultans Of Swing", "Dire Straits", n=31),
+                trk("Sultans Of Swing", "Dire Straits", "deezer--X", n=99),
+            ],
+        },
+        "pink floyd": {
+            "artists": [art("Pink Floyd", n=8)],
+            "albums": [alb("Animals", "Pink Floyd", n=40)],
+        },
+        "pink floyd live": {"albums": [alb("Pulse (live)", "Pink Floyd", n=41)]},
+        "azra": {"artists": [art("Azra", "deezer--X", 5)]},
+        "stay": {"tracks": [trk("Stay", "Rihanna", n=51), trk("Stay", "Zedd", n=52)]},
+        "relax": {
+            "playlists": [
+                {
+                    "media_type": "playlist",
+                    "uri": "deezer--X://playlist/9",
+                    "name": "Relax Mix",
+                }
+            ]
+        },
+        "nostalgija": {
+            "radio": [
+                {
+                    "media_type": "radio",
+                    "uri": "library://radio/3",
+                    "name": "Radio Nostalgija",
+                }
+            ]
+        },
+    }
+    fake.library_data = {
+        "album": [
+            alb("Brothers In Arms", "Dire Straits", n=21) | {"favorite": True},
+            alb("Animals", "Pink Floyd", n=40),
+            alb("Dark Side", "Pink Floyd", n=42),
+        ],
+        "playlist": [
+            {
+                "media_type": "playlist",
+                "uri": "library://playlist/1",
+                "name": "Moj miks",
+                "favorite": True,
+            }
+        ],
+        "track": [trk("Time", "Pink Floyd", n=60) | {"favorite": True}],
+    }
+    return fake
+
+
+def build(hass, *, execute=True, memory=None, protected=None):
+    mem_store = memory or MemoryStore(None)
+    audit = AuditLog(None)
+    policy = ToolPolicy() if protected is None else ToolPolicy(protected=protected)
+    gw = ToolGateway(hass, policy, audit, execute=execute, verify_timeout_s=0.5)
+    adapter = MusicAssistantAdapter(hass, "entry1")
+    taste = MusicMemory(mem_store)
+    session = MusicSession()
+    pb = PlaybackOrchestrator(hass, gw, adapter, verify_wait=0.6)
+    mon = MusicMonitor(taste, session, adapter)
+    agent = MusicAgent(adapter, pb, taste, Recommender(adapter, taste), session, mon)
+    return agent, taste, session, gw, mon
+
+
+# 1 -- understanding ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "want"),
+    [
+        ("Pusti Dire Straits", {"action": "play", "artist": "Dire Straits"}),
+        ("pusti nešto za opuštanje", {"action": "play", "mood": "relaxed"}),
+        (
+            "Pusti nešto kao Pink Floyd, ali malo življe",
+            {"action": "play", "similar_to": "Pink Floyd", "energy": "livelier"},
+        ),
+        ("pusti nešto što dugo nisam slušao", {"long_unplayed": True}),
+        ("pusti moj omiljeni Deezer miks", {"favorite_mix": True, "source": "deezer"}),
+        ("ugasi muziku u svim prostorijama", {"action": "stop", "all_players": True}),
+        ("glasnoća na 30", {"action": "volume", "volume": 30}),
+        (
+            "Play something like Dire Straits",
+            {"similar_to": "Dire Straits", "language": "en"},
+        ),
+        (
+            "play Sultans of Swing by Dire Straits",
+            {"track": "Sultans of Swing", "artist": "Dire Straits"},
+        ),
+        (
+            "Hoću domaći rock iz osamdesetih",
+            {"genre": "rock", "era": "1980s", "origin": "domestic"},
+        ),
+        (
+            "nešto kao prethodna pesma ali bez vokala",
+            {"vocals": "none", "refers_previous": True},
+        ),
+        ("ovo mi se ne sviđa", {"action": "dislike"}),
+    ],
+)
+def test_understands_serbian_and_english(text, want) -> None:
+    got = parse(text, PLAYER_NAMES).as_dict()
+    for k, v in want.items():
+        assert got.get(k) == v, (text, got)
+
+
+def test_player_words_must_name_a_real_player() -> None:
+    assert parse("pusti na cambridge-u", PLAYER_NAMES).player
+    assert parse("prebaci muziku u dnevnu sobu", PLAYER_NAMES).player
+    assert parse("pusti Azra na mesecu", PLAYER_NAMES).player is None
+
+
+def test_player_matching_ignores_diacritics_and_spelling() -> None:
+    from custom_components.home_generative_agent.hga_new.music.models import PlayerInfo
+
+    players = [
+        PlayerInfo(CAMBRIDGE, "Cambrige strimer", "idle"),
+        PlayerInfo(LIVING, "Dnevna soba", "idle"),
+    ]
+    assert match_player("Cambridge", players)[0].entity_id == CAMBRIDGE
+    assert match_player("dnevnu sobu", players)[0].entity_id == LIVING
+    assert match_player("kuhinja", players)[0] is None
+
+
+def test_provider_comes_from_the_uri() -> None:
+    assert provider_of("deezer--YJGr7aEJ://track/1") == "deezer"
+    assert provider_of("library://album/3") == "library"
+
+
+# 2 -- play, context, providers ------------------------------------------------
+
+
+async def test_play_artist_on_named_player_is_checked_and_remembered(hass, ma) -> None:
+    agent, taste, session, _, _ = build(hass)
+    r = await agent.handle("Pusti Dire Straits na cambridge-u")
+    assert r.ok, r.text
+    assert "Cambrige strimer" in r.text
+    assert ma.played()[-1].data["entity_id"] == [CAMBRIDGE]
+    assert hass.states.get(CAMBRIDGE).state == "playing"
+    assert session.player == CAMBRIDGE
+    assert taste.played_since(1)
+
+
+async def test_multi_turn_same_artist_calmer(hass, ma) -> None:
+    ma.search_data["dire straits acoustic"] = {
+        "albums": [alb("Acoustic Night", "Dire Straits", n=70)]
+    }
+    agent, _, session, _, _ = build(hass)
+    await agent.handle("Pusti Dire Straits na cambridge-u")
+    assert session.artist == "Dire Straits"
+    r = await agent.handle("Izaberi nešto mirnije")
+    assert r.ok, r.text
+    assert "Acoustic Night" in r.text
+
+
+async def test_similar_artist_uses_radio_mode_and_says_it_is_a_heuristic(
+    hass, ma
+) -> None:
+    agent, *_ = build(hass)
+    r = await agent.handle("Pusti nešto kao Pink Floyd, ali malo življe na cambridge-u")
+    assert r.ok, r.text
+    call = ma.played()[-1]
+    assert call.data.get("radio_mode") is True
+    assert "heuristika" in r.text
+
+
+async def test_provider_failure_still_answers_from_the_others(hass, ma) -> None:
+    ma.fail_search = {"pink floyd live"}
+    agent, *_ = build(hass)
+    r = await agent.handle("Pusti nešto kao Pink Floyd, ali malo življe na cambridge-u")
+    assert r.ok, r.text
+
+
+async def test_search_down_is_reported_not_invented(hass, ma) -> None:
+    ma.fail_search = {"dire"}
+    agent, *_ = build(hass)
+    r = await agent.handle("Pusti Dire Straits na cambridge-u")
+    assert not r.ok
+    assert "ne radi" in r.text
+    assert not ma.played()
+
+
+async def test_explicit_source_has_no_silent_fallback(hass, ma) -> None:
+    agent, *_ = build(hass)
+    r = await agent.handle("pusti Dire Straits sa youtube na cambridge-u")
+    assert not r.ok
+    assert "YouTube" in r.text or "ytmusic" in r.text
+    assert not ma.played()
+
+
+async def test_real_ambiguity_asks_and_the_answer_plays(hass, ma) -> None:
+    agent, *_ = build(hass)
+    r = await agent.handle("pusti Stay na cambridge-u")
+    assert r.asked
+    assert "Rihanna" in r.text
+    assert not ma.played()
+    r2 = await agent.handle("drugi")
+    assert r2.ok, r2.text
+    assert ma.played()
+
+
+async def test_same_track_on_two_providers_is_one_result(hass, ma) -> None:
+    agent, *_ = build(hass)
+    r = await agent.handle("pusti Sultans of Swing na cambridge-u")
+    assert r.ok
+    assert ma.played()[-1].data["media_id"].startswith("library://")
+
+
+async def test_nothing_found_says_so(hass, ma) -> None:
+    agent, *_ = build(hass)
+    r = await agent.handle("pusti Nepostojeci Bend na cambridge-u")
+    assert not r.ok
+    assert "Nisam našao" in r.text
+
+
+async def test_radio_station_and_favorite_mix(hass, ma) -> None:
+    agent, *_ = build(hass)
+    assert (await agent.handle("pusti radio Nostalgija na cambridge-u")).ok
+    assert ma.played()[-1].data["media_id"] == "library://radio/3"
+    assert (await agent.handle("pusti moj omiljeni miks na cambridge-u")).ok
+    assert ma.played()[-1].data["media_id"] == "library://playlist/1"
+
+
+# 3 -- players ------------------------------------------------------------------
+
+
+async def test_two_players_and_none_named_asks_where(hass, ma) -> None:
+    agent, *_ = build(hass)
+    r = await agent.handle("pusti Dire Straits")
+    assert r.asked
+    assert "Cambrige" in r.text
+    r2 = await agent.handle("dnevna soba")
+    assert r2.ok, r2.text
+    assert ma.played()[-1].data["entity_id"] == [LIVING]
+
+
+async def test_unavailable_player_is_reported(hass, ma) -> None:
+    ma.set_player(CAMBRIDGE, "unavailable")
+    agent, *_ = build(hass)
+    r = await agent.handle("pusti Dire Straits na cambridge-u")
+    assert not r.ok
+    assert "nije dostupan" in r.text
+    assert not ma.played()
+
+
+async def test_transfer_to_another_room(hass, ma) -> None:
+    agent, *_ = build(hass)
+    await agent.handle("Pusti Dire Straits na cambridge-u")
+    r = await agent.handle("prebaci muziku u dnevnu sobu")
+    assert r.ok, r.text
+    assert hass.states.get(LIVING).state == "playing"
+    assert hass.states.get(CAMBRIDGE).state == "idle"
+
+
+async def test_stop_everywhere(hass, ma) -> None:
+    ma.set_player(CAMBRIDGE, "playing")
+    ma.set_player(LIVING, "playing")
+    agent, *_ = build(hass)
+    r = await agent.handle("ugasi muziku u svim prostorijama")
+    assert r.ok, r.text
+    assert hass.states.get(CAMBRIDGE).state == "idle"
+    assert hass.states.get(LIVING).state == "idle"
+
+
+async def test_pause_next_volume_shuffle(hass, ma) -> None:
+    ma.set_player(CAMBRIDGE, "playing")
+    agent, *_ = build(hass)
+    assert (await agent.handle("pauziraj")).ok
+    assert hass.states.get(CAMBRIDGE).state == "paused"
+    assert (await agent.handle("nastavi")).ok
+    assert (await agent.handle("glasnoća na 30")).ok
+    assert hass.states.get(CAMBRIDGE).attributes["volume_level"] == 0.3
+    assert (await agent.handle("pojačaj")).ok
+    assert hass.states.get(CAMBRIDGE).attributes["volume_level"] == 0.4
+    assert (await agent.handle("izmešaj")).ok
+    assert (await agent.handle("sledeća")).ok
+
+
+# 4 -- memory and recommendations -------------------------------------------------
+
+
+async def test_dislike_and_block_are_explicit_and_exclude(hass, ma) -> None:
+    agent, taste, *_ = build(hass)
+    await agent.handle("Pusti Dire Straits na cambridge-u")
+    r = await agent.handle("ovo mi se ne sviđa")
+    assert r.ok, r.text
+    assert taste.disliked()
+    await agent.handle("nemoj više da mi predlažeš ovakav zvuk")
+    artists, _ = taste.blocked()
+    assert "dire straits" in artists
+    item = MusicItem(
+        "library://album/21", "Brothers In Arms", "album", ["Dire Straits"]
+    )
+    assert taste.affinity(item)[0] <= -5
+
+
+async def test_like_is_explicit_and_one_play_is_not_a_favorite(hass, ma) -> None:
+    agent, taste, *_ = build(hass)
+    await agent.handle("Pusti Dire Straits na cambridge-u")
+    assert not taste.liked_artists()
+    await agent.handle("ovaj album zapamti")
+    assert taste.liked_artists(explicit_only=True)["dire straits"] >= 0.9
+
+
+def test_assumed_liking_needs_several_full_plays_and_stays_weak() -> None:
+    taste = MusicMemory(MemoryStore(None))
+    item = MusicItem("library://track/1", "Time", "track", ["Pink Floyd"])
+    for _ in range(3):
+        taste.record_play(item, None, full=True)
+    assert not taste.liked_artists()
+    taste.record_play(item, None, full=True)
+    assert 0 < taste.liked_artists()["pink floyd"] < 0.9
+    assert not taste.liked_artists(explicit_only=True)
+
+
+async def test_recommendations_explain_and_do_not_repeat(hass, ma) -> None:
+    agent, _, session, *_ = build(hass)
+    r1 = await agent.handle("šta da slušam")
+    assert r1.asked
+    first = {i.uri for i in session.offered}
+    assert first
+    assert "(" in r1.text  # each suggestion carries a reason
+    for uri in first:
+        session.recommended.append(uri)
+    r2 = await agent.handle("predloži nešto")
+    second = {i.uri for i in session.offered}
+    assert not (first & second) or not second
+    assert r2.asked or not r2.ok
+
+
+async def test_surprise_me_plays_from_the_library_with_a_reason(hass, ma) -> None:
+    agent, *_ = build(hass)
+    r = await agent.handle("pusti neku dobru muziku, iznenadi me na cambridge-u")
+    assert r.ok, r.text
+    assert ma.played()
+
+
+async def test_long_unplayed_skips_what_was_just_played(hass, ma) -> None:
+    agent, taste, *_ = build(hass)
+    taste.record_play(
+        MusicItem("library://album/21", "Brothers In Arms", "album", ["Dire Straits"]),
+        None,
+    )
+    r = await agent.handle("pusti nešto što dugo nisam slušao na cambridge-u")
+    assert r.ok, r.text
+    assert ma.played()[-1].data["media_id"] != "library://album/21"
+
+
+# 5 -- honesty, errors, safety ----------------------------------------------------
+
+
+async def test_not_playing_is_not_reported_as_playing(hass, ma) -> None:
+    ma.refuse_play = True
+    agent, _, session, *_ = build(hass)
+    r = await agent.handle("Pusti Dire Straits na cambridge-u")
+    assert not r.ok
+    assert "ne svira" in r.text
+    assert session.current is None
+
+
+async def test_observe_mode_sends_nothing(hass, ma) -> None:
+    agent, *_ = build(hass, execute=False)
+    r = await agent.handle("Pusti Dire Straits na cambridge-u")
+    assert not r.ok
+    assert "posmatranja" in r.text
+    assert not ma.played()
+
+
+async def test_kill_switch_blocks_music(hass, ma) -> None:
+    agent, _, _, gw, _ = build(hass)
+    gw.set_kill_switch(True, by="test")
+    r = await agent.handle("Pusti Dire Straits na cambridge-u")
+    assert not r.ok
+    assert not ma.played()
+
+
+async def test_cambridge_amplifier_automation_stays_protected(hass, ma) -> None:
+    _, _, _, gw, _ = build(hass)
+    from custom_components.home_generative_agent.hga_new.music.playback import AGENT
+
+    async def noop(call: ServiceCall) -> None:
+        return None
+
+    hass.services.async_register("automation", "turn_off", noop)
+    hass.states.async_set(AUTOMATION, "on")
+    call = ToolCall(
+        "automation", "turn_off", [AUTOMATION], {}, task_id="t", call_id="c"
+    )
+    res = await gw.async_execute(AGENT, call)
+    assert res.outcome.value == "denied"
+    assert "protected" in res.detail
+
+
+async def test_agent_never_calls_services_outside_music_and_players(hass, ma) -> None:
+    agent, *_ = build(hass)
+    seen: list[str] = []
+    hass.bus.async_listen("call_service", lambda e: seen.append(e.data["domain"]))
+    ma.set_player(CAMBRIDGE, "playing")
+    for text in (
+        "Pusti Dire Straits na cambridge-u",
+        "pauziraj",
+        "glasnoća na 20",
+        "ugasi muziku u svim prostorijama",
+    ):
+        await agent.handle(text)
+    await hass.async_block_till_done()
+    assert set(seen) <= {"music_assistant", "media_player"}
+
+
+async def test_clear_and_restore_queue(hass, ma) -> None:
+    ma.set_player(CAMBRIDGE, "playing")
+    ma.queue_items = [
+        {"media_item": {"uri": "library://track/1", "media_type": "track"}},
+        {"media_item": {"uri": "library://track/2", "media_type": "track"}},
+    ]
+    agent, *_ = build(hass)
+    assert (await agent.handle("obriši red")).ok
+    assert (await agent.handle("vrati prethodni red")).ok
+    assert [c.data["media_id"] for c in ma.played()] == [
+        "library://track/1",
+        "library://track/2",
+    ]
+    assert ma.played()[0].data["enqueue"] == "replace"
+
+
+async def test_english_gets_english_replies(hass, ma) -> None:
+    agent, *_ = build(hass)
+    r = await agent.handle("play Dire Straits on cambridge")
+    assert r.ok, r.text
+    assert r.text.startswith("Playing")
+
+
+async def test_back_returns_to_the_previous_song(hass, ma) -> None:
+    agent, *_ = build(hass)
+    await agent.handle("pusti Sultans of Swing na cambridge-u")
+    await agent.handle("pusti Dire Straits na cambridge-u")
+    r = await agent.handle("vrati onu pesmu koju smo malopre slušali")
+    assert r.ok, r.text
+    assert ma.played()[-1].data["media_id"] == "library://track/31"
+
+
+async def test_idle_session_is_forgotten(hass, ma) -> None:
+    agent, _, session, *_ = build(hass)
+    await agent.handle("pusti Dire Straits na cambridge-u")
+    session.touched_at -= 3600
+    r = await agent.handle("izaberi nešto mirnije")
+    assert r.asked  # nothing to connect to any more
+
+
+def test_monitor_learns_full_plays_and_early_skips_without_a_command(hass) -> None:
+    from homeassistant.core import State
+
+    taste = MusicMemory(MemoryStore(None))
+    mon = MusicMonitor(taste, MusicSession(), MusicAssistantAdapter(hass, "e"))
+
+    def st(title):
+        return State(
+            CAMBRIDGE,
+            "playing",
+            {"media_title": title, "media_artist": "X", "active_queue": "q"},
+        )
+
+    mon.observe(CAMBRIDGE, None, st("A"))
+    mon._started[CAMBRIDGE] = ("A", mon._started[CAMBRIDGE][1] - 120, "X")
+    mon.observe(CAMBRIDGE, None, st("B"))
+    assert taste.play_count("X") == 1
+    mon.observe(CAMBRIDGE, None, st("C"))  # B lasted < 30 s, not our command
+    assert taste._tagged("skip")

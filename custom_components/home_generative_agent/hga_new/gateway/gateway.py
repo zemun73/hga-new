@@ -52,6 +52,8 @@ _MAX_ENTITIES = 20
 _MAX_DATA_KEYS = 20
 # Domains whose entities are addressed by services of another domain.
 _CROSS_DOMAIN_OK = {"homeassistant", "notify", "persistent_notification"}
+# Services of an integration that act on entities of one other domain only.
+_TARGET_DOMAIN = {"music_assistant": "media_player"}
 _ON_OFF_DOMAINS = {"light", "switch", "fan", "humidifier", "media_player"}
 
 
@@ -203,11 +205,9 @@ class ToolGateway:
         for eid in call.entity_ids:
             if self._hass.states.get(eid) is None:
                 return f"unknown entity {eid}"
-            if (
-                call.domain not in _CROSS_DOMAIN_OK
-                and eid.split(".", 1)[0] != call.domain
-            ):
-                return f"{eid} is not a {call.domain} entity"
+            want = _TARGET_DOMAIN.get(call.domain, call.domain)
+            if call.domain not in _CROSS_DOMAIN_OK and eid.split(".", 1)[0] != want:
+                return f"{eid} is not a {want} entity"
         return _validate_data(call.data)
 
     async def async_execute(

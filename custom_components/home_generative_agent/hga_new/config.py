@@ -65,3 +65,6 @@ ENV_FIELDS = (
 SERVICE_ENVIRONMENT = "hga_environment"
 SERVICE_RULES = "hga_rules"
 SERVICE_MEMORY = "hga_memory"
+SERVICE_MUSIC = "hga_music"
+SERVICE_MUSIC_STATUS = "hga_music_status"
+SERVICE_MUSIC_SEARCH = "hga_music_search"

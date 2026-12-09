@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
-from homeassistant.core import SupportsResponse
+from homeassistant.core import Event, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -39,6 +39,9 @@ from .config import (
     SERVICE_ICEMAN_RUN,
     SERVICE_KILL_SWITCH,
     SERVICE_MEMORY,
+    SERVICE_MUSIC,
+    SERVICE_MUSIC_SEARCH,
+    SERVICE_MUSIC_STATUS,
     SERVICE_OPENCODE_MODELS,
     SERVICE_REJECT,
     SERVICE_RULES,
@@ -56,6 +59,13 @@ from .memory import KINDS, MemoryStore
 from .model_router import AiohttpTransport, ModelRouter, ProviderError, QuotaTracker
 from .model_router.defaults import build_specs
 from .model_router.router import ModelSpec, TaskProfile
+from .music.adapter import MusicAssistantAdapter, MusicAssistantError
+from .music.agent import MusicAgent
+from .music.monitor import MusicMonitor
+from .music.playback import PlaybackOrchestrator
+from .music.recommend import Recommender
+from .music.session import MusicSession
+from .music.taste import MusicMemory
 from .types import PermissionLevel
 
 if TYPE_CHECKING:
@@ -82,6 +92,9 @@ class HgaNewRuntime:
     opencode_url: str
     memory: MemoryStore
     environment: EnvironmentEngine | None = None
+    music: MusicAgent | None = None
+    music_monitor: MusicMonitor | None = None
+    music_adapter: MusicAssistantAdapter | None = None
     last_task: dict[str, Any] | None = None
     rules: dict[str, Any] = field(default_factory=dict)  # user overrides
     listeners: list[Callable[[], None]] = field(default_factory=list)
@@ -112,6 +125,14 @@ class HgaNewRuntime:
             "pending_approvals": self.gateway.pending_approvals(),
             "last_task": self.last_task,
             "memory": self.memory.counts(),
+            "music": (
+                {
+                    "session": self.music.session.as_dict(),
+                    "counters": dict(self.music_monitor.counters),
+                }
+                if self.music and self.music_monitor
+                else None
+            ),
             "environment": (
                 self.environment.last.as_dict()
                 if self.environment and self.environment.last
@@ -293,6 +314,7 @@ async def async_setup_hga_new(
         runtime.environment.listeners.append(runtime.notify)
         runtime.environment.async_start()
         entry.async_on_unload(runtime.environment.async_stop)
+    _start_music(hass, entry, runtime)
     holder["rt"] = runtime
     LOGGER.info(
         "HGA NEW started (%s mode, models: %s)",
@@ -300,6 +322,32 @@ async def async_setup_hga_new(
         ", ".join(s.key for s in router.specs),
     )
     return runtime
+
+
+def _start_music(
+    hass: HomeAssistant, entry: ConfigEntry, runtime: HgaNewRuntime
+) -> None:
+    """Build the music assistant on top of the gateway and the shared memory."""
+    adapter = MusicAssistantAdapter(hass)
+    taste = MusicMemory(runtime.memory)
+    session = MusicSession()
+    monitor = MusicMonitor(taste, session, adapter)
+    playback = PlaybackOrchestrator(hass, runtime.gateway, adapter)
+    runtime.music = MusicAgent(
+        adapter, playback, taste, Recommender(adapter, taste), session, monitor
+    )
+    runtime.music_monitor = monitor
+    runtime.music_adapter = adapter
+
+    @callback
+    def changed(event: Event) -> None:
+        eid = event.data.get("entity_id", "")
+        if eid.startswith("media_player."):
+            monitor.observe(
+                eid, event.data.get("old_state"), event.data.get("new_state")
+            )
+
+    entry.async_on_unload(hass.bus.async_listen("state_changed", changed))
 
 
 def _register_services(  # noqa: PLR0915, C901 - one handler per service
@@ -471,6 +519,48 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
             return {"forgotten": call.data["id"]}
         return {"counts": rt.memory.counts()}
 
+    async def music(call: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        if rt.music is None:
+            msg = "The music assistant is not running."
+            raise HomeAssistantError(msg)
+        reply = await rt.music.handle(call.data["text"])
+        rt.notify()
+        return {
+            "reply": reply.text,
+            "ok": reply.ok,
+            "action": reply.action,
+            "asked": reply.asked,
+            "data": reply.data,
+        }
+
+    async def music_status(_: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        if rt.music_monitor is None:
+            msg = "The music assistant is not running."
+            raise HomeAssistantError(msg)
+        return rt.music_monitor.status()
+
+    async def music_search(call: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        if rt.music_adapter is None:
+            msg = "The music assistant is not running."
+            raise HomeAssistantError(msg)
+        try:
+            items = await rt.music_adapter.search(
+                call.data["query"],
+                call.data.get("types")
+                or ["artist", "album", "track", "playlist", "radio"],
+                library_only=call.data["library_only"],
+                limit=call.data["limit"],
+            )
+        except MusicAssistantError as err:
+            raise HomeAssistantError(str(err)) from err
+        return {
+            "items": [i.as_dict() for i in items],
+            "providers": sorted({i.provider for i in items}),
+        }
+
     async def opencode_models(_: ServiceCall) -> ServiceResponse:
         rt = runtime()
         try:
@@ -547,6 +637,31 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
             }
         ),
         SupportsResponse.OPTIONAL,
+    )
+    reg(
+        SERVICE_MUSIC,
+        music,
+        vol.Schema({vol.Required("text"): vol.All(cv.string, vol.Length(max=300))}),
+        SupportsResponse.ONLY,
+    )
+    reg(SERVICE_MUSIC_STATUS, music_status, vol.Schema({}), SupportsResponse.ONLY)
+    reg(
+        SERVICE_MUSIC_SEARCH,
+        music_search,
+        vol.Schema(
+            {
+                vol.Required("query"): vol.All(cv.string, vol.Length(min=1, max=100)),
+                vol.Optional("types"): vol.All(
+                    cv.ensure_list,
+                    [vol.In(["artist", "album", "track", "playlist", "radio"])],
+                ),
+                vol.Optional("library_only", default=False): cv.boolean,
+                vol.Optional("limit", default=5): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=25)
+                ),
+            }
+        ),
+        SupportsResponse.ONLY,
     )
     reg(
         SERVICE_OPENCODE_MODELS,

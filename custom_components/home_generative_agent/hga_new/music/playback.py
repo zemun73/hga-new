@@ -1,0 +1,382 @@
+"""
+Playback orchestrator.
+
+Every change of playback is a ``ToolCall`` through the Tool Gateway (kill
+switch, permissions, protected entities, budget, observe/execute mode, locks
+and audit all apply). Before acting it reads the player's real state; after
+acting it checks the state again and reports what it saw. "Sent" is never
+reported as "playing": if the player did not start, the answer says so.
+
+Cambridge AXN10 (``media_player.cambrige_strimer``) is a normal player here.
+Its amplifier automation is protected by the gateway policy and is never
+touched; this module only calls media services on players.
+"""
+
+# ruff: noqa: FBT003, PLR0911
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from ..types import (  # noqa: TID252
+    AgentIdentity,
+    ExecutionOutcome,
+    PermissionLevel,
+    ToolCall,
+    new_task_id,
+)
+from .adapter import MusicAssistantError, match_player
+
+if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+
+    from ..gateway.gateway import ToolGateway  # noqa: TID252
+    from .adapter import MusicAssistantAdapter
+    from .models import MusicItem, PlayerInfo
+
+LOGGER = logging.getLogger(__name__)
+AGENT = AgentIdentity("music", PermissionLevel.CONTROLLED_EXECUTION)
+VERIFY_WAIT = 12.0
+VERIFY_STEP = 0.5
+_PLAYING = {"playing", "buffering"}
+_ENQUEUE = {"next": "next", "add": "add", "replace": "replace", "play": "play"}
+
+
+@dataclass(slots=True)
+class PlayResult:
+    """What a playback action did, as far as the player showed."""
+
+    ok: bool
+    outcome: str  # playing | sent | denied | dry_run | failed | no_player | ...
+    message: str = ""
+    player: PlayerInfo | None = None
+    players: list[PlayerInfo] = field(default_factory=list)
+    candidates: list[PlayerInfo] = field(default_factory=list)
+    state: str | None = None
+
+
+class PlaybackOrchestrator:
+    """Chooses a player and carries out playback actions."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        gateway: ToolGateway,
+        adapter: MusicAssistantAdapter,
+        *,
+        verify_wait: float = VERIFY_WAIT,
+    ) -> None:
+        """Bind to the gateway and Music Assistant."""
+        self._hass = hass
+        self._gw = gateway
+        self._a = adapter
+        self._wait = verify_wait
+        self.default_player: str | None = None  # entity_id, optional preference
+
+    # -- players -----------------------------------------------------------
+
+    def players(self) -> list[PlayerInfo]:
+        """Return the Music Assistant players with their real states."""
+        return self._a.players()
+
+    def choose(self, words: str | None, last: str | None = None) -> PlayResult:
+        """
+        Pick the target player.
+
+        Order: the player the words name, the one already playing, the last
+        one used, the configured default, the only available one. Anything
+        else is a real ambiguity and returns the candidates to ask about.
+        """
+        players = self.players()
+        usable = [p for p in players if self._a.can_play(p)]
+        if words:
+            hit, cands = match_player(words, players)
+            if hit is None:
+                msg = "ne postoji" if not cands else "nije jednoznačno"
+                return PlayResult(
+                    False,
+                    "no_player",
+                    f"Plejer '{words}' {msg}.",
+                    candidates=cands or usable,
+                )
+            if not self._a.can_play(hit):
+                return PlayResult(
+                    False,
+                    "player_unavailable",
+                    f"{hit.name} trenutno nije dostupan ({hit.state}).",
+                    player=hit,
+                )
+            return PlayResult(True, "chosen", player=hit)
+        playing = [p for p in usable if p.playing]
+        for pool in (
+            playing,
+            [p for p in usable if p.entity_id == last],
+            [p for p in usable if p.entity_id == self.default_player],
+        ):
+            if len(pool) == 1:
+                return PlayResult(True, "chosen", player=pool[0])
+        if len(playing) > 1:
+            return PlayResult(
+                False, "ambiguous", "Više plejera svira.", candidates=playing
+            )
+        if len(usable) == 1:
+            return PlayResult(True, "chosen", player=usable[0])
+        if not usable:
+            return PlayResult(
+                False, "player_unavailable", "Nijedan muzički plejer nije dostupan."
+            )
+        return PlayResult(False, "ambiguous", "Na kom plejeru?", candidates=usable)
+
+    # -- gateway -----------------------------------------------------------
+
+    async def _call(
+        self,
+        domain: str,
+        service: str,
+        eids: list[str],
+        data: dict[str, Any],
+        reason: str,
+    ) -> tuple[bool, str, str]:
+        call = ToolCall(
+            domain, service, eids, data, task_id=new_task_id(), reason=reason
+        )
+        res = await self._gw.async_execute(AGENT, call)
+        out = res.outcome
+        if out in (ExecutionOutcome.VERIFIED, ExecutionOutcome.EXECUTED):
+            return True, out.value, res.detail
+        return False, out.value, res.detail
+
+    def _state(self, entity_id: str) -> str | None:
+        st = self._hass.states.get(entity_id)
+        return st.state if st else None
+
+    async def _await_state(self, entity_id: str, want: set[str]) -> str | None:
+        waited = 0.0
+        state = self._state(entity_id)
+        while state not in want and waited < self._wait:
+            await asyncio.sleep(VERIFY_STEP)
+            waited += VERIFY_STEP
+            state = self._state(entity_id)
+        return state
+
+    @staticmethod
+    def _refused(outcome: str, detail: str) -> PlayResult:
+        if outcome == ExecutionOutcome.DRY_RUN.value:
+            return PlayResult(
+                False, "dry_run", "Režim posmatranja: ništa nije poslato plejeru."
+            )
+        if outcome == ExecutionOutcome.AWAITING_APPROVAL.value:
+            return PlayResult(False, "awaiting_approval", "Čeka odobrenje.")
+        if outcome == ExecutionOutcome.DENIED.value:
+            return PlayResult(False, "denied", f"Odbijeno: {detail}")
+        return PlayResult(False, "failed", f"Nije uspelo: {detail}")
+
+    # -- actions -----------------------------------------------------------
+
+    async def play(
+        self,
+        item: MusicItem,
+        player: PlayerInfo,
+        *,
+        enqueue: str | None = None,
+        radio: bool = False,
+        shuffle: bool = False,
+    ) -> PlayResult:
+        """Start (or enqueue) ``item`` on ``player`` and check that it plays."""
+        data: dict[str, Any] = {"media_id": item.uri, "media_type": item.media_type}
+        if enqueue in _ENQUEUE:
+            data["enqueue"] = _ENQUEUE[enqueue]
+        if radio:
+            data["radio_mode"] = True
+        if shuffle:
+            data["shuffle"] = True
+        ok, outcome, detail = await self._call(
+            "music_assistant",
+            "play_media",
+            [player.entity_id],
+            data,
+            f"muzika: {item.label()} na {player.name}",
+        )
+        if not ok:
+            return self._refused(outcome, detail)
+        if enqueue in {"next", "add"} and player.playing:
+            return PlayResult(
+                True,
+                "queued",
+                f"Dodato u red: {item.label()}.",
+                player=player,
+                state=self._state(player.entity_id),
+            )
+        state = await self._await_state(player.entity_id, _PLAYING)
+        if state in _PLAYING:
+            return PlayResult(True, "playing", player=player, state=state)
+        return PlayResult(
+            False,
+            "sent",
+            f"Poslato na {player.name}, ali plejer ne svira (stanje: {state}).",
+            player=player,
+            state=state,
+        )
+
+    async def simple(self, action: str, player: PlayerInfo) -> PlayResult:
+        """Run pause/resume/stop/next/previous on one player."""
+        eid = player.entity_id
+        before = self._state(eid)
+        service, want = {
+            "pause": ("media_pause", {"paused"}),
+            "resume": ("media_play", _PLAYING),
+            "stop": ("media_stop", {"idle", "off", "paused", "standby"}),
+            "next": ("media_next_track", _PLAYING),
+            "previous": ("media_previous_track", _PLAYING),
+        }[action]
+        if action == "pause" and before in {"paused", "idle", "off"}:
+            return PlayResult(
+                True, "already", "Već ne svira.", player=player, state=before
+            )
+        if action == "resume" and before in _PLAYING:
+            return PlayResult(
+                True, "already", "Već svira.", player=player, state=before
+            )
+        ok, outcome, detail = await self._call(
+            "media_player", service, [eid], {}, f"muzika: {action} na {player.name}"
+        )
+        if not ok:
+            return self._refused(outcome, detail)
+        state = await self._await_state(eid, want)
+        if state in want:
+            return PlayResult(True, "done", player=player, state=state)
+        return PlayResult(
+            False,
+            "sent",
+            f"Poslato ({action}), ali stanje je {state}.",
+            player=player,
+            state=state,
+        )
+
+    async def volume(
+        self, player: PlayerInfo, *, level: int | None = None, delta: int | None = None
+    ) -> PlayResult:
+        """Set the volume (0-100) or change it by ``delta``; verify the level."""
+        st = self._hass.states.get(player.entity_id)
+        current = float(st.attributes.get("volume_level") or 0.0) if st else 0.0
+        target = level if level is not None else round(current * 100) + (delta or 0)
+        target = max(0, min(100, target))
+        ok, outcome, detail = await self._call(
+            "media_player",
+            "volume_set",
+            [player.entity_id],
+            {"volume_level": target / 100},
+            f"muzika: glasnoća {target} na {player.name}",
+        )
+        if not ok:
+            return self._refused(outcome, detail)
+        await asyncio.sleep(0)
+        st2 = self._hass.states.get(player.entity_id)
+        got = st2.attributes.get("volume_level") if st2 else None
+        if got is not None and abs(float(got) - target / 100) < 0.02:  # noqa: PLR2004
+            return PlayResult(True, "done", f"Glasnoća {target}.", player=player)
+        return PlayResult(
+            True,
+            "sent",
+            f"Glasnoća poslata ({target}); plejer ne javlja potvrdu.",
+            player=player,
+        )
+
+    async def flag(self, kind: str, on: bool, player: PlayerInfo) -> PlayResult:  # noqa: FBT001
+        """Set shuffle or repeat."""
+        if kind == "shuffle":
+            ok, outcome, detail = await self._call(
+                "media_player",
+                "shuffle_set",
+                [player.entity_id],
+                {"shuffle": on},
+                f"muzika: shuffle {on} na {player.name}",
+            )
+        else:
+            ok, outcome, detail = await self._call(
+                "media_player",
+                "repeat_set",
+                [player.entity_id],
+                {"repeat": "all" if on else "off"},
+                f"muzika: repeat {on} na {player.name}",
+            )
+        return (
+            PlayResult(True, "done", player=player)
+            if ok
+            else self._refused(outcome, detail)
+        )
+
+    async def clear_queue(self, player: PlayerInfo) -> PlayResult:
+        """Clear the player's queue."""
+        ok, outcome, detail = await self._call(
+            "media_player",
+            "clear_playlist",
+            [player.entity_id],
+            {},
+            f"muzika: brisanje reda na {player.name}",
+        )
+        return (
+            PlayResult(True, "done", player=player)
+            if ok
+            else self._refused(outcome, detail)
+        )
+
+    async def transfer(self, source: PlayerInfo, target: PlayerInfo) -> PlayResult:
+        """Move the queue (and playback) from ``source`` to ``target``."""
+        if source.entity_id == target.entity_id:
+            return PlayResult(True, "already", "To je isti plejer.", player=target)
+        ok, outcome, detail = await self._call(
+            "music_assistant",
+            "transfer_queue",
+            [target.entity_id],
+            {"source_player": source.entity_id, "auto_play": True},
+            f"muzika: prebacivanje sa {source.name} na {target.name}",
+        )
+        if not ok:
+            return self._refused(outcome, detail)
+        state = await self._await_state(target.entity_id, _PLAYING)
+        if state in _PLAYING:
+            return PlayResult(True, "playing", player=target, state=state)
+        return PlayResult(
+            False,
+            "sent",
+            f"Prebacivanje poslato, ali {target.name} ne svira (stanje: {state}).",
+            player=target,
+            state=state,
+        )
+
+    async def stop_all(self) -> PlayResult:
+        """Stop every player that is playing or paused."""
+        active = [
+            p
+            for p in self.players()
+            if p.available and p.state in {"playing", "buffering", "paused"}
+        ]
+        if not active:
+            return PlayResult(True, "already", "Nigde ne svira.")
+        done: list[PlayerInfo] = []
+        failed: list[str] = []
+        for p in active:
+            r = await self.simple("stop", p)
+            if r.ok:
+                done.append(p)
+            else:
+                failed.append(f"{p.name}: {r.message or r.outcome}")
+        return PlayResult(
+            not failed,
+            "done" if not failed else "partial",
+            "; ".join(failed),
+            players=done,
+        )
+
+    async def queue_of(
+        self, player: PlayerInfo, limit: int = 10
+    ) -> dict[str, Any] | None:
+        """Return the player's queue, or None when it cannot be read."""
+        try:
+            return await self._a.queue(player.entity_id, limit)
+        except MusicAssistantError:
+            return None

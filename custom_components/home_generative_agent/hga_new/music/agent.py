@@ -1,0 +1,716 @@
+"""
+Music Agent: one sentence in, one honest short answer out.
+
+Pipeline: understand (intent) -> session context -> reasoning (plan) ->
+unified search -> choice -> playback through the Tool Gateway -> check what
+the player did -> remember. Asks only when something is really ambiguous
+(several players, the same title by different artists, "this" with nothing to
+refer to) and keeps the open question in the session, so "prvi" or "u dnevnu
+sobu" answers it. Replies are short and in the language of the request.
+"""
+
+# ruff: noqa: FBT003, PLR0911, PLR0913, ARG002
+
+from __future__ import annotations
+
+import logging
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from .adapter import MusicAssistantError
+from .intent import parse
+from .models import MusicIntent, MusicItem, PlayerInfo, fold
+from .playback import PlayResult
+from .reasoning import build_plan
+from .search import UnifiedSearch
+from .session import MusicSession, Pending
+
+if TYPE_CHECKING:
+    from .adapter import MusicAssistantAdapter
+    from .monitor import MusicMonitor
+    from .playback import PlaybackOrchestrator
+    from .recommend import Recommender
+    from .taste import MusicMemory
+
+LOGGER = logging.getLogger(__name__)
+
+_T: dict[str, dict[str, str]] = {
+    "sr": {
+        "playing": "Puštam {what} na {player}.",
+        "queued": "Dodato u red na {player}: {what}.",
+        "paused": "Pauzirano na {player}.",
+        "resumed": "Nastavljam na {player}.",
+        "stopped": "Zaustavljeno na {player}.",
+        "stopped_all": "Ugašeno svuda gde je svirala muzika.",
+        "nothing_playing": "Nigde ne svira.",
+        "next": "Sledeća na {player}.",
+        "previous": "Prethodna na {player}.",
+        "volume": "Glasnoća {level} na {player}.",
+        "flag": "{kind}: {state} na {player}.",
+        "queue_cleared": "Red je obrisan na {player} (mogu da ga vratim).",
+        "queue_restored": "Vratio sam prethodni red na {player}.",
+        "no_queue": "Nemam sačuvan prethodni red.",
+        "moved": "Prebačeno na {player}.",
+        "liked": "Zapamćeno: sviđa ti se {what}.",
+        "disliked": "Zapamćeno: ne sviđa ti se {what}. Preskačem.",
+        "blocked": "Više neću predlagati: {what}.",
+        "not_found": "Nisam našao '{q}'.",
+        "not_found_src": "Nisam našao '{q}' na izvoru {src}.",
+        "search_failed": "Pretraga ne radi trenutno ({err}).",
+        "no_player": "Nijedan plejer nije dostupan.",
+        "which_player": "Na kom plejeru? {opts}",
+        "which_item": "Više rezultata, koji? {opts}",
+        "need_context": "Na šta misliš? Nemam šta da povežem sa tim.",
+        "nothing_current": "Ne znam šta trenutno svira.",
+        "no_previous": "Nemam prethodnu pesmu u ovoj sesiji.",
+        "suggest": "Predlog: {opts}",
+        "unknown": "Nisam razumeo. Reci npr. 'pusti Dire Straits'.",
+        "not_playing": "{msg}",
+        "offer_albums": " Hoćeš neki album? {opts}",
+        "why": " ({why})",
+    },
+    "en": {
+        "playing": "Playing {what} on {player}.",
+        "queued": "Added to the queue on {player}: {what}.",
+        "paused": "Paused on {player}.",
+        "resumed": "Resuming on {player}.",
+        "stopped": "Stopped on {player}.",
+        "stopped_all": "Music is off everywhere.",
+        "nothing_playing": "Nothing is playing.",
+        "next": "Next track on {player}.",
+        "previous": "Previous track on {player}.",
+        "volume": "Volume {level} on {player}.",
+        "flag": "{kind}: {state} on {player}.",
+        "queue_cleared": "Queue cleared on {player} (I can restore it).",
+        "queue_restored": "Restored the previous queue on {player}.",
+        "no_queue": "I have no saved queue.",
+        "moved": "Moved to {player}.",
+        "liked": "Remembered: you like {what}.",
+        "disliked": "Remembered: you don't like {what}. Skipping.",
+        "blocked": "I won't suggest this again: {what}.",
+        "not_found": "I couldn't find '{q}'.",
+        "not_found_src": "I couldn't find '{q}' on {src}.",
+        "search_failed": "Search isn't working right now ({err}).",
+        "no_player": "No player is available.",
+        "which_player": "On which player? {opts}",
+        "which_item": "Several matches, which one? {opts}",
+        "need_context": "What do you mean? I have nothing to connect that to.",
+        "nothing_current": "I don't know what is playing.",
+        "no_previous": "I have no earlier song in this session.",
+        "suggest": "Suggestions: {opts}",
+        "unknown": "I didn't get that. Try 'play Dire Straits'.",
+        "not_playing": "{msg}",
+        "offer_albums": " Want an album? {opts}",
+        "why": " ({why})",
+    },
+}
+_PROVIDER_NAME = {
+    "deezer": "Deezer",
+    "ytmusic": "YouTube Music",
+    "library": "biblioteci",
+}
+
+
+@dataclass(slots=True)
+class MusicReply:
+    """The answer to one sentence."""
+
+    text: str
+    ok: bool = True
+    action: str = "unknown"
+    asked: bool = False
+    data: dict[str, Any] = field(default_factory=dict)
+
+
+class MusicAgent:
+    """Understands music requests and carries them out."""
+
+    def __init__(
+        self,
+        adapter: MusicAssistantAdapter,
+        playback: PlaybackOrchestrator,
+        memory: MusicMemory,
+        recommender: Recommender,
+        session: MusicSession,
+        monitor: MusicMonitor,
+    ) -> None:
+        """Wire the pieces; each can be replaced (tests use mocks)."""
+        self._a = adapter
+        self._pb = playback
+        self._mem = memory
+        self._rec = recommender
+        self.session = session
+        self._mon = monitor
+        self._search = UnifiedSearch(adapter, memory)
+
+    # -- helpers -----------------------------------------------------------
+
+    @staticmethod
+    def _t(lang: str, key: str, **kw: Any) -> str:
+        return _T.get(lang, _T["sr"])[key].format(**kw)
+
+    def _opts(self, items: list[MusicItem]) -> str:
+        return "; ".join(f"{n}. {i.label()}" for n, i in enumerate(items, 1))
+
+    def _reply(
+        self,
+        intent: MusicIntent,
+        text: str,
+        *,
+        ok: bool = True,
+        asked: bool = False,
+        **data: Any,
+    ) -> MusicReply:
+        self._mon.note(
+            intent.action,
+            intent.text,
+            ok=ok,
+            asked=asked,
+            detail=text if not ok else "",
+        )
+        return MusicReply(text, ok, intent.action, asked, data)
+
+    def _current_item(self, player: PlayerInfo | None = None) -> MusicItem | None:
+        if self.session.current:
+            return self.session.current
+        if player is not None and player.media_title:
+            return MusicItem(
+                uri=f"heard://{player.entity_id}",
+                name=player.media_title,
+                media_type="track",
+                artists=[player.media_artist] if player.media_artist else [],
+            )
+        for p in self._pb.players():
+            if p.playing and p.media_title:
+                return self._current_item(p)
+        return None
+
+    def _player_names(self) -> list[str]:
+        out: list[str] = []
+        for p in self._pb.players():
+            out += [p.name] + ([p.area] if p.area else [])
+        return out
+
+    def _target(self, intent: MusicIntent) -> PlayResult:
+        return self._pb.choose(intent.player, self.session.player)
+
+    def _ask_player(self, intent: MusicIntent, res: PlayResult) -> MusicReply:
+        cands = res.candidates
+        if not cands:
+            return self._reply(
+                intent, res.message or self._t(intent.language, "no_player"), ok=False
+            )
+        self.session.pending = Pending(
+            "choose_player", player_options=[p.entity_id for p in cands], intent=intent
+        )
+        opts = ", ".join(f"{n}. {p.name}" for n, p in enumerate(cands, 1))
+        return self._reply(
+            intent, self._t(intent.language, "which_player", opts=opts), asked=True
+        )
+
+    # -- entry point -------------------------------------------------------
+
+    async def handle(self, text: str) -> MusicReply:
+        """Handle one sentence."""
+        if self.session.expired:
+            self.session.reset()
+        self.session.touch()
+        names = self._player_names()
+        pending = self.session.pending
+        if pending is not None:
+            answered = await self._answer_pending(pending, text, names)
+            if answered is not None:
+                return answered
+        intent = parse(text, names)
+        self.session.last_intent = intent
+        try:
+            return await self._dispatch(intent)
+        except MusicAssistantError as err:
+            return self._reply(
+                intent,
+                self._t(intent.language, "search_failed", err=str(err)),
+                ok=False,
+            )
+
+    async def _answer_pending(
+        self, pending: Pending, text: str, names: list[str]
+    ) -> MusicReply | None:
+        intent = pending.intent or MusicIntent(text=text)
+        if pending.kind == "choose_item":
+            item = self.session.pick_offered(text)
+            if item is None:
+                return None
+            self.session.pending = None
+            return await self._play_item(intent, item)
+        if pending.kind == "choose_player":
+            players = [
+                p for p in self._pb.players() if p.entity_id in pending.player_options
+            ]
+            chosen = None
+            for tok in fold(text).split():
+                if tok.isdigit() and 0 < int(tok) <= len(players):
+                    chosen = players[int(tok) - 1]
+            if chosen is None:
+                from .adapter import match_player  # noqa: PLC0415
+
+                chosen, _ = match_player(text, players)
+            if chosen is None:
+                return None
+            self.session.pending = None
+            self.session.player = chosen.entity_id
+            intent.player = chosen.name
+            return await self._dispatch(intent)
+        return None
+
+    async def _dispatch(self, intent: MusicIntent) -> MusicReply:
+        act = intent.action
+        if act in {"pause", "resume", "stop", "next", "previous"} and not (
+            act == "resume" and (intent.query or intent.similar_to)
+        ):
+            return await self._simple(intent)
+        if act == "play":
+            return await self._play(intent)
+        if act == "recommend":
+            return await self._recommend(intent)
+        handlers = {
+            "volume": self._volume,
+            "shuffle": self._flag,
+            "repeat": self._flag,
+            "queue_add": self._queue_add,
+            "clear_queue": self._clear_queue,
+            "restore_queue": self._restore_queue,
+            "transfer": self._transfer,
+            "like": self._feedback,
+            "dislike": self._feedback,
+            "block": self._feedback,
+            "back": self._back,
+        }
+        if act in handlers:
+            return await handlers[act](intent)
+        return self._reply(intent, self._t(intent.language, "unknown"), ok=False)
+
+    # -- simple controls ---------------------------------------------------
+
+    async def _simple(self, intent: MusicIntent) -> MusicReply:
+        lang = intent.language
+        if intent.action == "stop" and intent.all_players:
+            res = await self._pb.stop_all()
+            text = (
+                self._t(lang, "stopped_all")
+                if res.ok and res.players
+                else (self._t(lang, "nothing_playing") if res.ok else res.message)
+            )
+            return self._reply(intent, text, ok=res.ok)
+        tgt = self._target(intent)
+        if not tgt.ok or tgt.player is None:
+            return (
+                self._ask_player(intent, tgt)
+                if tgt.outcome == "ambiguous"
+                else self._reply(intent, tgt.message, ok=False)
+            )
+        player = tgt.player
+        if intent.action == "next" and self.session.current:
+            self._mem.record_skip(
+                self.session.current, self.session.seconds_into_track()
+            )
+        res = await self._pb.simple(intent.action, player)
+        if not res.ok:
+            return self._reply(intent, res.message, ok=False)
+        self.session.player = player.entity_id
+        key = {
+            "pause": "paused",
+            "resume": "resumed",
+            "stop": "stopped",
+            "next": "next",
+            "previous": "previous",
+        }[intent.action]
+        text = (
+            res.message
+            if res.outcome == "already"
+            else self._t(lang, key, player=player.name)
+        )
+        return self._reply(intent, text, player=player.entity_id)
+
+    async def _volume(self, intent: MusicIntent) -> MusicReply:
+        tgt = self._target(intent)
+        if not tgt.ok or tgt.player is None:
+            return (
+                self._ask_player(intent, tgt)
+                if tgt.outcome == "ambiguous"
+                else self._reply(intent, tgt.message, ok=False)
+            )
+        res = await self._pb.volume(
+            tgt.player, level=intent.volume, delta=intent.volume_delta
+        )
+        if not res.ok:
+            return self._reply(intent, res.message, ok=False)
+        level = res.message.split()[-1].rstrip(".") if res.outcome == "done" else ""
+        text = (
+            res.message
+            if res.outcome == "sent"
+            else self._t(intent.language, "volume", level=level, player=tgt.player.name)
+        )
+        return self._reply(intent, text)
+
+    async def _flag(self, intent: MusicIntent) -> MusicReply:
+        tgt = self._target(intent)
+        if not tgt.ok or tgt.player is None:
+            return (
+                self._ask_player(intent, tgt)
+                if tgt.outcome == "ambiguous"
+                else self._reply(intent, tgt.message, ok=False)
+            )
+        on = bool(intent.flag)
+        res = await self._pb.flag(intent.action, on, tgt.player)
+        if not res.ok:
+            return self._reply(intent, res.message, ok=False)
+        state = (
+            ("on" if on else "off")
+            if intent.language == "en"
+            else ("uključeno" if on else "isključeno")
+        )
+        return self._reply(
+            intent,
+            self._t(
+                intent.language,
+                "flag",
+                kind=intent.action,
+                state=state,
+                player=tgt.player.name,
+            ),
+        )
+
+    # -- queue -------------------------------------------------------------
+
+    async def _queue_add(self, intent: MusicIntent) -> MusicReply:
+        item = await self._item_for(intent)
+        if isinstance(item, MusicReply):
+            return item
+        return await self._play_item(intent, item, enqueue="add")
+
+    async def _clear_queue(self, intent: MusicIntent) -> MusicReply:
+        tgt = self._target(intent)
+        if not tgt.ok or tgt.player is None:
+            return (
+                self._ask_player(intent, tgt)
+                if tgt.outcome == "ambiguous"
+                else self._reply(intent, tgt.message, ok=False)
+            )
+        queue = await self._pb.queue_of(tgt.player, 100)
+        if queue:
+            self.session.queue_snapshot = {
+                "player": tgt.player.entity_id,
+                "queue": queue,
+            }
+        res = await self._pb.clear_queue(tgt.player)
+        if not res.ok:
+            return self._reply(intent, res.message, ok=False)
+        return self._reply(
+            intent, self._t(intent.language, "queue_cleared", player=tgt.player.name)
+        )
+
+    async def _restore_queue(self, intent: MusicIntent) -> MusicReply:
+        snap = self.session.queue_snapshot
+        uris = _queue_uris(snap["queue"]) if snap else []
+        if not uris:
+            return self._reply(intent, self._t(intent.language, "no_queue"), ok=False)
+        player = next(
+            (p for p in self._pb.players() if p.entity_id == snap["player"]), None
+        )
+        if player is None:
+            return self._reply(intent, self._t(intent.language, "no_player"), ok=False)
+        for n, (uri, mtype) in enumerate(uris):
+            item = MusicItem(uri=uri, name=uri, media_type=mtype)
+            res = await self._pb.play(
+                item, player, enqueue="replace" if n == 0 else "add"
+            )
+            if not res.ok and n == 0:
+                return self._reply(intent, res.message, ok=False)
+        self.session.queue_snapshot = None
+        return self._reply(
+            intent, self._t(intent.language, "queue_restored", player=player.name)
+        )
+
+    async def _transfer(self, intent: MusicIntent) -> MusicReply:
+        if not intent.player:
+            return self._ask_player(
+                intent,
+                PlayResult(
+                    False,
+                    "ambiguous",
+                    candidates=[p for p in self._pb.players() if self._a.can_play(p)],
+                ),
+            )
+        tgt = self._pb.choose(intent.player)
+        if not tgt.ok or tgt.player is None:
+            return (
+                self._ask_player(intent, tgt)
+                if tgt.candidates
+                else self._reply(intent, tgt.message, ok=False)
+            )
+        playing = [
+            p
+            for p in self._pb.players()
+            if p.playing and p.entity_id != tgt.player.entity_id
+        ]
+        src = next(
+            (p for p in playing if p.entity_id == self.session.player), None
+        ) or (playing[0] if playing else None)
+        if src is None:
+            return self._reply(
+                intent, self._t(intent.language, "nothing_playing"), ok=False
+            )
+        res = await self._pb.transfer(src, tgt.player)
+        if not res.ok:
+            return self._reply(intent, res.message, ok=False)
+        self.session.player = tgt.player.entity_id
+        return self._reply(
+            intent, self._t(intent.language, "moved", player=tgt.player.name)
+        )
+
+    # -- feedback ----------------------------------------------------------
+
+    async def _feedback(self, intent: MusicIntent) -> MusicReply:
+        lang = intent.language
+        item = self._current_item()
+        if item is None:
+            return self._reply(intent, self._t(lang, "nothing_current"), ok=False)
+        if intent.action == "like":
+            target = item
+            if intent.media_type == "album" and item.album:
+                target = MusicItem(
+                    uri=item.uri,
+                    name=item.album,
+                    media_type="album",
+                    artists=item.artists,
+                )
+            self._mem.like(target)
+            return self._reply(intent, self._t(lang, "liked", what=target.label()))
+        if intent.action == "dislike":
+            self._mem.dislike(item)
+            tgt = self._pb.choose(None, self.session.player)
+            if tgt.ok and tgt.player is not None and tgt.player.playing:
+                await self._pb.simple("next", tgt.player)
+            return self._reply(intent, self._t(lang, "disliked", what=item.label()))
+        what = self._mem.block(item=item)
+        return self._reply(intent, self._t(lang, "blocked", what=what or item.label()))
+
+    async def _back(self, intent: MusicIntent) -> MusicReply:
+        item = self.session.previous()
+        if item is None:
+            return self._reply(
+                intent, self._t(intent.language, "no_previous"), ok=False
+            )
+        return await self._play_item(intent, item)
+
+    # -- recommending ------------------------------------------------------
+
+    async def _recommend(self, intent: MusicIntent) -> MusicReply:
+        picks = await self._rec.candidates(self.session, count=3, mood=intent.mood)
+        if not picks:
+            return self._reply(
+                intent,
+                self._t(intent.language, "not_found", q=intent.mood or ""),
+                ok=False,
+            )
+        self.session.pending = Pending(
+            "choose_item", options=[p.item for p in picks], intent=intent
+        )
+        opts = "; ".join(
+            f"{n}. {p.item.label()} ({p.why})" for n, p in enumerate(picks, 1)
+        )
+        return self._reply(
+            intent,
+            self._t(intent.language, "suggest", opts=opts),
+            asked=True,
+            options=[p.item.as_dict() for p in picks],
+        )
+
+    # -- playing -----------------------------------------------------------
+
+    async def _item_for(self, intent: MusicIntent) -> MusicItem | MusicReply:
+        """Return the item the intent names, or a reply that asks/explains."""
+        if intent.refers_previous and not (
+            intent.query or intent.artist or intent.album
+        ):
+            cur = self._current_item()
+            if cur is None:
+                return self._reply(
+                    intent, self._t(intent.language, "need_context"), asked=True
+                )
+            if intent.media_type == "album" and cur.album:
+                return MusicItem(
+                    uri=cur.uri, name=cur.album, media_type="album", artists=cur.artists
+                )
+            return cur
+        plan = build_plan(intent, self.session)
+        if plan.needs_context:
+            return self._reply(
+                intent, self._t(intent.language, "need_context"), asked=True
+            )
+        res = await self._search.run(plan)
+        if not res.items:
+            return self._not_found(intent, plan.provider, res.errors)
+        if res.ambiguous:
+            self.session.pending = Pending(
+                "choose_item", options=res.options, intent=intent
+            )
+            return self._reply(
+                intent,
+                self._t(intent.language, "which_item", opts=self._opts(res.options)),
+                asked=True,
+            )
+        return res.items[0]
+
+    def _not_found(
+        self, intent: MusicIntent, provider: str | None, errors: list[str]
+    ) -> MusicReply:
+        q = intent.query or intent.similar_to or intent.mood or intent.genre or ""
+        if provider:
+            src = _PROVIDER_NAME.get(provider, provider)
+            return self._reply(
+                intent,
+                self._t(intent.language, "not_found_src", q=q, src=src),
+                ok=False,
+            )
+        return self._reply(intent, self._t(intent.language, "not_found", q=q), ok=False)
+
+    async def _play(self, intent: MusicIntent) -> MusicReply:  # noqa: PLR0912
+        lang = intent.language
+        tgt = self._target(intent)
+        if not tgt.ok or tgt.player is None:
+            return (
+                self._ask_player(intent, tgt)
+                if tgt.outcome == "ambiguous" or tgt.candidates
+                else self._reply(intent, tgt.message, ok=False)
+            )
+        if intent.resume_last:
+            item = (
+                self.session.current
+                or self.session.previous()
+                or self._last_from_memory()
+            )
+            if item is None:
+                return self._reply(intent, self._t(lang, "nothing_current"), ok=False)
+            return await self._play_item(intent, item, tgt.player)
+        if intent.enqueue and intent.refers_previous and not intent.query:
+            cur = self._current_item()
+            if cur is None:
+                return self._reply(intent, self._t(lang, "need_context"), asked=True)
+            return await self._play_item(
+                intent, cur, tgt.player, enqueue=intent.enqueue
+            )
+        plan = build_plan(intent, self.session)
+        if plan.needs_context:
+            return self._reply(intent, self._t(lang, "need_context"), asked=True)
+        if not plan.queries:
+            picks = await self._rec.candidates(self.session, count=1, mood=intent.mood)
+            if not picks:
+                return self._reply(intent, self._t(lang, "not_found", q=""), ok=False)
+            return await self._play_item(
+                intent, picks[0].item, tgt.player, why=picks[0].why
+            )
+        res = await self._search.run(plan)
+        if not res.items:
+            return self._not_found(intent, plan.provider, res.errors)
+        if res.ambiguous:
+            self.session.pending = Pending(
+                "choose_item", options=res.options, intent=intent
+            )
+            return self._reply(
+                intent,
+                self._t(lang, "which_item", opts=self._opts(res.options)),
+                asked=True,
+            )
+        item = res.items[0]
+        if plan.radio_of:
+            item = next((i for i in res.items if i.media_type == "artist"), item)
+        offered = [
+            i for i in res.items if i.media_type == "album" and i.uri != item.uri
+        ][:3]
+        self.session.offered = offered
+        why = ""
+        if item.reasons and (intent.mood or intent.surprise or intent.energy):
+            why = ", ".join(item.reasons)
+        if plan.notes and intent.energy:
+            why = (why + "; " if why else "") + plan.notes[0]
+        return await self._play_item(
+            intent,
+            item,
+            tgt.player,
+            radio=bool(plan.radio_of),
+            why=why,
+            offer=intent.artist is not None
+            and item.media_type == "artist"
+            and not intent.refers_previous,
+        )
+
+    def _last_from_memory(self) -> MusicItem | None:
+        for m in self._mem._m.recall("", tags=["music", "play"], limit=1):  # noqa: SLF001
+            uri = m.data.get("uri", "")
+            if uri and not uri.startswith("heard://"):
+                return MusicItem(
+                    uri=uri,
+                    name=m.data.get("name", uri),
+                    media_type=m.data.get("type", "track"),
+                    artists=[m.data["artist"]] if m.data.get("artist") else [],
+                )
+        return None
+
+    async def _play_item(
+        self,
+        intent: MusicIntent,
+        item: MusicItem,
+        player: PlayerInfo | None = None,
+        *,
+        enqueue: str | None = None,
+        radio: bool = False,
+        why: str = "",
+        offer: bool = False,
+    ) -> MusicReply:
+        lang = intent.language
+        if player is None:
+            tgt = self._target(intent)
+            if not tgt.ok or tgt.player is None:
+                return (
+                    self._ask_player(intent, tgt)
+                    if tgt.candidates
+                    else self._reply(intent, tgt.message, ok=False)
+                )
+            player = tgt.player
+        if intent.energy is None and intent.mood is None:
+            pass
+        res = await self._pb.play(
+            item, player, enqueue=enqueue or intent.enqueue, radio=radio
+        )
+        if not res.ok:
+            return self._reply(
+                intent,
+                res.message or self._t(lang, "not_playing", msg=res.outcome),
+                ok=False,
+            )
+        if res.outcome == "queued":
+            return self._reply(
+                intent, self._t(lang, "queued", player=player.name, what=item.label())
+            )
+        self.session.played(item, player.entity_id)
+        self._mem.record_play(item, player.entity_id)
+        text = self._t(lang, "playing", what=item.label(), player=player.name)
+        if why:
+            text += self._t(lang, "why", why=why)
+        if offer and self.session.offered:
+            text += self._t(lang, "offer_albums", opts=self._opts(self.session.offered))
+        return self._reply(intent, text, item=item.as_dict(), player=player.entity_id)
+
+
+def _queue_uris(queue: dict[str, Any]) -> list[tuple[str, str]]:
+    """Pull (uri, media_type) pairs out of a ``get_queue`` answer."""
+    out: list[tuple[str, str]] = []
+    for raw in queue.get("items") or queue.get("queue_items") or []:
+        media = (
+            raw.get("media_item") if isinstance(raw.get("media_item"), dict) else raw
+        )
+        uri = media.get("uri") or raw.get("uri")
+        if uri:
+            out.append((str(uri), str(media.get("media_type") or "track")))
+    return out
