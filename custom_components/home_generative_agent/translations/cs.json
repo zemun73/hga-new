@@ -455,7 +455,16 @@
             "primary_model": "Hlavní model",
             "fallback_model": "Záložní model",
             "max_actions_per_hour": "Nejvíce akcí za hodinu",
-            "skip_connection_test": "Přeskočit test připojení"
+            "skip_connection_test": "Přeskočit test připojení",
+            "env_pm25": "Vnitřní senzor PM2.5",
+            "env_outdoor_pm25": "Venkovní senzor PM2.5",
+            "env_temperature": "Vnitřní senzor teploty",
+            "env_humidity": "Vnitřní senzor vlhkosti",
+            "env_purifier": "Čistička vzduchu",
+            "env_purifier_owner": "Přepínač převzetí čističky",
+            "env_purifier_lease": "Přepínač ručního ovládání čističky",
+            "env_humidifier": "Zvlhčovač",
+            "env_climate": "Klimatizace"
           },
           "data_description": {
             "opencode_url": "URL serveru aplikace (její volba „OpenCode server URL“), bez cesty.",
@@ -463,7 +472,12 @@
             "primary_model": "Model OpenCode: iceman-free, nebo poskytovatel/model pro libovolného poskytovatele připojeného v aplikaci OpenCode (např. placeného). Akce hga_opencode_models je vypíše.",
             "fallback_model": "Použije se, když je hlavní model vytížený nebo nedostupný, např. big-pickle. Prázdné = žádný.",
             "max_actions_per_hour": "Tool Gateway odmítne další akce ve stejné hodině.",
-            "skip_connection_test": "Uložit bez kontaktování OpenCode (např. když k němu Home Assistant zatím nemá přístup)."
+            "skip_connection_test": "Uložit bez kontaktování OpenCode (např. když k němu Home Assistant zatím nemá přístup).",
+            "env_pm25": "Kvalita vzduchu: HGA NEW podle této hodnoty nastavuje rychlost čističky (vypnuto pod 10 µg/m³ po 10 minut, 33 % od 10, 66 % od 25, 100 % od 50).",
+            "env_purifier_owner": "input_boolean. HGA NEW ovládá čističku jen když je zapnutý; vypnutý = jen doporučení. Prázdné: jen doporučení.",
+            "env_purifier_lease": "input_boolean zapnutý, když čističku ovládáte ručně; HGA NEW ji pak nechá být.",
+            "env_humidifier": "Jen čtení (aktuální vlhkost, pokud není nastaven senzor vlhkosti); HGA NEW doporučuje, ale nikdy jej nepřepíná.",
+            "env_climate": "Jen čtení; HGA NEW doporučuje, ale nikdy ji nepřepíná."
           }
         },
         "reconfigure": {
@@ -475,7 +489,16 @@
             "primary_model": "Hlavní model",
             "fallback_model": "Záložní model",
             "max_actions_per_hour": "Nejvíce akcí za hodinu",
-            "skip_connection_test": "Přeskočit test připojení"
+            "skip_connection_test": "Přeskočit test připojení",
+            "env_pm25": "Vnitřní senzor PM2.5",
+            "env_outdoor_pm25": "Venkovní senzor PM2.5",
+            "env_temperature": "Vnitřní senzor teploty",
+            "env_humidity": "Vnitřní senzor vlhkosti",
+            "env_purifier": "Čistička vzduchu",
+            "env_purifier_owner": "Přepínač převzetí čističky",
+            "env_purifier_lease": "Přepínač ručního ovládání čističky",
+            "env_humidifier": "Zvlhčovač",
+            "env_climate": "Klimatizace"
           },
           "data_description": {
             "opencode_url": "URL serveru aplikace (její volba „OpenCode server URL“), bez cesty.",
@@ -483,7 +506,12 @@
             "primary_model": "Model OpenCode: iceman-free, nebo poskytovatel/model pro libovolného poskytovatele připojeného v aplikaci OpenCode (např. placeného). Akce hga_opencode_models je vypíše.",
             "fallback_model": "Použije se, když je hlavní model vytížený nebo nedostupný, např. big-pickle. Prázdné = žádný.",
             "max_actions_per_hour": "Tool Gateway odmítne další akce ve stejné hodině.",
-            "skip_connection_test": "Uložit bez kontaktování OpenCode (např. když k němu Home Assistant zatím nemá přístup)."
+            "skip_connection_test": "Uložit bez kontaktování OpenCode (např. když k němu Home Assistant zatím nemá přístup).",
+            "env_pm25": "Kvalita vzduchu: HGA NEW podle této hodnoty nastavuje rychlost čističky (vypnuto pod 10 µg/m³ po 10 minut, 33 % od 10, 66 % od 25, 100 % od 50).",
+            "env_purifier_owner": "input_boolean. HGA NEW ovládá čističku jen když je zapnutý; vypnutý = jen doporučení. Prázdné: jen doporučení.",
+            "env_purifier_lease": "input_boolean zapnutý, když čističku ovládáte ručně; HGA NEW ji pak nechá být.",
+            "env_humidifier": "Jen čtení (aktuální vlhkost, pokud není nastaven senzor vlhkosti); HGA NEW doporučuje, ale nikdy jej nepřepíná.",
+            "env_climate": "Jen čtení; HGA NEW doporučuje, ale nikdy ji nepřepíná."
           }
         }
       }

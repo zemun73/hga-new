@@ -455,7 +455,16 @@
             "primary_model": "Primary model",
             "fallback_model": "Fallback model",
             "max_actions_per_hour": "Most actions per hour",
-            "skip_connection_test": "Skip connection test"
+            "skip_connection_test": "Skip connection test",
+            "env_pm25": "Indoor PM2.5 sensor",
+            "env_outdoor_pm25": "Outdoor PM2.5 sensor",
+            "env_temperature": "Indoor temperature sensor",
+            "env_humidity": "Indoor humidity sensor",
+            "env_purifier": "Air purifier",
+            "env_purifier_owner": "Purifier ownership switch",
+            "env_purifier_lease": "Purifier manual-lease switch",
+            "env_humidifier": "Humidifier",
+            "env_climate": "Air conditioner"
           },
           "data_description": {
             "opencode_url": "The app's server URL (its \"OpenCode server URL\" option), without a path.",
@@ -463,7 +472,12 @@
             "primary_model": "OpenCode model: iceman-free, or provider/model for any provider connected in the OpenCode app (e.g. a paid one). The hga_opencode_models action lists them.",
             "fallback_model": "Used when the primary is busy or unavailable, e.g. big-pickle. Empty for none.",
             "max_actions_per_hour": "The Tool Gateway refuses further actions in the same hour.",
-            "skip_connection_test": "Save without contacting OpenCode (for example while Home Assistant cannot reach it yet)."
+            "skip_connection_test": "Save without contacting OpenCode (for example while Home Assistant cannot reach it yet).",
+            "env_pm25": "Air quality: HGA NEW sets the purifier speed from this reading (off below 10 µg/m³ for 10 minutes, 33 % from 10, 66 % from 25, 100 % from 50).",
+            "env_purifier_owner": "An input_boolean. HGA NEW switches the purifier only while it is on; off, it only recommends. Empty: recommend only.",
+            "env_purifier_lease": "An input_boolean that is on while you control the purifier by hand; HGA NEW then leaves it alone.",
+            "env_humidifier": "Read only (current humidity when no humidity sensor is set); HGA NEW recommends but never switches it.",
+            "env_climate": "Read only; HGA NEW recommends but never switches it."
           }
         },
         "reconfigure": {
@@ -475,7 +489,16 @@
             "primary_model": "Primary model",
             "fallback_model": "Fallback model",
             "max_actions_per_hour": "Most actions per hour",
-            "skip_connection_test": "Skip connection test"
+            "skip_connection_test": "Skip connection test",
+            "env_pm25": "Indoor PM2.5 sensor",
+            "env_outdoor_pm25": "Outdoor PM2.5 sensor",
+            "env_temperature": "Indoor temperature sensor",
+            "env_humidity": "Indoor humidity sensor",
+            "env_purifier": "Air purifier",
+            "env_purifier_owner": "Purifier ownership switch",
+            "env_purifier_lease": "Purifier manual-lease switch",
+            "env_humidifier": "Humidifier",
+            "env_climate": "Air conditioner"
           },
           "data_description": {
             "opencode_url": "The app's server URL (its \"OpenCode server URL\" option), without a path.",
@@ -483,7 +506,12 @@
             "primary_model": "OpenCode model: iceman-free, or provider/model for any provider connected in the OpenCode app (e.g. a paid one). The hga_opencode_models action lists them.",
             "fallback_model": "Used when the primary is busy or unavailable, e.g. big-pickle. Empty for none.",
             "max_actions_per_hour": "The Tool Gateway refuses further actions in the same hour.",
-            "skip_connection_test": "Save without contacting OpenCode (for example while Home Assistant cannot reach it yet)."
+            "skip_connection_test": "Save without contacting OpenCode (for example while Home Assistant cannot reach it yet).",
+            "env_pm25": "Air quality: HGA NEW sets the purifier speed from this reading (off below 10 µg/m³ for 10 minutes, 33 % from 10, 66 % from 25, 100 % from 50).",
+            "env_purifier_owner": "An input_boolean. HGA NEW switches the purifier only while it is on; off, it only recommends. Empty: recommend only.",
+            "env_purifier_lease": "An input_boolean that is on while you control the purifier by hand; HGA NEW then leaves it alone.",
+            "env_humidifier": "Read only (current humidity when no humidity sensor is set); HGA NEW recommends but never switches it.",
+            "env_climate": "Read only; HGA NEW recommends but never switches it."
           }
         }
       }

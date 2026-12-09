@@ -13,6 +13,8 @@ from homeassistant.config_entries import (
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.selector import (
     BooleanSelector,
+    EntitySelector,
+    EntitySelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     NumberSelectorMode,
@@ -31,6 +33,7 @@ from ..hga_new.config import (  # noqa: TID252
     DEFAULT_FALLBACK_MODEL,
     DEFAULT_MAX_ACTIONS_PER_HOUR,
     DEFAULT_PRIMARY_MODEL,
+    ENV_FIELDS,
     MAX_ACTIONS_PER_HOUR_LIMIT,
     SUBENTRY_TYPE_HGA_NEW,
 )
@@ -42,6 +45,17 @@ from ..hga_new.model_router import (  # noqa: TID252
 )
 
 TITLE = "HGA NEW (ICEMAN / OpenCode)"
+_ENV_DOMAINS: dict[str, list[str]] = {
+    "env_pm25": ["sensor"],
+    "env_outdoor_pm25": ["sensor"],
+    "env_temperature": ["sensor"],
+    "env_humidity": ["sensor"],
+    "env_purifier": ["fan"],
+    "env_purifier_owner": ["input_boolean"],
+    "env_purifier_lease": ["input_boolean"],
+    "env_humidifier": ["humidifier"],
+    "env_climate": ["climate"],
+}
 _MIN_PASSWORD = 16  # the OpenCode app requires 16-256 characters
 
 
@@ -78,6 +92,12 @@ def _schema(defaults: dict[str, Any], *, has_password: bool) -> vol.Schema:
                     mode=NumberSelectorMode.BOX,
                 )
             ),
+            **{
+                vol.Optional(
+                    key, description={"suggested_value": defaults.get(key)}
+                ): EntitySelector(EntitySelectorConfig(domain=_ENV_DOMAINS[key]))
+                for key in ENV_FIELDS
+            },
             vol.Optional(CONF_SKIP_CONNECTION_TEST, default=False): BooleanSelector(),
         }
     )
@@ -120,6 +140,8 @@ class HgaNewSubentryFlow(ConfigSubentryFlow):
         stored = dict(current.data) if current is not None else {}
         if user_input is not None:
             data = {**stored, **user_input}
+            for key in ENV_FIELDS:  # a cleared entity field is absent
+                data[key] = user_input.get(key) or None
             data[CONF_OPENCODE_URL] = str(data[CONF_OPENCODE_URL]).strip().rstrip("/")
             data[CONF_MAX_ACTIONS_PER_HOUR] = int(data[CONF_MAX_ACTIONS_PER_HOUR])
             if not user_input.get(CONF_OPENCODE_PASSWORD):

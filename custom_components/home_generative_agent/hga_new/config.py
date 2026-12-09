@@ -26,3 +26,26 @@ SERVICE_KILL_SWITCH = "hga_kill_switch"
 SERVICE_SET_MODE = "hga_set_mode"
 SERVICE_STATUS = "hga_status"
 SERVICE_OPENCODE_MODELS = "hga_opencode_models"
+
+# Environmental Intelligence (all optional entity ids)
+CONF_ENV_PM25 = "env_pm25"
+CONF_ENV_OUTDOOR_PM25 = "env_outdoor_pm25"
+CONF_ENV_TEMPERATURE = "env_temperature"
+CONF_ENV_HUMIDITY = "env_humidity"
+CONF_ENV_PURIFIER = "env_purifier"
+CONF_ENV_PURIFIER_OWNER = "env_purifier_owner"
+CONF_ENV_PURIFIER_LEASE = "env_purifier_lease"
+CONF_ENV_HUMIDIFIER = "env_humidifier"
+CONF_ENV_CLIMATE = "env_climate"
+ENV_FIELDS = (
+    CONF_ENV_PM25,
+    CONF_ENV_OUTDOOR_PM25,
+    CONF_ENV_TEMPERATURE,
+    CONF_ENV_HUMIDITY,
+    CONF_ENV_PURIFIER,
+    CONF_ENV_PURIFIER_OWNER,
+    CONF_ENV_PURIFIER_LEASE,
+    CONF_ENV_HUMIDIFIER,
+    CONF_ENV_CLIMATE,
+)
+SERVICE_ENVIRONMENT = "hga_environment"

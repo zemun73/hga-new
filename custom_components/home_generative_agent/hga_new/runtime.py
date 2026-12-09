@@ -33,7 +33,9 @@ from .config import (
     DEFAULT_FALLBACK_MODEL,
     DEFAULT_MAX_ACTIONS_PER_HOUR,
     DEFAULT_PRIMARY_MODEL,
+    ENV_FIELDS,
     SERVICE_APPROVE,
+    SERVICE_ENVIRONMENT,
     SERVICE_ICEMAN_RUN,
     SERVICE_KILL_SWITCH,
     SERVICE_OPENCODE_MODELS,
@@ -44,6 +46,7 @@ from .config import (
     STATE_STORAGE_VERSION,
     SUBENTRY_TYPE_HGA_NEW,
 )
+from .environment import EnvEntities, EnvironmentEngine
 from .gateway import AuditLog, ToolGateway, ToolPolicy
 from .iceman import IcemanAgent, IcemanResult, IcemanTask, OpenCodeClient
 from .model_router import AiohttpTransport, ModelRouter, ProviderError, QuotaTracker
@@ -73,6 +76,7 @@ class HgaNewRuntime:
     agent: IcemanAgent
     store: Store
     opencode_url: str
+    environment: EnvironmentEngine | None = None
     last_task: dict[str, Any] | None = None
     listeners: list[Callable[[], None]] = field(default_factory=list)
 
@@ -97,6 +101,11 @@ class HgaNewRuntime:
             "quota": self.router.quota.snapshot(),
             "pending_approvals": self.gateway.pending_approvals(),
             "last_task": self.last_task,
+            "environment": (
+                self.environment.last.as_dict()
+                if self.environment and self.environment.last
+                else None
+            ),
         }
 
 
@@ -220,6 +229,12 @@ async def async_setup_hga_new(
         store=store,
         opencode_url=url,
     )
+    env = EnvEntities(**{k.removeprefix("env_"): data.get(k) for k in ENV_FIELDS})
+    if env.pm25 or env.purifier:
+        runtime.environment = EnvironmentEngine(hass, env, gateway, audit)
+        runtime.environment.listeners.append(runtime.notify)
+        runtime.environment.async_start()
+        entry.async_on_unload(runtime.environment.async_stop)
     holder["rt"] = runtime
     LOGGER.info(
         "HGA NEW started (%s mode, models: %s)",
@@ -312,6 +327,14 @@ def _register_services(  # noqa: PLR0915 - one handler per service
     async def status(_: ServiceCall) -> ServiceResponse:
         return runtime().status()
 
+    async def environment(call: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        if rt.environment is None:
+            msg = "No air-quality entities are set in HGA NEW."
+            raise HomeAssistantError(msg)
+        decision = await rt.environment.async_evaluate(act=call.data["act"])
+        return decision.as_dict()
+
     async def opencode_models(_: ServiceCall) -> ServiceResponse:
         rt = runtime()
         try:
@@ -352,6 +375,12 @@ def _register_services(  # noqa: PLR0915 - one handler per service
         vol.Schema({vol.Required("mode"): vol.In(["observe", "execute"])}),
     )
     reg(SERVICE_STATUS, status, vol.Schema({}), SupportsResponse.ONLY)
+    reg(
+        SERVICE_ENVIRONMENT,
+        environment,
+        vol.Schema({vol.Optional("act", default=False): cv.boolean}),
+        SupportsResponse.ONLY,
+    )
     reg(
         SERVICE_OPENCODE_MODELS,
         opencode_models,

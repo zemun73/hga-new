@@ -455,7 +455,16 @@
             "primary_model": "主模型",
             "fallback_model": "备用模型",
             "max_actions_per_hour": "每小时最多操作数",
-            "skip_connection_test": "跳过连接测试"
+            "skip_connection_test": "跳过连接测试",
+            "env_pm25": "室内 PM2.5 传感器",
+            "env_outdoor_pm25": "室外 PM2.5 传感器",
+            "env_temperature": "室内温度传感器",
+            "env_humidity": "室内湿度传感器",
+            "env_purifier": "空气净化器",
+            "env_purifier_owner": "净化器接管开关",
+            "env_purifier_lease": "净化器手动控制开关",
+            "env_humidifier": "加湿器",
+            "env_climate": "空调"
           },
           "data_description": {
             "opencode_url": "应用的服务器 URL（其“OpenCode server URL”选项），不含路径。",
@@ -463,7 +472,12 @@
             "primary_model": "OpenCode 模型：iceman-free，或 OpenCode 应用中已连接的任意提供方的 提供方/模型（例如付费模型）。hga_opencode_models 操作会列出它们。",
             "fallback_model": "主模型繁忙或不可用时使用，例如 big-pickle。留空表示不使用。",
             "max_actions_per_hour": "同一小时内超出后，Tool Gateway 将拒绝更多操作。",
-            "skip_connection_test": "不联系 OpenCode 直接保存（例如 Home Assistant 暂时无法访问它时）。"
+            "skip_connection_test": "不联系 OpenCode 直接保存（例如 Home Assistant 暂时无法访问它时）。",
+            "env_pm25": "空气质量：HGA NEW 根据该读数设置净化器转速（低于 10 µg/m³ 持续 10 分钟则关闭，10 起 33 %，25 起 66 %，50 起 100 %）。",
+            "env_purifier_owner": "一个 input_boolean。仅在其开启时 HGA NEW 才控制净化器；关闭时只给出建议。留空：只给建议。",
+            "env_purifier_lease": "手动控制净化器时开启的 input_boolean；此时 HGA NEW 不会干预。",
+            "env_humidifier": "只读（未设置湿度传感器时读取当前湿度）；HGA NEW 只给建议，从不开关它。",
+            "env_climate": "只读；HGA NEW 只给建议，从不开关它。"
           }
         },
         "reconfigure": {
@@ -475,7 +489,16 @@
             "primary_model": "主模型",
             "fallback_model": "备用模型",
             "max_actions_per_hour": "每小时最多操作数",
-            "skip_connection_test": "跳过连接测试"
+            "skip_connection_test": "跳过连接测试",
+            "env_pm25": "室内 PM2.5 传感器",
+            "env_outdoor_pm25": "室外 PM2.5 传感器",
+            "env_temperature": "室内温度传感器",
+            "env_humidity": "室内湿度传感器",
+            "env_purifier": "空气净化器",
+            "env_purifier_owner": "净化器接管开关",
+            "env_purifier_lease": "净化器手动控制开关",
+            "env_humidifier": "加湿器",
+            "env_climate": "空调"
           },
           "data_description": {
             "opencode_url": "应用的服务器 URL（其“OpenCode server URL”选项），不含路径。",
@@ -483,7 +506,12 @@
             "primary_model": "OpenCode 模型：iceman-free，或 OpenCode 应用中已连接的任意提供方的 提供方/模型（例如付费模型）。hga_opencode_models 操作会列出它们。",
             "fallback_model": "主模型繁忙或不可用时使用，例如 big-pickle。留空表示不使用。",
             "max_actions_per_hour": "同一小时内超出后，Tool Gateway 将拒绝更多操作。",
-            "skip_connection_test": "不联系 OpenCode 直接保存（例如 Home Assistant 暂时无法访问它时）。"
+            "skip_connection_test": "不联系 OpenCode 直接保存（例如 Home Assistant 暂时无法访问它时）。",
+            "env_pm25": "空气质量：HGA NEW 根据该读数设置净化器转速（低于 10 µg/m³ 持续 10 分钟则关闭，10 起 33 %，25 起 66 %，50 起 100 %）。",
+            "env_purifier_owner": "一个 input_boolean。仅在其开启时 HGA NEW 才控制净化器；关闭时只给出建议。留空：只给建议。",
+            "env_purifier_lease": "手动控制净化器时开启的 input_boolean；此时 HGA NEW 不会干预。",
+            "env_humidifier": "只读（未设置湿度传感器时读取当前湿度）；HGA NEW 只给建议，从不开关它。",
+            "env_climate": "只读；HGA NEW 只给建议，从不开关它。"
           }
         }
       }

@@ -49,6 +49,7 @@ SERVICES = (
     "hga_set_mode",
     "hga_status",
     "hga_opencode_models",
+    "hga_environment",
 )
 
 
@@ -480,3 +481,42 @@ async def test_paid_model_and_model_list(hass: HomeAssistant, opencode, lamp) ->
     assert res["status"] == "uspesno"
     assert res["model"] == "opencode/opencode-go/kimi-k2"
     assert opencode["refs"][-1] == {"id": "kimi-k2", "providerID": "opencode-go"}
+
+
+async def test_environment_service_and_sensor(hass: HomeAssistant, opencode) -> None:
+    hass.states.async_set("sensor.pm25", "167")
+    hass.states.async_set(
+        "fan.air_purifier", "on", {"percentage": 100, "preset_mode": "Manual"}
+    )
+    hass.states.async_set("input_boolean.owner", "off")
+    entry = make_entry(
+        hass,
+        opencode["url"],
+        env_pm25="sensor.pm25",
+        env_purifier="fan.air_purifier",
+        env_purifier_owner="input_boolean.owner",
+    )
+    rt = await async_setup_hga_new(hass, entry)
+    assert rt.environment is not None
+    d = await hass.services.async_call(
+        DOMAIN, "hga_environment", {}, blocking=True, return_response=True
+    )
+    assert d["pm25"] == 167
+    assert d["air"] == "hazardous"
+    assert d["control"] == "recommend"
+    status = await hass.services.async_call(
+        DOMAIN, "hga_status", {}, blocking=True, return_response=True
+    )
+    assert status["environment"]["purifier_target"] == 100
+    rt.environment.async_stop()
+
+
+async def test_environment_service_without_entities(
+    hass: HomeAssistant, opencode
+) -> None:
+    entry = make_entry(hass, opencode["url"])
+    await async_setup_hga_new(hass, entry)
+    with pytest.raises(HomeAssistantError, match="No air-quality"):
+        await hass.services.async_call(
+            DOMAIN, "hga_environment", {}, blocking=True, return_response=True
+        )

@@ -359,7 +359,9 @@ class ToolGateway:
         if attr is not None and value is not None:
             have = st.attributes.get(attr)
             if isinstance(value, (int, float)) and isinstance(have, (int, float)):
-                return abs(float(have) - float(value)) < 0.51  # noqa: PLR2004
+                # Devices round to their own step (66 -> 66.67 on 3 speeds).
+                tolerance = 2.0 if attr == "percentage" else 0.51
+                return abs(float(have) - float(value)) <= tolerance
             return have == value
         return True
 

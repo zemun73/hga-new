@@ -535,3 +535,17 @@ hga_opencode_models:
     List the models the OpenCode app offers (free and paid, from every provider
     connected there), to pick HGA NEW's primary and fallback model. Use the
     "model" value, for example opencode-go/kimi-k2.
+
+hga_environment:
+  name: HGA NEW - air and climate
+  description: >-
+    Evaluate indoor air now: PM2.5, outdoor PM2.5, humidity, temperature, the
+    purifier speed the rules call for, whether HGA NEW controls the purifier
+    (ownership flag on, no manual lease) or only recommends, and advice.
+  fields:
+    act:
+      name: Act
+      description: Also apply the purifier change when HGA NEW is allowed to (the minute loop does this anyway).
+      default: false
+      selector:
+        boolean:
