@@ -679,3 +679,59 @@ def test_monitor_learns_full_plays_and_early_skips_without_a_command(hass) -> No
     assert taste.play_count("X") == 1
     mon.observe(CAMBRIDGE, None, st("C"))  # B lasted < 30 s, not our command
     assert taste._tagged("skip")
+
+
+async def test_voice_takes_only_clear_music_sentences(hass, ma) -> None:
+    agent, *_ = build(hass)
+    assert agent.wants("pusti Dire Straits")
+    assert agent.wants("play something relaxing")
+    assert not agent.wants("pojačaj")  # nothing is playing: not about music
+    assert not agent.wants("ugasi svetlo u kuhinji")
+    assert not agent.wants("kolika je temperatura")
+    ma.set_player(CAMBRIDGE, "playing")
+    assert agent.wants("pojačaj")
+    assert agent.wants("sledeća")
+    assert not agent.wants("ugasi svetlo u kuhinji")
+
+
+async def test_conversation_hook_answers_music_and_passes_the_rest(hass, ma) -> None:
+    from types import SimpleNamespace
+
+    from homeassistant.components import conversation
+    from homeassistant.helpers import intent
+
+    from custom_components.home_generative_agent.conversation import (
+        HGAConversationEntity,
+    )
+
+    agent, *_ = build(hass)
+    notified: list[int] = []
+    rt = SimpleNamespace(music=agent, notify=lambda: notified.append(1))
+    fake = SimpleNamespace(
+        entry=SimpleNamespace(runtime_data=SimpleNamespace(hga_new=rt))
+    )
+
+    def turn(text):
+        return SimpleNamespace(text=text, conversation_id="c1", language="sr")
+
+    resp = intent.IntentResponse(language="sr")
+    out = await HGAConversationEntity._async_music_turn(
+        fake, turn("pusti Dire Straits na cambridge-u"), resp
+    )
+    assert isinstance(out, conversation.ConversationResult)
+    assert "Puštam" in resp.speech["plain"]["speech"]
+    assert ma.played()
+    assert notified
+    other = await HGAConversationEntity._async_music_turn(
+        fake, turn("ugasi svetlo u kuhinji"), intent.IntentResponse(language="sr")
+    )
+    assert other is None
+    off = SimpleNamespace(
+        entry=SimpleNamespace(runtime_data=SimpleNamespace(hga_new=None))
+    )
+    assert (
+        await HGAConversationEntity._async_music_turn(
+            off, turn("pusti Dire Straits"), intent.IntentResponse(language="sr")
+        )
+        is None
+    )

@@ -14,6 +14,7 @@ sobu" answers it. Replies are short and in the language of the request.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -103,6 +104,26 @@ _T: dict[str, dict[str, str]] = {
         "offer_albums": " Want an album? {opts}",
         "why": " ({why})",
     },
+}
+_MUSIC_WORDS = (
+    r"\b(pusti|zasviraj|pustaj|muzik\w*|pesm\w*|pesama|album\w*|plejer\w*|"
+    r"play|music|song|songs|track|playlist|plejlist\w*|radio|cambr\w*|kembridz|"
+    r"deezer|youtube|jutjub\w*)\b"
+)
+_CONTROLS = {
+    "pause",
+    "resume",
+    "stop",
+    "next",
+    "previous",
+    "volume",
+    "shuffle",
+    "repeat",
+    "like",
+    "dislike",
+    "block",
+    "back",
+    "queue_add",
 }
 _PROVIDER_NAME = {
     "deezer": "Deezer",
@@ -209,6 +230,27 @@ class MusicAgent:
         )
 
     # -- entry point -------------------------------------------------------
+
+    def wants(self, text: str) -> bool:
+        """
+        Return whether a spoken sentence is clearly for the music assistant.
+
+        Music words ("pusti", "muziku", "play", "plejer"...) always qualify.
+        Bare controls ("pojačaj", "sledeća", "stop", "ne sviđa mi se") qualify
+        only while some player is playing or a music question is open, so
+        "ugasi" or "pojačaj" about the house is never taken for music.
+        """
+        folded = fold(text)
+        pending = self.session.pending is not None and not self.session.expired
+        if pending:
+            return True
+        intent = parse(text, self._player_names())
+        if intent.action == "unknown":
+            return False
+        if re.search(_MUSIC_WORDS, folded):
+            return True
+        playing = any(p.playing for p in self._pb.players())
+        return playing and intent.action in _CONTROLS
 
     async def handle(self, text: str) -> MusicReply:
         """Handle one sentence."""

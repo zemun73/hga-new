@@ -2619,6 +2619,33 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
         await self._async_add_spoken_reply(chat_log, reply)
         return conversation.async_get_result_from_chat_log(user_input, chat_log)
 
+    async def _async_music_turn(
+        self,
+        user_input: conversation.ConversationInput,
+        intent_response: intent.IntentResponse,
+    ) -> conversation.ConversationResult | None:
+        """
+        Answer a clear music request with HGA NEW's music assistant.
+
+        Returns None (the normal LLM turn runs) when HGA NEW is not running or
+        the sentence is not clearly about music.
+        """
+        rt = getattr(self.entry.runtime_data, "hga_new", None)
+        agent = getattr(rt, "music", None)
+        if agent is None or not agent.wants(user_input.text):
+            return None
+        try:
+            reply = await agent.handle(user_input.text)
+        except Exception:
+            _LOGGER.exception("HGA NEW music turn failed; falling back to the LLM")
+            return None
+        rt.notify()
+        intent_response.async_set_speech(reply.text)
+        return conversation.ConversationResult(
+            response=intent_response,
+            conversation_id=user_input.conversation_id or ulid.ulid_now(),
+        )
+
     async def _async_handle_message(
         self,
         user_input: conversation.ConversationInput,
@@ -2692,6 +2719,11 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
             return conversation.ConversationResult(
                 response=intent_response, conversation_id=conversation_id
             )
+
+        if (
+            voice := await self._async_music_turn(user_input, intent_response)
+        ) is not None:
+            return voice
 
         speaker = await self._async_speaker(llm_context.device_id)
         thread_id, waiting_prompt = await self._async_turn_thread(
