@@ -536,3 +536,20 @@ async def test_stepped_purifier_runs_at_its_real_levels(hass, house) -> None:
     assert d.action == "purifier_75"
     sent = [c for c in house if c.service == "set_percentage"]
     assert sent[-1].data["percentage"] == 100
+
+
+async def test_configured_room_sensor_is_the_only_source(hass, devices) -> None:
+    # The IR T&H sensor is configured but down: the humidifier's own reading
+    # and the AC's own temperature are not used instead.
+    hass.states.async_set("sensor.hum", "unavailable")
+    hass.states.async_set("sensor.temp", "unavailable")
+    hass.states.async_set(
+        "climate.ac", "off", {"current_temperature": 18, "temperature": 24}
+    )
+    engine, _ = make_devices(hass, humidity="sensor.hum")
+    d = await engine.async_evaluate()
+    assert d.humidity is None
+    assert d.humidifier.control == "no_data"
+    assert d.climate.control == "no_data"
+    assert hass.states.get("humidifier.h").state == "off"
+    assert hass.states.get("climate.ac").state == "off"

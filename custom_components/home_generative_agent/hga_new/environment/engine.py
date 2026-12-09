@@ -229,10 +229,13 @@ class EnvironmentEngine:
         return _num(st.state) if st else None
 
     def _humidity(self) -> float | None:
-        value = self._value(self.entities.humidity)
-        if value is None and (hum := self._state(self.entities.humidifier)):
-            value = _num(hum.attributes.get("current_humidity"))
-        return value
+        # The configured room sensor is the only source (the user's choice,
+        # 2026-12-09: the IR T&H sensor). The humidifier's own reading, taken
+        # next to its mist, is used only when no sensor is configured.
+        if self.entities.humidity:
+            return self._value(self.entities.humidity)
+        hum = self._state(self.entities.humidifier)
+        return _num(hum.attributes.get("current_humidity")) if hum else None
 
     def _is_on(self, eid: str | None) -> bool:
         st = self._state(eid)
@@ -520,7 +523,7 @@ class EnvironmentEngine:
         if st is None:
             return out
         indoor = d.temperature
-        if indoor is None:
+        if indoor is None and not e.temperature:  # the sensor is the only source
             indoor = _num(st.attributes.get("current_temperature"))
         out.control = self._gate(e.climate_owner, e.climate_lease)
         if st.state in _BAD or indoor is None or d.outdoor_temperature is None:
