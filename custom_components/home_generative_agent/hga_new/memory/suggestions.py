@@ -1,5 +1,5 @@
 """
-Do not repeat ignored suggestions.
+Do not repeat ignored suggestions; a rejection fades after ``REJECT_TTL_S``.
 
 Every suggestion has a key. ``offer`` says whether it may be shown now: not
 when the user rejected it, not while it is on cooldown after being ignored
@@ -19,6 +19,8 @@ if TYPE_CHECKING:
 IGNORE_LIMIT = 3
 COOLDOWN_S = 7 * 24 * 3600
 MIN_GAP_S = 3600
+# A no is not for ever: circumstances change, so it holds for a long while only.
+REJECT_TTL_S = 30 * 24 * 3600
 
 
 @dataclass(slots=True)
@@ -27,7 +29,7 @@ class _State:
     ignored: int = 0
     last_offer: float | None = None
     suppressed_until: float = 0.0
-    rejected: bool = False
+    rejected_at: float | None = None
 
 
 class SuggestionTracker:
@@ -41,12 +43,18 @@ class SuggestionTracker:
     def _get(self, key: str) -> _State:
         return self._s.setdefault(key, _State())
 
+    def _is_rejected(self, st: _State) -> bool:
+        """Return True while a rejection is younger than ``REJECT_TTL_S``."""
+        return (
+            st.rejected_at is not None and self._clock() - st.rejected_at < REJECT_TTL_S
+        )
+
     def offer(self, key: str) -> bool:
         """Return True and count it when ``key`` may be suggested now."""
         st = self._get(key)
         now = self._clock()
         if (
-            st.rejected
+            self._is_rejected(st)
             or now < st.suppressed_until
             or (st.last_offer is not None and now - st.last_offer < MIN_GAP_S)
         ):
@@ -68,10 +76,11 @@ class SuggestionTracker:
         st = self._get(key)
         st.ignored = 0
         st.suppressed_until = 0.0
+        st.rejected_at = None  # taking it back after a no clears the no
 
     def rejected(self, key: str) -> None:
-        """Record that the user said no: never suggest it again."""
-        self._get(key).rejected = True
+        """Record that the user said no: do not suggest it for ``REJECT_TTL_S``."""
+        self._get(key).rejected_at = self._clock()
 
     def status(self) -> dict[str, dict[str, int | bool]]:
         """Return the state of every key (for the status view)."""
@@ -79,7 +88,7 @@ class SuggestionTracker:
             k: {
                 "offered": s.offered,
                 "ignored": s.ignored,
-                "rejected": s.rejected,
+                "rejected": self._is_rejected(s),
                 "suppressed": self._clock() < s.suppressed_until,
             }
             for k, s in self._s.items()

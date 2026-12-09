@@ -199,9 +199,12 @@ def test_ignored_suggestions_are_not_repeated() -> None:
     assert s.offer("open-window")
     s.accepted("open-window")
     s.rejected("never-this")
-    t[0] += 10**7
-    assert not s.offer("never-this")  # a "no" is permanent
+    t[0] += 10 * 24 * 3600
+    assert not s.offer("never-this")  # a "no" holds for a long while
     assert s.status()["never-this"]["rejected"] is True
+    t[0] += 30 * 24 * 3600
+    assert s.offer("never-this")  # but it is not for ever
+    assert s.status()["never-this"]["rejected"] is False
 
 
 async def test_memory_survives_a_restart(hass: HomeAssistant) -> None:

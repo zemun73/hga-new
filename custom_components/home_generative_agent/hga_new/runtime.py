@@ -74,6 +74,8 @@ from .memory import (
     MemoryStore,
     SuggestionTracker,
     WorkingMemory,
+    learned_notes,
+    suggestion_key,
 )
 from .model_router import AiohttpTransport, ModelRouter, ProviderError, QuotaTracker
 from .model_router.defaults import build_specs
@@ -567,13 +569,15 @@ def _remember_decision(
         return
     for p in rt.gateway.pending_approvals():
         if p.get("call_id") == call_id:
-            rt.ledger.record_decision(
-                call_id,
-                str(p.get("tool", "")),
-                list(p.get("entities") or []),
-                approved=approved,
-                by=by,
-            )
+            tool = str(p.get("tool", ""))
+            entities = list(p.get("entities") or [])
+            rt.ledger.record_decision(call_id, tool, entities, approved=approved, by=by)
+            for eid in entities:
+                key = suggestion_key(tool, eid)
+                if approved:
+                    rt.suggestions.accepted(key)
+                else:
+                    rt.suggestions.rejected(key)
             return
 
 
@@ -708,11 +712,17 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
 
     async def iceman_run(call: ServiceCall) -> ServiceResponse:
         rt = runtime()
+        entity_ids = list(call.data["entity_id"])
+        # The user's own notes first, then what the brain has learned.
+        notes = [
+            *call.data.get("notes", []),
+            *learned_notes(rt.memory, rt.knowledge, rt.suggestions, entity_ids),
+        ]
         task = IcemanTask(
             goal=call.data["goal"],
-            entity_ids=list(call.data["entity_id"]),
+            entity_ids=entity_ids,
             granted=PermissionLevel.CONTROLLED_EXECUTION,
-            notes=list(call.data.get("notes", [])),
+            notes=notes[:20],
             language=call.data.get("language"),
         )
         res = await rt.agent.async_run(task)

@@ -10,6 +10,7 @@ which is rewritten, not piled up, each time it runs.
 
 from __future__ import annotations
 
+import hashlib
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any
 
@@ -24,6 +25,15 @@ if TYPE_CHECKING:
 _GOOD = {ExecutionOutcome.VERIFIED.value, ExecutionOutcome.EXECUTED.value}
 _NOISE = {ExecutionOutcome.DRY_RUN.value}
 MIN_SAMPLES = 3
+
+
+def _feedback_key(text: str, by: str, about: str | None) -> str:
+    """Return a stable key so identical feedback is stored once."""
+    norm = " ".join(text.lower().split())
+    digest = hashlib.sha1(
+        f"{by}|{about or ''}|{norm}".encode(), usedforsecurity=False
+    ).hexdigest()[:16]
+    return f"feedback-{digest}"
 
 
 class ExecutionLedger:
@@ -85,6 +95,8 @@ class ExecutionLedger:
                 "approved": approved,
             },
             confidence=1.0,
+            # One answer per pending call, however often it is reported.
+            key=f"decision-{call_id}",
         )
 
     def record_feedback(
@@ -106,6 +118,8 @@ class ExecutionLedger:
             tags=["feedback", tag, *([f"about:{about}"] if about else [])],
             data={"positive": positive, "about": about},
             confidence=1.0,
+            # The same words from the same person about the same thing count once.
+            key=_feedback_key(text, by, about),
         )
 
     def rejected_before(self, tool: str, entity_id: str) -> int:
