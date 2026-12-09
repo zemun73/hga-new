@@ -54,7 +54,11 @@ _ENV_DOMAINS: dict[str, list[str]] = {
     "env_purifier_owner": ["input_boolean"],
     "env_purifier_lease": ["input_boolean"],
     "env_humidifier": ["humidifier"],
+    "env_humidifier_owner": ["input_boolean"],
+    "env_humidifier_lease": ["input_boolean"],
     "env_climate": ["climate"],
+    "env_climate_owner": ["input_boolean"],
+    "env_climate_lease": ["input_boolean"],
 }
 _MIN_PASSWORD = 16  # the OpenCode app requires 16-256 characters
 

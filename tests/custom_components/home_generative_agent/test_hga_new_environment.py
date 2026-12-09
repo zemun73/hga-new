@@ -274,3 +274,160 @@ async def test_timer_and_state_listener_start_and_stop(hass, house) -> None:
     assert engine.last is not None
     assert engine.last.pm25 == 31
     engine.async_stop()
+
+
+# --------------------------------------------------------------------------
+# Humidifier and climate (central brain controls them under ownership flags)
+# --------------------------------------------------------------------------
+
+from custom_components.home_generative_agent.hga_new.environment.policy import (  # noqa: E402
+    climate_target,
+    humidifier_should_run,
+)
+
+
+@pytest.mark.parametrize(
+    ("h", "on", "want"),
+    [
+        (None, False, None),
+        (35, False, True),
+        (42, False, False),
+        (42, True, True),
+        (47, True, False),
+    ],
+)
+def test_humidifier_policy(h, on, want) -> None:
+    assert humidifier_should_run(h, on, P) is want
+
+
+@pytest.mark.parametrize(
+    ("t", "mode", "want"),
+    [
+        (None, "heat", None),
+        (21.0, "off", "heat"),
+        (21.0, "heat", None),
+        (22.5, "heat", None),
+        (23.6, "heat", "off"),
+        (27.0, "off", "cool"),
+        (22.9, "cool", "off"),
+        (22.5, "off", None),
+    ],
+)
+def test_climate_policy(t, mode, want) -> None:
+    assert climate_target(t, mode, P) == want
+
+
+@pytest.fixture
+def devices(hass: HomeAssistant, house) -> list[ServiceCall]:
+    async def hum(call: ServiceCall) -> None:
+        house.append(call)
+        for eid in call.data["entity_id"]:
+            st = hass.states.get(eid)
+            attrs = dict(st.attributes)
+            new = st.state
+            if call.service == "turn_on":
+                new = "on"
+            elif call.service == "turn_off":
+                new = "off"
+            elif call.service == "set_humidity":
+                attrs["humidity"] = call.data["humidity"]
+            hass.states.async_set(eid, new, attrs)
+
+    async def clim(call: ServiceCall) -> None:
+        house.append(call)
+        for eid in call.data["entity_id"]:
+            st = hass.states.get(eid)
+            attrs = dict(st.attributes)
+            new = st.state
+            if call.service == "set_hvac_mode":
+                new = call.data["hvac_mode"]
+            else:
+                attrs["temperature"] = call.data["temperature"]
+            hass.states.async_set(eid, new, attrs)
+
+    for svc in ("turn_on", "turn_off", "set_humidity"):
+        hass.services.async_register("humidifier", svc, hum)
+    for svc in ("set_hvac_mode", "set_temperature"):
+        hass.services.async_register("climate", svc, clim)
+    hass.states.async_set(
+        "humidifier.h",
+        "off",
+        {
+            "current_humidity": 35,
+            "humidity": 50,
+            "min_humidity": 40,
+            "max_humidity": 70,
+        },
+    )
+    hass.states.async_set(
+        "climate.ac", "off", {"current_temperature": None, "temperature": 24}
+    )
+    hass.states.async_set("input_boolean.h_owner", "on")
+    hass.states.async_set("input_boolean.c_owner", "on")
+    return house
+
+
+async def test_brain_turns_humidifier_on_with_target(hass, devices) -> None:
+    engine, _ = make(
+        hass,
+        humidifier_owner="input_boolean.h_owner",
+        climate="climate.ac",
+        climate_owner="input_boolean.c_owner",
+    )
+    d = await engine.async_evaluate()
+    assert d.humidifier.control == "control"
+    assert d.humidifier.action == "humidifier_on"
+    assert d.humidifier.result == "verified"
+    st = hass.states.get("humidifier.h")
+    assert st.state == "on"
+    assert st.attributes["humidity"] == 45
+    # The AC has no temperature anywhere: never touched.
+    assert d.climate.control == "no_data"
+    assert hass.states.get("climate.ac").state == "off"
+
+
+async def test_humidifier_only_recommended_without_ownership(hass, devices) -> None:
+    hass.states.async_set("input_boolean.h_owner", "off")
+    engine, _ = make(hass, humidifier_owner="input_boolean.h_owner")
+    d = await engine.async_evaluate()
+    assert d.humidifier.control == "recommend"
+    assert d.humidifier.result == "recommended"
+    assert hass.states.get("humidifier.h").state == "off"
+
+
+async def test_brain_heats_when_cold_and_stops_when_warm(hass, devices) -> None:
+    clock = Clock()
+    hass.states.async_set("sensor.temp", "20.5")
+    engine, _ = make(
+        hass,
+        clock,
+        climate="climate.ac",
+        climate_owner="input_boolean.c_owner",
+        humidifier=None,
+    )
+    d = await engine.async_evaluate()
+    assert d.climate.action == "climate_heat"
+    assert d.climate.result == "verified"
+    st = hass.states.get("climate.ac")
+    assert st.state == "heat"
+    assert st.attributes["temperature"] == 22
+    hass.states.async_set("sensor.temp", "23.8")
+    clock.t += 200
+    d = await engine.async_evaluate()
+    assert d.climate.action == "climate_off"
+    assert hass.states.get("climate.ac").state == "off"
+
+
+async def test_climate_lease_holds(hass, devices) -> None:
+    hass.states.async_set("sensor.temp", "20.0")
+    hass.states.async_set("input_boolean.c_lease", "on")
+    engine, _ = make(
+        hass,
+        climate="climate.ac",
+        climate_owner="input_boolean.c_owner",
+        climate_lease="input_boolean.c_lease",
+        humidifier=None,
+    )
+    d = await engine.async_evaluate()
+    assert d.climate.control == "held"
+    assert hass.states.get("climate.ac").state == "off"

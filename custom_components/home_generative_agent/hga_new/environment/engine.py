@@ -14,9 +14,11 @@ and when indoor PM2.5 changes, it:
    when the ownership flag is on and no manual lease holds the purifier;
    otherwise it records the recommendation.
 
-Humidifier and climate are never switched: other automations own them; the
-engine only recommends (spec: do not change existing control systems
-without approval).
+Humidifier and climate follow the same rule as the purifier: each has its
+own ownership flag and manual lease, and the engine switches it only while
+its flag is on (the user's choice, 2026-12-09: the central brain, not
+separate automations, controls the devices). The climate is never touched
+without a valid indoor temperature.
 """
 
 from __future__ import annotations
@@ -40,7 +42,14 @@ from ..types import (  # noqa: TID252
     ToolCall,
     new_task_id,
 )
-from .policy import AirPolicy, PmHistory, category, target_speed
+from .policy import (
+    AirPolicy,
+    PmHistory,
+    category,
+    climate_target,
+    humidifier_should_run,
+    target_speed,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -68,7 +77,24 @@ class EnvEntities:
     purifier_owner: str | None = None  # input_boolean: on = HGA may control
     purifier_lease: str | None = None  # input_boolean: on = user holds it
     humidifier: str | None = None
+    humidifier_owner: str | None = None
+    humidifier_lease: str | None = None
     climate: str | None = None
+    climate_owner: str | None = None
+    climate_lease: str | None = None
+
+
+@dataclass(slots=True)
+class DeviceDecision:
+    """What the engine decided for one device."""
+
+    control: str = "no_data"  # control | recommend | held | no_data | none
+    action: str = "none"
+    result: str | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return a JSON-safe dict."""
+        return {"control": self.control, "action": self.action, "result": self.result}
 
 
 @dataclass(slots=True)
@@ -86,10 +112,14 @@ class EnvDecision:
     action: str = "none"
     result: str | None = None
     advice: list[str] = field(default_factory=list)
+    humidifier: DeviceDecision = field(default_factory=DeviceDecision)
+    climate: DeviceDecision = field(default_factory=DeviceDecision)
 
     def as_dict(self) -> dict[str, Any]:
         """Return a JSON-safe dict."""
         return {
+            "humidifier": self.humidifier.as_dict(),
+            "climate": self.climate.as_dict(),
             "pm25": self.pm25,
             "outdoor_pm25": self.outdoor_pm25,
             "temperature": self.temperature,
@@ -135,6 +165,7 @@ class EnvironmentEngine:
         self._clock = clock
         self._history = PmHistory()
         self._last_action_at: float | None = None
+        self._last_device_action: dict[str, float] = {}
         self._unsubs: list[Callable[[], None]] = []
         self.last: EnvDecision | None = None
         self.listeners: list[Callable[[], None]] = []
@@ -273,8 +304,135 @@ class EnvironmentEngine:
                     d.result = await self._act(d, now)
                 else:
                     d.result = "recommended"
+        if act:
+            d.humidifier = await self._humidifier(d, now)
+            d.climate = await self._climate(d, now)
         self._remember(d)
         return d
+
+    def _gate(self, owner: str | None, lease: str | None) -> str:
+        if not owner or not self._is_on(owner):
+            return "recommend"
+        if self._is_on(lease):
+            return "held"
+        return "control"
+
+    async def _run(self, key: str, now: float, calls: list[ToolCall]) -> str:
+        last = self._last_device_action.get(key)
+        if last is not None and now - last < _MIN_ACTION_GAP_S:
+            return "waiting"
+        self._last_device_action[key] = now
+        outcome = ExecutionOutcome.VERIFIED
+        for call in calls:
+            res = await self._gw.async_execute(AGENT, call)
+            outcome = res.outcome
+            if not res.ok:
+                break
+        return outcome.value
+
+    async def _humidifier(self, d: EnvDecision, now: float) -> DeviceDecision:
+        e = self.entities
+        out = DeviceDecision(control="none")
+        st = self._state(e.humidifier)
+        if st is None:
+            return out
+        if st.state in _BAD:
+            return DeviceDecision()
+        is_on = st.state == "on"
+        want = humidifier_should_run(d.humidity, is_on, self.policy)
+        out.control = self._gate(e.humidifier_owner, e.humidifier_lease)
+        if want is None:
+            out.control = "no_data"
+            return out
+        if want == is_on:
+            return out
+        out.action = "humidifier_on" if want else "humidifier_off"
+        if out.control != "control":
+            out.result = "recommended"
+            return out
+        task = new_task_id()
+        reason = f"vlažnost {d.humidity:g} %"
+        hid = e.humidifier
+        assert hid is not None  # noqa: S101
+        calls = [
+            ToolCall(
+                "humidifier",
+                "turn_on" if want else "turn_off",
+                [hid],
+                task_id=task,
+                reason=reason,
+            )
+        ]
+        if want:
+            lo = _num(st.attributes.get("min_humidity")) or 0
+            hi = _num(st.attributes.get("max_humidity")) or 100
+            target = round(min(max(self.policy.humidity_target, lo), hi))
+            if _num(st.attributes.get("humidity")) != target:
+                calls.append(
+                    ToolCall(
+                        "humidifier",
+                        "set_humidity",
+                        [hid],
+                        {"humidity": target},
+                        task_id=task,
+                        reason=reason,
+                    )
+                )
+        out.result = await self._run("humidifier", now, calls)
+        return out
+
+    async def _climate(self, d: EnvDecision, now: float) -> DeviceDecision:
+        e = self.entities
+        out = DeviceDecision(control="none")
+        st = self._state(e.climate)
+        if st is None:
+            return out
+        temperature = d.temperature
+        if temperature is None:
+            temperature = _num(st.attributes.get("current_temperature"))
+        want = climate_target(temperature, st.state, self.policy)
+        out.control = self._gate(e.climate_owner, e.climate_lease)
+        if temperature is None or st.state in _BAD:
+            out.control = "no_data"
+            return out
+        if want is None:
+            return out
+        out.action = f"climate_{want}"
+        if out.control != "control":
+            out.result = "recommended"
+            return out
+        task = new_task_id()
+        reason = f"temperatura {temperature:g} °C"
+        cid = e.climate
+        assert cid is not None  # noqa: S101
+        calls = [
+            ToolCall(
+                "climate",
+                "set_hvac_mode",
+                [cid],
+                {"hvac_mode": want},
+                task_id=task,
+                reason=reason,
+            )
+        ]
+        if want in ("heat", "cool"):
+            target = (
+                self.policy.temperature_target
+                if want == "heat"
+                else self.policy.temperature_max
+            )
+            calls.append(
+                ToolCall(
+                    "climate",
+                    "set_temperature",
+                    [cid],
+                    {"temperature": target},
+                    task_id=task,
+                    reason=reason,
+                )
+            )
+        out.result = await self._run("climate", now, calls)
+        return out
 
     async def _act(self, d: EnvDecision, now: float) -> str:
         if (
@@ -328,12 +486,18 @@ class EnvironmentEngine:
     def _remember(self, d: EnvDecision) -> None:
         prev = self.last
         self.last = d
-        changed = prev is None or (
-            prev.control,
-            prev.action,
-            prev.result,
-            tuple(prev.advice),
-        ) != (d.control, d.action, d.result, tuple(d.advice))
+
+        def key(x: EnvDecision) -> tuple[Any, ...]:
+            return (
+                x.control,
+                x.action,
+                x.result,
+                tuple(x.advice),
+                tuple(x.humidifier.as_dict().values()),
+                tuple(x.climate.as_dict().values()),
+            )
+
+        changed = prev is None or key(prev) != key(d)
         if changed:
             self._audit.record("environment", agent=AGENT.agent_id, **d.as_dict())
         for listener in list(self.listeners):

@@ -464,7 +464,11 @@
             "env_purifier_owner": "Purifier ownership switch",
             "env_purifier_lease": "Purifier manual-lease switch",
             "env_humidifier": "Humidifier",
-            "env_climate": "Air conditioner"
+            "env_climate": "Air conditioner",
+            "env_humidifier_owner": "Humidifier ownership switch",
+            "env_humidifier_lease": "Humidifier manual-lease switch",
+            "env_climate_owner": "Air conditioner ownership switch",
+            "env_climate_lease": "Air conditioner manual-lease switch"
           },
           "data_description": {
             "opencode_url": "The app's server URL (its \"OpenCode server URL\" option), without a path.",
@@ -476,8 +480,8 @@
             "env_pm25": "Air quality: HGA NEW sets the purifier speed from this reading (off below 10 µg/m³ for 10 minutes, 33 % from 10, 66 % from 25, 100 % from 50).",
             "env_purifier_owner": "An input_boolean. HGA NEW switches the purifier only while it is on; off, it only recommends. Empty: recommend only.",
             "env_purifier_lease": "An input_boolean that is on while you control the purifier by hand; HGA NEW then leaves it alone.",
-            "env_humidifier": "Read only (current humidity when no humidity sensor is set); HGA NEW recommends but never switches it.",
-            "env_climate": "Read only; HGA NEW recommends but never switches it."
+            "env_humidifier": "HGA NEW switches it only while its ownership switch is on (on below 40 %, off from 47 %, target 45 %); otherwise it recommends.",
+            "env_climate": "HGA NEW switches it only while its ownership switch is on and an indoor temperature is known (heat below 21.5 °C, stop above 23.5 °C, cool above 26 °C); otherwise it recommends."
           }
         },
         "reconfigure": {
@@ -498,7 +502,11 @@
             "env_purifier_owner": "Purifier ownership switch",
             "env_purifier_lease": "Purifier manual-lease switch",
             "env_humidifier": "Humidifier",
-            "env_climate": "Air conditioner"
+            "env_climate": "Air conditioner",
+            "env_humidifier_owner": "Humidifier ownership switch",
+            "env_humidifier_lease": "Humidifier manual-lease switch",
+            "env_climate_owner": "Air conditioner ownership switch",
+            "env_climate_lease": "Air conditioner manual-lease switch"
           },
           "data_description": {
             "opencode_url": "The app's server URL (its \"OpenCode server URL\" option), without a path.",
@@ -510,8 +518,8 @@
             "env_pm25": "Air quality: HGA NEW sets the purifier speed from this reading (off below 10 µg/m³ for 10 minutes, 33 % from 10, 66 % from 25, 100 % from 50).",
             "env_purifier_owner": "An input_boolean. HGA NEW switches the purifier only while it is on; off, it only recommends. Empty: recommend only.",
             "env_purifier_lease": "An input_boolean that is on while you control the purifier by hand; HGA NEW then leaves it alone.",
-            "env_humidifier": "Read only (current humidity when no humidity sensor is set); HGA NEW recommends but never switches it.",
-            "env_climate": "Read only; HGA NEW recommends but never switches it."
+            "env_humidifier": "HGA NEW switches it only while its ownership switch is on (on below 40 %, off from 47 %, target 45 %); otherwise it recommends.",
+            "env_climate": "HGA NEW switches it only while its ownership switch is on and an indoor temperature is known (heat below 21.5 °C, stop above 23.5 °C, cool above 26 °C); otherwise it recommends."
           }
         }
       }

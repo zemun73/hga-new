@@ -464,7 +464,11 @@
             "env_purifier_owner": "Prekidač preuzimanja prečišćivača",
             "env_purifier_lease": "Prekidač ručnog upravljanja prečišćivačem",
             "env_humidifier": "Ovlaživač",
-            "env_climate": "Klima uređaj"
+            "env_climate": "Klima uređaj",
+            "env_humidifier_owner": "Prekidač preuzimanja ovlaživača",
+            "env_humidifier_lease": "Prekidač ručnog upravljanja ovlaživačem",
+            "env_climate_owner": "Prekidač preuzimanja klime",
+            "env_climate_lease": "Prekidač ručnog upravljanja klimom"
           },
           "data_description": {
             "opencode_url": "URL servera aplikacije (njena opcija \"OpenCode server URL\"), bez putanje.",
@@ -476,8 +480,8 @@
             "env_pm25": "Kvalitet vazduha: HGA NEW po ovom očitavanju podešava brzinu prečišćivača (isključen ispod 10 µg/m³ duže od 10 minuta, 33 % od 10, 66 % od 25, 100 % od 50).",
             "env_purifier_owner": "input_boolean. HGA NEW upravlja prečišćivačem samo dok je uključen; kada je isključen, samo preporučuje. Prazno: samo preporuke.",
             "env_purifier_lease": "input_boolean koji je uključen dok ručno upravljaš prečišćivačem; HGA NEW ga tada ne dira.",
-            "env_humidifier": "Samo čitanje (trenutna vlažnost ako senzor vlažnosti nije podešen); HGA NEW preporučuje, ali ga nikad ne uključuje ni isključuje.",
-            "env_climate": "Samo čitanje; HGA NEW preporučuje, ali je nikad ne uključuje ni isključuje."
+            "env_humidifier": "HGA NEW njime upravlja samo dok je prekidač preuzimanja uključen (uključuje ispod 40 %, isključuje od 47 %, cilj 45 %); inače samo preporučuje.",
+            "env_climate": "HGA NEW njome upravlja samo dok je prekidač preuzimanja uključen i temperatura u stanu poznata (grejanje ispod 21,5 °C, prestaje iznad 23,5 °C, hlađenje iznad 26 °C); inače samo preporučuje."
           }
         },
         "reconfigure": {
@@ -498,7 +502,11 @@
             "env_purifier_owner": "Prekidač preuzimanja prečišćivača",
             "env_purifier_lease": "Prekidač ručnog upravljanja prečišćivačem",
             "env_humidifier": "Ovlaživač",
-            "env_climate": "Klima uređaj"
+            "env_climate": "Klima uređaj",
+            "env_humidifier_owner": "Prekidač preuzimanja ovlaživača",
+            "env_humidifier_lease": "Prekidač ručnog upravljanja ovlaživačem",
+            "env_climate_owner": "Prekidač preuzimanja klime",
+            "env_climate_lease": "Prekidač ručnog upravljanja klimom"
           },
           "data_description": {
             "opencode_url": "URL servera aplikacije (njena opcija \"OpenCode server URL\"), bez putanje.",
@@ -510,8 +518,8 @@
             "env_pm25": "Kvalitet vazduha: HGA NEW po ovom očitavanju podešava brzinu prečišćivača (isključen ispod 10 µg/m³ duže od 10 minuta, 33 % od 10, 66 % od 25, 100 % od 50).",
             "env_purifier_owner": "input_boolean. HGA NEW upravlja prečišćivačem samo dok je uključen; kada je isključen, samo preporučuje. Prazno: samo preporuke.",
             "env_purifier_lease": "input_boolean koji je uključen dok ručno upravljaš prečišćivačem; HGA NEW ga tada ne dira.",
-            "env_humidifier": "Samo čitanje (trenutna vlažnost ako senzor vlažnosti nije podešen); HGA NEW preporučuje, ali ga nikad ne uključuje ni isključuje.",
-            "env_climate": "Samo čitanje; HGA NEW preporučuje, ali je nikad ne uključuje ni isključuje."
+            "env_humidifier": "HGA NEW njime upravlja samo dok je prekidač preuzimanja uključen (uključuje ispod 40 %, isključuje od 47 %, cilj 45 %); inače samo preporučuje.",
+            "env_climate": "HGA NEW njome upravlja samo dok je prekidač preuzimanja uključen i temperatura u stanu poznata (grejanje ispod 21,5 °C, prestaje iznad 23,5 °C, hlađenje iznad 26 °C); inače samo preporučuje."
           }
         }
       }

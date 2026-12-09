@@ -40,6 +40,11 @@ class AirPolicy:
     temperature_min: float = 22.0
     temperature_max: float = 23.0
     outdoor_ventilation_max: float = 25.0
+    humidity_target: float = 45.0
+    humidity_hysteresis: float = 2.0
+    temperature_target: float = 22.0
+    temperature_hysteresis: float = 0.5
+    cooling_above: float = 26.0
 
 
 def band_speed(pm: float, policy: AirPolicy) -> int:
@@ -122,3 +127,51 @@ def category(pm: float) -> str:
     if pm < 100:  # noqa: PLR2004
         return "very_poor"
     return "hazardous"
+
+
+def humidifier_should_run(
+    humidity: float | None,
+    is_on: bool,  # noqa: FBT001
+    policy: AirPolicy,
+) -> bool | None:
+    """
+    Return True (run), False (stop) or None (no decision: unknown reading).
+
+    On below ``humidity_min``; off from ``humidity_max + hysteresis``; in
+    between the humidifier keeps doing what it does.
+    """
+    if humidity is None:
+        return None
+    if humidity < policy.humidity_min:
+        return True
+    if humidity >= policy.humidity_max + policy.humidity_hysteresis:
+        return False
+    return is_on
+
+
+def climate_target(
+    temperature: float | None, hvac_mode: str | None, policy: AirPolicy
+) -> str | None:
+    """
+    Return the HVAC mode to aim for: ``heat``, ``cool``, ``off``, or None.
+
+    None means no decision (unknown temperature or the current mode is
+    already right). Heat below ``temperature_min - hysteresis``; stop heating
+    above ``temperature_max + hysteresis``; cool only above
+    ``cooling_above``; stop cooling below ``temperature_max``.
+    """
+    if temperature is None:
+        return None
+    t, p = temperature, policy
+    mode = hvac_mode or "off"
+    if t < p.temperature_min - p.temperature_hysteresis:
+        want = "heat"
+    elif t > p.cooling_above:
+        want = "cool"
+    elif (mode == "heat" and t > p.temperature_max + p.temperature_hysteresis) or (
+        mode == "cool" and t < p.temperature_max
+    ):
+        want = "off"
+    else:
+        return None
+    return None if want == mode else want

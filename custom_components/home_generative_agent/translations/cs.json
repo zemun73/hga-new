@@ -464,7 +464,11 @@
             "env_purifier_owner": "Přepínač převzetí čističky",
             "env_purifier_lease": "Přepínač ručního ovládání čističky",
             "env_humidifier": "Zvlhčovač",
-            "env_climate": "Klimatizace"
+            "env_climate": "Klimatizace",
+            "env_humidifier_owner": "Přepínač převzetí zvlhčovače",
+            "env_humidifier_lease": "Přepínač ručního ovládání zvlhčovače",
+            "env_climate_owner": "Přepínač převzetí klimatizace",
+            "env_climate_lease": "Přepínač ručního ovládání klimatizace"
           },
           "data_description": {
             "opencode_url": "URL serveru aplikace (její volba „OpenCode server URL“), bez cesty.",
@@ -476,8 +480,8 @@
             "env_pm25": "Kvalita vzduchu: HGA NEW podle této hodnoty nastavuje rychlost čističky (vypnuto pod 10 µg/m³ po 10 minut, 33 % od 10, 66 % od 25, 100 % od 50).",
             "env_purifier_owner": "input_boolean. HGA NEW ovládá čističku jen když je zapnutý; vypnutý = jen doporučení. Prázdné: jen doporučení.",
             "env_purifier_lease": "input_boolean zapnutý, když čističku ovládáte ručně; HGA NEW ji pak nechá být.",
-            "env_humidifier": "Jen čtení (aktuální vlhkost, pokud není nastaven senzor vlhkosti); HGA NEW doporučuje, ale nikdy jej nepřepíná.",
-            "env_climate": "Jen čtení; HGA NEW doporučuje, ale nikdy ji nepřepíná."
+            "env_humidifier": "HGA NEW jej ovládá jen když je přepínač převzetí zapnutý (zapne pod 40 %, vypne od 47 %, cíl 45 %); jinak jen doporučuje.",
+            "env_climate": "HGA NEW ji ovládá jen když je přepínač převzetí zapnutý a vnitřní teplota je známa (topí pod 21,5 °C, přestane nad 23,5 °C, chladí nad 26 °C); jinak jen doporučuje."
           }
         },
         "reconfigure": {
@@ -498,7 +502,11 @@
             "env_purifier_owner": "Přepínač převzetí čističky",
             "env_purifier_lease": "Přepínač ručního ovládání čističky",
             "env_humidifier": "Zvlhčovač",
-            "env_climate": "Klimatizace"
+            "env_climate": "Klimatizace",
+            "env_humidifier_owner": "Přepínač převzetí zvlhčovače",
+            "env_humidifier_lease": "Přepínač ručního ovládání zvlhčovače",
+            "env_climate_owner": "Přepínač převzetí klimatizace",
+            "env_climate_lease": "Přepínač ručního ovládání klimatizace"
           },
           "data_description": {
             "opencode_url": "URL serveru aplikace (její volba „OpenCode server URL“), bez cesty.",
@@ -510,8 +518,8 @@
             "env_pm25": "Kvalita vzduchu: HGA NEW podle této hodnoty nastavuje rychlost čističky (vypnuto pod 10 µg/m³ po 10 minut, 33 % od 10, 66 % od 25, 100 % od 50).",
             "env_purifier_owner": "input_boolean. HGA NEW ovládá čističku jen když je zapnutý; vypnutý = jen doporučení. Prázdné: jen doporučení.",
             "env_purifier_lease": "input_boolean zapnutý, když čističku ovládáte ručně; HGA NEW ji pak nechá být.",
-            "env_humidifier": "Jen čtení (aktuální vlhkost, pokud není nastaven senzor vlhkosti); HGA NEW doporučuje, ale nikdy jej nepřepíná.",
-            "env_climate": "Jen čtení; HGA NEW doporučuje, ale nikdy ji nepřepíná."
+            "env_humidifier": "HGA NEW jej ovládá jen když je přepínač převzetí zapnutý (zapne pod 40 %, vypne od 47 %, cíl 45 %); jinak jen doporučuje.",
+            "env_climate": "HGA NEW ji ovládá jen když je přepínač převzetí zapnutý a vnitřní teplota je známa (topí pod 21,5 °C, přestane nad 23,5 °C, chladí nad 26 °C); jinak jen doporučuje."
           }
         }
       }

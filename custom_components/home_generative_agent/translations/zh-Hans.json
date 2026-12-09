@@ -464,7 +464,11 @@
             "env_purifier_owner": "净化器接管开关",
             "env_purifier_lease": "净化器手动控制开关",
             "env_humidifier": "加湿器",
-            "env_climate": "空调"
+            "env_climate": "空调",
+            "env_humidifier_owner": "加湿器接管开关",
+            "env_humidifier_lease": "加湿器手动控制开关",
+            "env_climate_owner": "空调接管开关",
+            "env_climate_lease": "空调手动控制开关"
           },
           "data_description": {
             "opencode_url": "应用的服务器 URL（其“OpenCode server URL”选项），不含路径。",
@@ -476,8 +480,8 @@
             "env_pm25": "空气质量：HGA NEW 根据该读数设置净化器转速（低于 10 µg/m³ 持续 10 分钟则关闭，10 起 33 %，25 起 66 %，50 起 100 %）。",
             "env_purifier_owner": "一个 input_boolean。仅在其开启时 HGA NEW 才控制净化器；关闭时只给出建议。留空：只给建议。",
             "env_purifier_lease": "手动控制净化器时开启的 input_boolean；此时 HGA NEW 不会干预。",
-            "env_humidifier": "只读（未设置湿度传感器时读取当前湿度）；HGA NEW 只给建议，从不开关它。",
-            "env_climate": "只读；HGA NEW 只给建议，从不开关它。"
+            "env_humidifier": "仅当其接管开关开启时 HGA NEW 才控制它（低于 40 % 开启，47 % 起关闭，目标 45 %）；否则只给建议。",
+            "env_climate": "仅当其接管开关开启且已知室内温度时 HGA NEW 才控制它（低于 21.5 °C 制热，高于 23.5 °C 停止，高于 26 °C 制冷）；否则只给建议。"
           }
         },
         "reconfigure": {
@@ -498,7 +502,11 @@
             "env_purifier_owner": "净化器接管开关",
             "env_purifier_lease": "净化器手动控制开关",
             "env_humidifier": "加湿器",
-            "env_climate": "空调"
+            "env_climate": "空调",
+            "env_humidifier_owner": "加湿器接管开关",
+            "env_humidifier_lease": "加湿器手动控制开关",
+            "env_climate_owner": "空调接管开关",
+            "env_climate_lease": "空调手动控制开关"
           },
           "data_description": {
             "opencode_url": "应用的服务器 URL（其“OpenCode server URL”选项），不含路径。",
@@ -510,8 +518,8 @@
             "env_pm25": "空气质量：HGA NEW 根据该读数设置净化器转速（低于 10 µg/m³ 持续 10 分钟则关闭，10 起 33 %，25 起 66 %，50 起 100 %）。",
             "env_purifier_owner": "一个 input_boolean。仅在其开启时 HGA NEW 才控制净化器；关闭时只给出建议。留空：只给建议。",
             "env_purifier_lease": "手动控制净化器时开启的 input_boolean；此时 HGA NEW 不会干预。",
-            "env_humidifier": "只读（未设置湿度传感器时读取当前湿度）；HGA NEW 只给建议，从不开关它。",
-            "env_climate": "只读；HGA NEW 只给建议，从不开关它。"
+            "env_humidifier": "仅当其接管开关开启时 HGA NEW 才控制它（低于 40 % 开启，47 % 起关闭，目标 45 %）；否则只给建议。",
+            "env_climate": "仅当其接管开关开启且已知室内温度时 HGA NEW 才控制它（低于 21.5 °C 制热，高于 23.5 °C 停止，高于 26 °C 制冷）；否则只给建议。"
           }
         }
       }
