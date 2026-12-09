@@ -583,7 +583,15 @@ hga_memory:
       required: true
       selector:
         select:
-          options: [recall, remember, forget, counts]
+          options:
+            - recall
+            - remember
+            - forget
+            - counts
+            - similar
+            - house
+            - consolidate
+            - feedback
     query:
       name: Search words
       selector:

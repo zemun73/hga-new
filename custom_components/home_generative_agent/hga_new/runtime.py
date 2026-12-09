@@ -14,6 +14,7 @@ and a kill switch that was on stays on.
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -59,7 +60,14 @@ from .gateway import AuditLog, ToolGateway, ToolPolicy
 from .ha_adapter import HomeAssistantAdapter
 from .iceman import IcemanAgent, IcemanResult, IcemanTask, OpenCodeClient
 from .mcp_manager import McpError, McpManager
-from .memory import KINDS, MemoryStore
+from .memory import (
+    KINDS,
+    ExecutionLedger,
+    HouseKnowledge,
+    MemoryStore,
+    SuggestionTracker,
+    WorkingMemory,
+)
 from .model_router import AiohttpTransport, ModelRouter, ProviderError, QuotaTracker
 from .model_router.defaults import build_specs
 from .model_router.router import ModelSpec, TaskProfile
@@ -79,6 +87,9 @@ if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry, ConfigSubentry
     from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse
 
+    from .gateway.gateway import GatewayResult
+    from .types import AgentIdentity, ToolCall
+
 LOGGER = logging.getLogger(__name__)
 DOMAIN = "home_generative_agent"
 _TEXT_PROFILES = frozenset(TaskProfile) - {TaskProfile.TOOL_CALLING}
@@ -97,6 +108,10 @@ class HgaNewRuntime:
     opencode_url: str
     memory: MemoryStore
     environment: EnvironmentEngine | None = None
+    working: WorkingMemory = field(default_factory=WorkingMemory)
+    suggestions: SuggestionTracker = field(default_factory=SuggestionTracker)
+    ledger: ExecutionLedger | None = None
+    knowledge: HouseKnowledge | None = None
     music: MusicAgent | None = None
     music_monitor: MusicMonitor | None = None
     music_adapter: MusicAssistantAdapter | None = None
@@ -133,6 +148,8 @@ class HgaNewRuntime:
             "pending_approvals": self.gateway.pending_approvals(),
             "last_task": self.last_task,
             "memory": self.memory.counts(),
+            "short_term": len(self.working.recent(100)),
+            "suggestions": self.suggestions.status(),
             "orchestrator": (self.orchestrator.status() if self.orchestrator else None),
             "music": (
                 {
@@ -150,6 +167,7 @@ class HgaNewRuntime:
         }
 
 
+UPKEEP_INTERVAL_S = 3600
 _RULE_GROUPS = {
     "purifier": ("bands", "off_below", "probe_interval_s", "hysteresis"),
     "humidifier": ("humidity_off_at", "humidity_levels"),
@@ -323,6 +341,7 @@ async def async_setup_hga_new(
         runtime.environment.listeners.append(runtime.notify)
         runtime.environment.async_start()
         entry.async_on_unload(runtime.environment.async_stop)
+    _start_learning(hass, runtime, env)
     _start_music(hass, entry, runtime)
     _start_orchestrator(hass, runtime)
     holder["rt"] = runtime
@@ -358,6 +377,31 @@ def _start_music(
             )
 
     entry.async_on_unload(hass.bus.async_listen("state_changed", changed))
+
+
+def _start_learning(
+    hass: HomeAssistant, runtime: HgaNewRuntime, env: EnvEntities
+) -> None:
+    """Record results, learn the house, and tidy memory every hour."""
+    ledger = ExecutionLedger(runtime.memory)
+    knowledge = HouseKnowledge(runtime.memory)
+    runtime.ledger = ledger
+    runtime.knowledge = knowledge
+    knowledge.learn_relations({k: getattr(env, k) for k in env.__dataclass_fields__})
+    knowledge.learn_rooms(HomeAssistantAdapter(hass))
+
+    last_upkeep = [time.monotonic()]
+
+    def upkeep(ident: AgentIdentity, call: ToolCall, result: GatewayResult) -> None:
+        """Tidy memory at most once an hour, after the call that finds it due."""
+        ledger.record(ident, call, result)
+        if time.monotonic() - last_upkeep[0] >= UPKEEP_INTERVAL_S:
+            last_upkeep[0] = time.monotonic()
+            runtime.memory.decay()
+            ledger.consolidate()
+            runtime.working.promote(runtime.memory)
+
+    runtime.gateway.add_observer(upkeep)
 
 
 def _start_orchestrator(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
@@ -423,6 +467,24 @@ def _start_orchestrator(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
     )
 
 
+def _remember_decision(
+    rt: HgaNewRuntime, call_id: str, *, approved: bool, by: str
+) -> None:
+    """Remember the user's answer to a pending call (before it is consumed)."""
+    if rt.ledger is None:
+        return
+    for p in rt.gateway.pending_approvals():
+        if p.get("call_id") == call_id:
+            rt.ledger.record_decision(
+                call_id,
+                str(p.get("tool", "")),
+                list(p.get("entities") or []),
+                approved=approved,
+                by=by,
+            )
+            return
+
+
 def _register_services(  # noqa: PLR0915, C901 - one handler per service
     hass: HomeAssistant, entry: ConfigEntry, holder: dict[str, HgaNewRuntime | None]
 ) -> None:
@@ -467,6 +529,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
     async def approve(call: ServiceCall) -> ServiceResponse:
         rt = runtime()
         user = await _require_admin(hass, call, SERVICE_APPROVE)
+        _remember_decision(rt, call.data["call_id"], approved=True, by=user)
         res = await rt.gateway.async_approve(call.data["call_id"], user)
         rt.notify()
         return {
@@ -478,6 +541,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
     async def reject(call: ServiceCall) -> None:
         rt = runtime()
         user = await _require_admin(hass, call, SERVICE_REJECT)
+        _remember_decision(rt, call.data["call_id"], approved=False, by=user)
         if not rt.gateway.reject(call.data["call_id"], user):
             msg = "No pending call with that id."
             raise HomeAssistantError(msg)
@@ -557,7 +621,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
             "source": RULES_SOURCE,
         }
 
-    async def memory_service(call: ServiceCall) -> ServiceResponse:
+    async def memory_service(call: ServiceCall) -> ServiceResponse:  # noqa: PLR0911, PLR0912
         rt = runtime()
         action = call.data["action"]
         if action == "recall":
@@ -568,7 +632,49 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
                 limit=call.data["limit"],
             )
             return {"items": [i.as_dict() for i in items], "counts": rt.memory.counts()}
+        if action == "similar":
+            found = rt.memory.similar(
+                call.data.get("query", ""),
+                kind=call.data.get("kind"),
+                limit=call.data["limit"],
+            )
+            return {"items": [{"score": s, **i.as_dict()} for s, i in found]}
+        if action == "house":
+            if rt.knowledge is None:
+                msg = "House knowledge is not running."
+                raise HomeAssistantError(msg)
+            q = call.data.get("query", "")
+            if q.startswith(
+                (
+                    "light.",
+                    "sensor.",
+                    "fan.",
+                    "climate.",
+                    "humidifier.",
+                    "switch.",
+                    "media_player.",
+                    "binary_sensor.",
+                    "input_",
+                )
+            ):
+                return {
+                    "entity": q,
+                    "room": rt.knowledge.room_of(q),
+                    "relations": rt.knowledge.related(q),
+                }
+            return {"room": q, "entities": rt.knowledge.entities_in(q)}
         who = await _require_admin(hass, call, f"{SERVICE_MEMORY} {action}")
+        if action == "consolidate":
+            n = rt.ledger.consolidate() if rt.ledger else 0
+            moved = rt.working.promote(rt.memory)
+            return {"learned_facts": n, "promoted": moved, "counts": rt.memory.counts()}
+        if action == "feedback":
+            text = call.data.get("text")
+            if not text or rt.ledger is None:
+                msg = "feedback needs text"
+                raise HomeAssistantError(msg)
+            rt.ledger.record_feedback(text, by=who)
+            return {"counts": rt.memory.counts()}
         if action == "remember":
             text = call.data.get("text")
             if not text:
@@ -733,7 +839,16 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
         vol.Schema(
             {
                 vol.Required("action"): vol.In(
-                    ["recall", "remember", "forget", "counts"]
+                    [
+                        "recall",
+                        "remember",
+                        "forget",
+                        "counts",
+                        "similar",
+                        "house",
+                        "consolidate",
+                        "feedback",
+                    ]
                 ),
                 vol.Optional("query", default=""): cv.string,
                 vol.Optional("kind"): vol.In(list(KINDS)),

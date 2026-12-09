@@ -25,6 +25,7 @@ No prompt text can change this order: the model only ever produces a
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -51,6 +52,7 @@ _SCALAR = (str, int, float, bool, type(None))
 _MAX_ENTITIES = 20
 _MAX_DATA_KEYS = 20
 # Domains whose entities are addressed by services of another domain.
+LOGGER = logging.getLogger(__name__)
 _CROSS_DOMAIN_OK = {"homeassistant", "notify", "persistent_notification"}
 # Services of an integration that act on entities of one other domain only.
 _TARGET_DOMAIN = {"music_assistant": "media_player"}
@@ -143,6 +145,9 @@ class ToolGateway:
         self._executed: deque[float] = deque()
         self._locks: dict[str, asyncio.Lock] = {}
         self._pending: dict[str, tuple[AgentIdentity, ToolCall]] = {}
+        self._observers: list[
+            Callable[[AgentIdentity, ToolCall, GatewayResult], None]
+        ] = []
 
     # -- controls ---------------------------------------------------------
 
@@ -210,7 +215,25 @@ class ToolGateway:
                 return f"{eid} is not a {want} entity"
         return _validate_data(call.data)
 
+    def add_observer(
+        self, observer: Callable[[AgentIdentity, ToolCall, GatewayResult], None]
+    ) -> None:
+        """Call ``observer`` after every call, whatever its outcome."""
+        self._observers.append(observer)
+
     async def async_execute(
+        self, ident: AgentIdentity, call: ToolCall, *, approved_by: str | None = None
+    ) -> GatewayResult:
+        """Run one call through every check, then tell the observers."""
+        result = await self._check_and_run(ident, call, approved_by=approved_by)
+        for observer in list(self._observers):
+            try:
+                observer(ident, call, result)
+            except Exception:
+                LOGGER.exception("gateway observer failed")
+        return result
+
+    async def _check_and_run(
         self, ident: AgentIdentity, call: ToolCall, *, approved_by: str | None = None
     ) -> GatewayResult:
         """Run one call through every check (see module docstring)."""

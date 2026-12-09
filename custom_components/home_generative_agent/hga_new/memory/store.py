@@ -31,6 +31,7 @@ from homeassistant.helpers.storage import Store
 
 from ..gateway.audit import redact  # noqa: TID252
 from ..types import utcnow  # noqa: TID252
+from .semantic import fold, similarity
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -43,7 +44,7 @@ _WORD = re.compile(r"\w+", re.UNICODE)
 
 
 def _words(text: str) -> set[str]:
-    return {w for w in _WORD.findall(text.lower()) if len(w) > 1}
+    return {w for w in _WORD.findall(fold(text)) if len(w) > 1}
 
 
 @dataclass(slots=True)
@@ -216,6 +217,30 @@ class MemoryStore:
         if out:
             self._save()
         return out
+
+    def similar(
+        self,
+        query: str,
+        *,
+        kind: str | None = None,
+        limit: int = 10,
+        min_score: float = 0.45,
+    ) -> list[tuple[float, MemoryItem]]:
+        """
+        Return (score, memory) by meaning, best first.
+
+        Matches ignore diacritics and use synonyms (Serbian/English) and
+        character trigrams, so a different wording or a typo still finds it.
+        Unlike ``recall`` it does not count as use.
+        """
+        scored = [
+            (similarity(query, f"{i.text} {' '.join(i.tags)}"), i)
+            for i in self._items.values()
+            if not kind or i.kind == kind
+        ]
+        scored = [(round(s, 3), i) for s, i in scored if s >= min_score]
+        scored.sort(key=lambda p: (p[0], p[1].confidence), reverse=True)
+        return scored[:limit]
 
     def counts(self) -> dict[str, int]:
         """Return how many memories of each kind there are."""

@@ -598,7 +598,8 @@ async def test_memory_keeps_rules_and_obeys_admin(
     )
     assert got["items"]
     assert got["items"][0]["source"].startswith("automatizacije korisnika")
-    assert got["counts"]["semantic"] == 4  # purifier, humidifier, climate, alert
+    # purifier, humidifier, climate, alert rules + sensor->purifier relation
+    assert got["counts"]["semantic"] == 5
     with pytest.raises(HomeAssistantError):
         await hass.services.async_call(
             DOMAIN,
