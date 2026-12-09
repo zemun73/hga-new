@@ -709,3 +709,75 @@ hga_mcp:
       name: Tool
       selector:
         text:
+
+hga_tasks:
+  name: HGA NEW - tasks
+  description: >-
+    The brain's task queue: add a task (kind brain, environment or iceman) with
+    optional dependencies and priority, schedule a recurring one, cancel,
+    list, and read health, metrics and incidents. Adding, scheduling and
+    cancelling need an admin user. Tasks that fail are retried with backoff;
+    a task whose worker died is recovered by the watchdog.
+  fields:
+    action:
+      name: Action
+      required: true
+      selector:
+        select:
+          options:
+            - add
+            - list
+            - get
+            - cancel
+            - schedule
+            - unschedule
+            - health
+            - metrics
+            - incidents
+            - status
+            - resolve
+    kind:
+      name: Task kind
+      selector:
+        select:
+          options: [brain, environment, iceman]
+    payload:
+      name: Payload
+      selector:
+        object:
+    depends_on:
+      name: Depends on (task ids)
+      selector:
+        object:
+    priority:
+      name: Priority (1 first, 9 last)
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 9
+    id:
+      name: Task id
+      selector:
+        text:
+    name:
+      name: Schedule name
+      selector:
+        text:
+    every_s:
+      name: Every (seconds)
+      selector:
+        number:
+          min: 10
+          max: 604800
+    key:
+      name: Incident key (to resolve)
+      selector:
+        text:
+    limit:
+      name: Most results
+      default: 20
+      selector:
+        number:
+          min: 1
+          max: 200

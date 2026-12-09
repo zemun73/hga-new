@@ -57,6 +57,7 @@ SERVICES = (
     "hga_music_search",
     "hga_brain",
     "hga_mcp",
+    "hga_tasks",
 )
 
 
@@ -717,3 +718,69 @@ async def test_brain_service_routes_and_lists_agents(
             return_response=True,
         )
     assert rt.status()["orchestrator"]["routes"]["music"] == 1
+
+
+async def test_tasks_service_queues_runs_and_reports(
+    hass: HomeAssistant, opencode, hass_admin_user
+) -> None:
+    entry = make_entry(hass, opencode["url"])
+    rt = await async_setup_hga_new(hass, entry)
+    assert rt is not None
+    assert rt.tasks is not None
+    admin = Context(user_id=hass_admin_user.id)
+    try:
+        health = await hass.services.async_call(
+            DOMAIN,
+            "hga_tasks",
+            {"action": "health"},
+            blocking=True,
+            return_response=True,
+        )
+        assert health["status"] == "ok"
+        assert health["workers_alive"] == 2
+        with pytest.raises(HomeAssistantError):
+            await hass.services.async_call(
+                DOMAIN,
+                "hga_tasks",
+                {"action": "add", "kind": "brain", "payload": {"text": "x"}},
+                blocking=True,
+                return_response=True,
+            )
+        added = await hass.services.async_call(
+            DOMAIN,
+            "hga_tasks",
+            {"action": "add", "kind": "brain", "payload": {"text": "ugasi svetlo"}},
+            blocking=True,
+            context=admin,
+            return_response=True,
+        )
+        assert await rt.tasks.wait_idle()
+        got = await hass.services.async_call(
+            DOMAIN,
+            "hga_tasks",
+            {"action": "get", "id": added["task"]["id"]},
+            blocking=True,
+            return_response=True,
+        )
+        assert got["task"]["state"] == "succeeded"
+        assert got["task"]["result"]["handled"] is False
+        with pytest.raises(HomeAssistantError):
+            await hass.services.async_call(
+                DOMAIN,
+                "hga_tasks",
+                {"action": "add", "kind": "nope"},
+                blocking=True,
+                context=admin,
+                return_response=True,
+            )
+        metrics = await hass.services.async_call(
+            DOMAIN,
+            "hga_tasks",
+            {"action": "metrics"},
+            blocking=True,
+            return_response=True,
+        )
+        assert metrics["totals"]["succeeded"] == 1
+        assert rt.status()["tasks"]["health"]["status"] == "ok"
+    finally:
+        await rt.tasks.stop()

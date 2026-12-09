@@ -50,6 +50,7 @@ from .config import (
     SERVICE_RULES,
     SERVICE_SET_MODE,
     SERVICE_STATUS,
+    SERVICE_TASKS,
     STATE_STORAGE_KEY,
     STATE_STORAGE_VERSION,
     SUBENTRY_TYPE_HGA_NEW,
@@ -79,7 +80,8 @@ from .music.recommend import Recommender
 from .music.session import MusicSession
 from .music.taste import MusicMemory
 from .orchestrator import AgentOrchestrator, AgentSpec, BrainReply, is_air_question
-from .types import PermissionLevel
+from .tasks import Incident, IncidentManager, Task, TaskEngine
+from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -88,7 +90,6 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse
 
     from .gateway.gateway import GatewayResult
-    from .types import AgentIdentity, ToolCall
 
 LOGGER = logging.getLogger(__name__)
 DOMAIN = "home_generative_agent"
@@ -115,6 +116,7 @@ class HgaNewRuntime:
     music: MusicAgent | None = None
     music_monitor: MusicMonitor | None = None
     music_adapter: MusicAssistantAdapter | None = None
+    tasks: TaskEngine | None = None
     orchestrator: AgentOrchestrator | None = None
     mcp: McpManager | None = None
     ha: HomeAssistantAdapter | None = None
@@ -150,6 +152,14 @@ class HgaNewRuntime:
             "memory": self.memory.counts(),
             "short_term": len(self.working.recent(100)),
             "suggestions": self.suggestions.status(),
+            "tasks": (
+                {
+                    "health": self.tasks.health(),
+                    "queue_depth": self.tasks.metrics()["queue_depth"],
+                }
+                if self.tasks
+                else None
+            ),
             "orchestrator": (self.orchestrator.status() if self.orchestrator else None),
             "music": (
                 {
@@ -168,6 +178,7 @@ class HgaNewRuntime:
 
 
 UPKEEP_INTERVAL_S = 3600
+ENV_GRACE_S = 900
 _RULE_GROUPS = {
     "purifier": ("bands", "off_below", "probe_interval_s", "hysteresis"),
     "humidifier": ("humidity_off_at", "humidity_levels"),
@@ -344,6 +355,7 @@ async def async_setup_hga_new(
     _start_learning(hass, runtime, env)
     _start_music(hass, entry, runtime)
     _start_orchestrator(hass, runtime)
+    await _start_tasks(hass, entry, runtime)
     holder["rt"] = runtime
     LOGGER.info(
         "HGA NEW started (%s mode, models: %s)",
@@ -483,6 +495,72 @@ def _remember_decision(
                 by=by,
             )
             return
+
+
+async def _start_tasks(
+    hass: HomeAssistant, entry: ConfigEntry, runtime: HgaNewRuntime
+) -> None:
+    """Build the task engine: handlers for the agents, probes, recovery."""
+
+    async def announce(inc: Incident) -> None:
+        await runtime.gateway.async_execute(
+            AgentIdentity("watchdog", PermissionLevel.CONTROLLED_EXECUTION),
+            ToolCall(
+                "persistent_notification",
+                "create",
+                [],
+                {
+                    "notification_id": f"hga_new_incident_{inc.key}"[:60],
+                    "title": f"HGA NEW - {inc.title}",
+                    "message": inc.detail or inc.title,
+                },
+                task_id=new_task_id(),
+                reason=f"incident {inc.key}",
+            ),
+        )
+
+    incidents = IncidentManager(runtime.audit, notify=announce)
+    engine = TaskEngine(hass, runtime.audit, incidents)
+    runtime.tasks = engine
+
+    async def brain(task: Task) -> dict[str, Any]:
+        if runtime.orchestrator is None:
+            msg = "orchestrator is not running"
+            raise RuntimeError(msg)
+        reply = await runtime.orchestrator.handle(
+            str(task.payload.get("text", "")), source="task"
+        )
+        return {"handled": reply.handled, "agent": reply.agent, "reply": reply.text}
+
+    async def environment(_: Task) -> dict[str, Any]:
+        if runtime.environment is None:
+            msg = "environment engine is not configured"
+            raise RuntimeError(msg)
+        return (await runtime.environment.async_evaluate(act=True)).as_dict()
+
+    async def iceman(task: Task) -> dict[str, Any]:
+        goal = str(task.payload.get("goal", "")).strip()
+        entities = [str(e) for e in task.payload.get("entity_ids") or []]
+        if not goal or not entities:
+            msg = "iceman tasks need a goal and entity_ids"
+            raise ValueError(msg)
+        res = await runtime.agent.async_run(IcemanTask(goal, entities, task_id=task.id))
+        return {"status": res.status.value, "summary": res.summary, "error": res.error}
+
+    engine.handlers.update(
+        {"brain": brain, "environment": environment, "iceman": iceman}
+    )
+
+    def environment_probe() -> str | None:
+        env = runtime.environment
+        if env is None or time.time() - engine._started_at < ENV_GRACE_S:  # noqa: SLF001
+            return None
+        return None if env.last is not None else "the environment engine has no reading"
+
+    engine.probes["environment"] = environment_probe
+    await engine.async_load()
+    engine.start()
+    entry.async_on_unload(engine.stop)
 
 
 def _register_services(  # noqa: PLR0915, C901 - one handler per service
@@ -776,6 +854,59 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
             raise HomeAssistantError(str(err)) from err
         return {"servers": servers, **rt.mcp.status()}
 
+    async def tasks_service(call: ServiceCall) -> ServiceResponse:  # noqa: PLR0911, PLR0912
+        rt = runtime()
+        eng = rt.tasks
+        if eng is None:
+            msg = "The task engine is not running."
+            raise HomeAssistantError(msg)
+        action = call.data["action"]
+        if action == "list":
+            rows = eng.queue.all()
+            return {"tasks": [t.as_dict() for t in rows][-call.data["limit"] :]}
+        if action == "get":
+            task = eng.queue.get(call.data.get("id", ""))
+            if task is None:
+                msg = "No task with that id."
+                raise HomeAssistantError(msg)
+            return {"task": task.as_dict()}
+        if action == "health":
+            return eng.health()
+        if action == "metrics":
+            return eng.metrics()
+        if action == "incidents":
+            return eng.incidents.status()
+        if action == "status":
+            return eng.status()
+        who = await _require_admin(hass, call, f"{SERVICE_TASKS} {action}")
+        try:
+            if action == "add":
+                task = eng.add(
+                    call.data.get("kind", ""),
+                    call.data.get("payload") or {},
+                    priority=call.data["priority"],
+                    depends_on=list(call.data.get("depends_on") or []),
+                    source=f"user:{who}",
+                )
+                return {"task": task.as_dict()}
+            if action == "schedule":
+                s = eng.schedule(
+                    call.data.get("name", ""),
+                    call.data.get("every_s", 0),
+                    call.data.get("kind", ""),
+                    call.data.get("payload") or {},
+                )
+                return {
+                    "schedule": {"name": s.name, "every_s": s.every_s, "kind": s.kind}
+                }
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
+        if action == "cancel":
+            return {"cancelled": eng.queue.cancel(call.data.get("id", ""))}
+        if action == "unschedule":
+            return {"removed": eng.unschedule(call.data.get("name", ""))}
+        return {"resolved": eng.incidents.resolve(call.data.get("key", ""))}
+
     async def opencode_models(_: ServiceCall) -> ServiceResponse:
         rt = runtime()
         try:
@@ -901,6 +1032,43 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
                 vol.Required("action"): vol.In(["list", "allow", "disallow"]),
                 vol.Optional("server"): cv.string,
                 vol.Optional("tool"): cv.string,
+            }
+        ),
+        SupportsResponse.ONLY,
+    )
+    reg(
+        SERVICE_TASKS,
+        tasks_service,
+        vol.Schema(
+            {
+                vol.Required("action"): vol.In(
+                    [
+                        "add",
+                        "list",
+                        "get",
+                        "cancel",
+                        "schedule",
+                        "unschedule",
+                        "health",
+                        "metrics",
+                        "incidents",
+                        "status",
+                        "resolve",
+                    ]
+                ),
+                vol.Optional("kind"): cv.string,
+                vol.Optional("payload"): dict,
+                vol.Optional("depends_on"): vol.All(cv.ensure_list, [cv.string]),
+                vol.Optional("priority", default=5): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=9)
+                ),
+                vol.Optional("id"): cv.string,
+                vol.Optional("name"): cv.string,
+                vol.Optional("every_s"): vol.All(vol.Coerce(float), vol.Range(min=10)),
+                vol.Optional("key"): cv.string,
+                vol.Optional("limit", default=20): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=200)
+                ),
             }
         ),
         SupportsResponse.ONLY,
