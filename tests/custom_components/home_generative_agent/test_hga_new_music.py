@@ -332,6 +332,7 @@ def test_player_matching_ignores_diacritics_and_spelling() -> None:
 def test_provider_comes_from_the_uri() -> None:
     assert provider_of("deezer--YJGr7aEJ://track/1") == "deezer"
     assert provider_of("library://album/3") == "library"
+    assert provider_of("ytmusic_free--En4aMQyE://track/6K6ODTZ7c10") == "ytmusic"
 
 
 # 2 -- play, context, providers ------------------------------------------------

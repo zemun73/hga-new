@@ -22,7 +22,9 @@ def fold(text: str) -> str:
 def provider_of(uri: str) -> str:
     """Return the provider of a Music Assistant URI (``deezer--X://`` → deezer)."""
     scheme = uri.split("://", 1)[0] if "://" in uri else ""
-    return scheme.split("--", 1)[0] or "unknown"
+    name = scheme.split("--", 1)[0] or "unknown"
+    # YouTube Music instances are named ytmusic_free / ytmusic_premium...
+    return "ytmusic" if name.startswith("ytmusic") else name
 
 
 @dataclass(slots=True)
