@@ -96,6 +96,7 @@ class LightPolicy:
     night_brightness: int = 40  # percent when switching on, 21:00-07:00
     night_start: dt.time = dt.time(21, 0)
     min_brightness: int = 10
+    evening_start: dt.time = dt.time(18, 0)  # a manual "off" after this stays off
 
 
 @dataclass(slots=True)
@@ -123,6 +124,7 @@ class LightContext:
     since_manual_off_s: float | None = None
     rejections: int = 0
     learned_brightness: dict[str, int] = field(default_factory=dict)
+    evening_hold: bool = False  # switched off by hand in the evening: stay off
 
 
 @dataclass(slots=True)
@@ -186,6 +188,12 @@ def decide(ctx: LightContext, policy: LightPolicy) -> LightPlan:  # noqa: PLR091
             return plan
         if not in_window(ctx.now, policy):
             plan.reasons.append(f"{dark}, ali je van vremena za paljenje")
+            return plan
+        if ctx.evening_hold:
+            plan.reasons.append(
+                f"{dark}, ali je korisnik uveče ručno ugasio lampe: "
+                f"ostaju ugašene do {policy.window_start:%H:%M}"
+            )
             return plan
         hold = (
             policy.repeated_hold_s
@@ -563,6 +571,30 @@ class LightEngine:
         ]
         return now - max(self._manual_off) if self._manual_off else None
 
+    def _evening_hold(self) -> bool:
+        """
+        Return True when the user switched a lamp off by hand this evening.
+
+        Lamps then stay off until the morning window opens; after that the
+        brain decides again. Looked up from the stored times, so it survives
+        a restart.
+        """
+        if not self._manual_off:
+            return False
+        last = dt_util.as_local(dt_util.utc_from_timestamp(max(self._manual_off)))
+        t = last.time()
+        if not (t >= self.policy.evening_start or t < self.policy.window_start):
+            return False
+        until = last.replace(
+            hour=self.policy.window_start.hour,
+            minute=self.policy.window_start.minute,
+            second=0,
+            microsecond=0,
+        )
+        if until <= last:
+            until += timedelta(days=1)
+        return self._wall() < until.timestamp()
+
     def _rejection_count(self) -> int:
         now = self._wall()
         self._rejections = [
@@ -602,6 +634,7 @@ class LightEngine:
             since_manual_off_s=self._since_manual_off(),
             rejections=self._rejection_count(),
             learned_brightness=self._learned_brightness(),
+            evening_hold=self._evening_hold(),
         )
         plan = decide(ctx, self.policy)
         d = LightDecision(

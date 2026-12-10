@@ -169,7 +169,7 @@ def make(hass, memory=None, **kw: Any) -> tuple[LightEngine, Clock, list[float]]
         switch="input_boolean.lampe_switch",
         clock=clock,
         wall=lambda: wall[0],
-        policy=LightPolicy(window_start=dt.time(0, 0), window_end=dt.time(23, 59)),
+        policy=LightPolicy(window_start=dt.time(0, 0), window_end=dt.time.max),
         **kw,
     )
     return engine, clock, wall
@@ -453,6 +453,7 @@ async def test_switch_on_sends_the_brightness(hass, room) -> None:
 async def test_learns_the_brightness_the_user_sets(hass, room) -> None:
     memory = MemoryStore(None)
     engine, _, wall = make(hass, memory)
+    engine.policy = LightPolicy()  # real day/night bands
     engine.async_start()
     await settle(hass)
     hass.states.async_set(room["lamp1"], "on", {"brightness": 76})
@@ -470,3 +471,40 @@ async def test_learns_the_brightness_the_user_sets(hass, room) -> None:
         == 70
     )
     engine.async_stop()
+
+
+# -- evening off stays off until the morning -----------------------------------
+
+
+def test_evening_manual_off_keeps_lamps_off_until_morning() -> None:
+    plan = decide(ctx(evening_hold=True, now=dt.time(20, 0)), P)
+    assert plan.action == "none"
+    assert "07:00" in plan.reasons[0]
+    assert decide(ctx(evening_hold=False, now=dt.time(20, 0)), P).action == "on"
+
+
+async def test_hold_runs_to_seven_and_then_the_brain_decides(hass, room) -> None:
+    memory = MemoryStore(None)
+    engine, _, wall = make(hass, memory)
+    engine.policy = LightPolicy()  # the real 07:00 morning window
+    local = dt_util.now().replace(hour=21, minute=0, second=0, microsecond=0)
+    engine._manual_off = [local.timestamp()]
+    wall[0] = local.timestamp() + 600  # 21:10, evening
+    assert engine._evening_hold() is True
+    wall[0] = local.timestamp() + 9 * 3600  # 06:00 next day
+    assert engine._evening_hold() is True
+    wall[0] = local.timestamp() + 10 * 3600 + 60  # 07:01 next day
+    assert engine._evening_hold() is False
+
+
+async def test_daytime_manual_off_is_not_an_evening_hold(hass, room) -> None:
+    engine, _, wall = make(hass)
+    engine.policy = LightPolicy()  # the real 07:00 morning window
+    local = dt_util.now().replace(hour=12, minute=0, second=0, microsecond=0)
+    engine._manual_off = [local.timestamp()]
+    wall[0] = local.timestamp() + 600
+    assert engine._evening_hold() is False
+    late = dt_util.now().replace(hour=19, minute=0, second=0, microsecond=0)
+    engine._manual_off = [late.timestamp()]
+    wall[0] = late.timestamp() + 600
+    assert engine._evening_hold() is True
