@@ -1,4 +1,4 @@
-# ruff: noqa: S101, ANN, ANN003, E501
+# ruff: noqa: S101
 """Model probe: each model is tried alone and one failure never stops the rest."""
 
 from __future__ import annotations
@@ -19,11 +19,11 @@ from custom_components.home_generative_agent.hga_new.model_router.errors import 
 
 
 class _Client:
-    def __init__(self, behaviour):
+    def __init__(self, behaviour: dict) -> None:
         self.behaviour = behaviour
         self.calls = []
 
-    async def chat(self, model, messages, **kw):
+    async def chat(self, model: str, messages: list, **kw: object) -> ChatResult:
         self.calls.append(model)
         what = self.behaviour[model]
         if isinstance(what, Exception):
