@@ -2624,6 +2624,8 @@ async def test_seed_retention_unreadable_camera_dir_skipped(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     """One unreadable camera dir warns and is skipped; other cameras still seed."""
+    if os.geteuid() == 0:
+        pytest.skip("root can read a directory with mode 000")
     _enable_hash_executor(va)
     disk = _make_snapshot_tree(tmp_path, "camera_ok", ["snapshot_20250101_120000.jpg"])
     # sorted() scans camera_bad first, so the continue must reach camera_ok.
