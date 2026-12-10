@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 
 from custom_components.home_generative_agent.hga_new.gateway import AuditLog
@@ -11,6 +13,10 @@ from custom_components.home_generative_agent.hga_new.health import (
     CheckResult,
     HealthSupervisor,
     Level,
+)
+from custom_components.home_generative_agent.hga_new.health.components import (
+    HEARTBEAT_S,
+    build_checks,
 )
 from custom_components.home_generative_agent.hga_new.tasks import IncidentManager
 
@@ -198,3 +204,101 @@ async def test_the_supervisor_is_watched_too() -> None:
     assert "has not run" in sup.stale(300)
     await sup.run_once()
     assert sup.stale(300) is None
+
+
+# -- heartbeats and repairs of the last components --------------------------------
+
+
+class _Mem:
+    def __init__(self) -> None:
+        self.flushed = 0
+
+    def counts(self) -> dict[str, int]:
+        return {"episodic": 2}
+
+    async def async_flush(self) -> int:
+        self.flushed += 1
+        return 2
+
+
+class _Adapter:
+    def __init__(self, *, ok: bool = True) -> None:
+        self.ok = ok
+        self.forgot = 0
+
+    def players(self) -> list[object]:
+        return []
+
+    def forget_entry(self) -> None:
+        self.forgot += 1
+
+    def entry_id(self) -> str:
+        if not self.ok:
+            msg = "Music Assistant is not set up"
+            raise RuntimeError(msg)
+        return "abcdef012345"
+
+
+def _stub_runtime(adapter: _Adapter) -> object:
+
+    return SimpleNamespace(
+        memory=_Mem(),
+        router=SimpleNamespace(quota=SimpleNamespace(snapshot=dict)),
+        tasks=SimpleNamespace(
+            workers=1,
+            _worker_tasks={},
+            incidents=SimpleNamespace(incidents={}),
+        ),
+        environment=SimpleNamespace(
+            last=object(),
+            entities=SimpleNamespace(
+                pm25=None, temperature=None, humidity=None, purifier=None
+            ),
+        ),
+        music_adapter=adapter,
+    )
+
+
+async def test_every_long_running_loop_has_a_heartbeat_and_every_fixable_part_a_repair() -> (
+    None
+):
+
+    rt = _stub_runtime(_Adapter())
+    checks = {c.name: c for c in build_checks(SimpleNamespace(is_running=True), rt)}
+    assert checks["task_engine"].heartbeat_s == HEARTBEAT_S
+    assert checks["environment"].heartbeat_s == HEARTBEAT_S
+    for name in ("memory", "models", "task_engine", "environment", "music"):
+        assert checks[name].recover is not None, name
+    # Home Assistant and the sensors cannot be repaired from here: they only report.
+    assert checks["home_assistant"].recover is None
+    assert checks["sensors"].recover is None
+
+
+async def test_the_memory_repair_writes_to_disk_and_the_music_repair_finds_the_entry() -> (
+    None
+):
+
+    adapter = _Adapter()
+    rt = _stub_runtime(adapter)
+    checks = {c.name: c for c in build_checks(SimpleNamespace(is_running=True), rt)}
+    assert await checks["memory"].recover() == "wrote 2 memories to disk"
+    assert rt.memory.flushed == 1
+    assert "abcdef01" in await checks["music"].recover()
+    assert adapter.forgot == 1
+    adapter.ok = False  # Music Assistant is gone: the repair fails, loudly
+    with pytest.raises(RuntimeError):
+        await checks["music"].recover()
+
+
+async def test_a_loop_that_goes_silent_is_noticed_through_its_heartbeat() -> None:
+    sup, clock, _ = make()
+    sup.register(Check("task_engine", lambda: None, heartbeat_s=300))
+    await sup.run_once()
+    clock.t += 200
+    sup.beat("task_engine")
+    clock.t += 200
+    assert (await sup.run_once())["components"]["task_engine"]["level"] == "ok"
+    clock.t += 400  # no beat for 400 s
+    rep = await sup.run_once()
+    assert rep["components"]["task_engine"]["level"] == "degraded"
+    assert "no heartbeat" in rep["components"]["task_engine"]["detail"]

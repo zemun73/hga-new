@@ -668,6 +668,10 @@ def _start_health(
         supervisor.register(check)
     ready.watch(_sensor_ids(runtime))
     runtime.health = supervisor
+    # The loops that run all the time tell the supervisor they are alive.
+    engine.on_beat = lambda: supervisor.beat("task_engine")
+    if runtime.environment is not None:
+        runtime.environment.listeners.append(lambda: supervisor.beat("environment"))
 
     async def health(_: Task) -> dict[str, Any]:
         report = await supervisor.run_once()

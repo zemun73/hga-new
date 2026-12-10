@@ -71,6 +71,7 @@ class TaskEngine:
             Store(hass, STORAGE_VERSION, STORAGE_KEY) if hass is not None else None
         )
         self.workers = workers
+        self.on_beat: Callable[[], None] | None = None  # the health supervisor's pulse
         self.lease_s = lease_s
         self.task_timeout_s = task_timeout_s
         self.maint_interval_s = maint_interval_s
@@ -313,6 +314,8 @@ class TaskEngine:
 
     async def maintenance_once(self) -> None:
         """One round: scheduler, then watchdog."""
+        if self.on_beat is not None:
+            self.on_beat()
         self._run_schedules()
         await self._watchdog()
         self._wake.set()

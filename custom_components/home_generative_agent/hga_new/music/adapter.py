@@ -82,6 +82,10 @@ class MusicAssistantAdapter:
 
     # -- discovery ---------------------------------------------------------
 
+    def forget_entry(self) -> None:
+        """Drop the remembered config entry so the next call finds it again."""
+        self._entry_id = None
+
     def entry_id(self) -> str:
         """Return the Music Assistant config entry id."""
         if self._entry_id:

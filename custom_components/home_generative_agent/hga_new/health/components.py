@@ -15,6 +15,7 @@ if TYPE_CHECKING:
 
 _UNREADABLE = {"unavailable", "unknown", None}
 ENV_GRACE_S = 900.0
+HEARTBEAT_S = 300.0  # the engine and the environment loop beat about every minute
 
 
 def build_checks(
@@ -24,7 +25,7 @@ def build_checks(
     started = time.time()
     checks: list[Check] = [
         Check("home_assistant", lambda: _ha_probe(hass)),
-        Check("memory", lambda: _memory_probe(rt)),
+        Check("memory", lambda: _memory_probe(rt), recover=lambda: _memory_fix(rt)),
         Check("models", lambda: _models_probe(rt), recover=lambda: _models_fix(rt)),
     ]
     engine = rt.tasks
@@ -34,6 +35,7 @@ def build_checks(
                 "task_engine",
                 lambda: _engine_probe(rt),
                 recover=lambda: _engine_fix(rt),
+                heartbeat_s=HEARTBEAT_S,
             )
         )
     env = rt.environment
@@ -43,6 +45,7 @@ def build_checks(
                 "environment",
                 lambda: _env_probe(rt, started),
                 recover=lambda: _env_fix(rt),
+                heartbeat_s=HEARTBEAT_S,
             )
         )
         checks.append(
@@ -56,7 +59,9 @@ def build_checks(
             )
         )
     if rt.music_adapter is not None:
-        checks.append(Check("music", lambda: _music_probe(rt)))
+        checks.append(
+            Check("music", lambda: _music_probe(rt), recover=lambda: _music_fix(rt))
+        )
     return checks
 
 
@@ -202,3 +207,19 @@ def _music_probe(rt: HgaNewRuntime) -> CheckResult:
     if players and not any(p.available for p in players):
         return CheckResult(Level.DEGRADED, "every music player is unavailable")
     return CheckResult()
+
+
+async def _memory_fix(rt: HgaNewRuntime) -> str:
+    """Write the memory to disk now, so nothing waits in the delayed save."""
+    return f"wrote {await rt.memory.async_flush()} memories to disk"
+
+
+async def _music_fix(rt: HgaNewRuntime) -> str:
+    """Find the Music Assistant entry again (it may have been reloaded)."""
+    adapter = rt.music_adapter
+    if adapter is None:
+        msg = "no music adapter"
+        raise RuntimeError(msg)
+    adapter.forget_entry()
+    entry = adapter.entry_id()  # raises when Music Assistant is not loaded
+    return f"found Music Assistant entry {entry[:8]}"

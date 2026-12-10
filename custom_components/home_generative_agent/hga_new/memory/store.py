@@ -102,6 +102,14 @@ class MemoryStore:
             if item.kind in KINDS:
                 self._items[item.id] = item
 
+    async def async_flush(self) -> int:
+        """Write the memory to disk now (not after the delay); return the count."""
+        if self._store is not None:
+            await self._store.async_save(
+                {"items": [i.as_dict() for i in self._items.values()]}
+            )
+        return len(self._items)
+
     def _save(self) -> None:
         if self._store is not None:
             self._store.async_delay_save(
