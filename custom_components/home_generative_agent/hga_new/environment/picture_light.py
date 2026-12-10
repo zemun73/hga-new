@@ -212,7 +212,7 @@ class PictureLightEngine:
             self._hass.bus.async_listen(
                 EVENT_STATE_CHANGED,
                 self._changed,
-                event_filter=lambda d: d.get("entity_id") == self.light,
+                event_filter=self._is_light,
             )
         )
         self._hass.async_create_task(self.async_evaluate())
@@ -221,6 +221,10 @@ class PictureLightEngine:
         """Stop the timer and the listener."""
         while self._unsubs:
             self._unsubs.pop()()
+
+    @callback
+    def _is_light(self, data: Any) -> bool:
+        return data.get("entity_id") == self.light
 
     # -- reading -----------------------------------------------------------
 

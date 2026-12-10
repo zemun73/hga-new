@@ -1,4 +1,4 @@
-# ruff: noqa: S101, ARG005, ANN, E501
+# ruff: noqa: S101, ARG001, ARG005, ANN, E501
 """HGA NEW picture light: on at dusk, off at midnight, run by the brain."""
 
 from __future__ import annotations
@@ -167,3 +167,15 @@ async def test_a_hand_switch_off_is_remembered_for_the_evening(
     d = await engine.async_evaluate()
     assert d.action == "none"
     assert calls == []
+
+
+async def test_it_starts_on_a_real_home_assistant_and_sees_a_hand_switch(
+    hass, calls
+) -> None:
+    engine, _, _ = make(hass)
+    engine.async_start()  # raised: the event filter must be a callback
+    await hass.async_block_till_done()
+    hass.states.async_set(LIGHT, "on")
+    await hass.async_block_till_done()
+    assert engine._manual_at is not None
+    engine.async_stop()
