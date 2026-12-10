@@ -66,8 +66,10 @@ class AirPolicy:
     # The AC is driven by an IR remote with no feedback: the room sensor is
     # the only proof. No rise within this window after "heat" -> send again.
     # Fan speed while heating (the user's script allowed only medium, high, auto)
-    fan_high_gap: float = 3.0  # this far below the setpoint: high
-    fan_medium_gap: float = 1.5  # this far below the setpoint: medium
+    # The user's regulation says heating runs on fan AUTO (high only for BOOST),
+    # so the gap logic is off by default: lower these two to switch it on.
+    fan_high_gap: float = 99.0  # this far below the setpoint: high
+    fan_medium_gap: float = 99.0  # this far below the setpoint: medium
     fan_margin: float = 0.4  # hysteresis so the speed does not flip-flop
     fan_min_interval_s: float = 600.0
     heat_effect_window_s: float = 2700.0

@@ -73,6 +73,7 @@ from .health.components import build_checks
 from .iceman import IcemanAgent, IcemanResult, IcemanTask, OpenCodeClient
 from .logfilter import install_log_redaction
 from .logic import LogicEngine, automations_for
+from .logic.climate import CLIMATE, ClimateShadow, seed_climate_knowledge
 from .mcp_manager import McpError, McpManager
 from .memory import (
     KINDS,
@@ -127,6 +128,8 @@ class HgaNewRuntime:
     lights: LightEngine | None = None
     kitchen: KitchenLightEngine | None = None
     logic: LogicEngine | None = None
+    climate_logic: ClimateShadow | None = None
+    climate_cycle: dict[str, Any] = field(default_factory=dict)  # saved state
     working: WorkingMemory = field(default_factory=WorkingMemory)
     suggestions: SuggestionTracker = field(default_factory=SuggestionTracker)
     ledger: ExecutionLedger | None = None
@@ -159,6 +162,11 @@ class HgaNewRuntime:
                 "rules": self.rules,
                 "grace_mode": self.grace_mode,
                 "shadow_modes": self.shadow.modes if self.shadow else {},
+                "climate_cycle": (
+                    self.climate_logic.state.as_dict()
+                    if self.climate_logic
+                    else self.climate_cycle
+                ),
             }
         )
 
@@ -204,6 +212,9 @@ class HgaNewRuntime:
                 else None
             ),
             "logic": self.logic.status() if self.logic else None,
+            "climate_logic": (
+                self.climate_logic.status() if self.climate_logic else None
+            ),
             "lights": (
                 self.lights.last.as_dict() if self.lights and self.lights.last else None
             ),
@@ -411,7 +422,7 @@ async def async_setup_hga_new(
         entry.async_on_unload(runtime.environment.async_stop)
     _start_lights(hass, entry, runtime, data, env)
     _start_kitchen(hass, entry, runtime, data)
-    _start_logic(hass, entry, runtime)
+    _start_logic(hass, entry, runtime, saved.get("climate_cycle"))
     _start_learning(hass, runtime, env)
     _start_music(hass, entry, runtime)
     _start_orchestrator(hass, runtime)
@@ -491,7 +502,10 @@ def _start_kitchen(
 
 
 def _start_logic(
-    hass: HomeAssistant, entry: ConfigEntry, runtime: HgaNewRuntime
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    runtime: HgaNewRuntime,
+    climate_cycle: dict[str, Any] | None = None,
 ) -> None:
     """Start the deterministic Logic Engine: shadow only, no rules built in."""
     runtime.logic = LogicEngine(
@@ -506,6 +520,34 @@ def _start_logic(
     runtime.logic.listeners.append(runtime.notify)
     runtime.logic.async_start()
     entry.async_on_unload(runtime.logic.async_stop)
+    # The LG regulation: knowledge for Iceman, deterministic decisions in shadow.
+    # Only in a home that has that air conditioner.
+    runtime.climate_cycle = dict(climate_cycle or {})
+
+    @callback
+    def begin(*_: Any) -> None:
+        if runtime.climate_logic is not None or hass.states.get(CLIMATE) is None:
+            return
+        seed_climate_knowledge(runtime.memory)
+        shadow = ClimateShadow(
+            hass,
+            runtime.gateway,
+            runtime.audit,
+            memory=runtime.memory,
+            state=runtime.climate_cycle,
+            persist=lambda: hass.async_create_task(runtime.async_save_state()),
+        )
+        runtime.climate_logic = shadow
+        shadow.listeners.append(runtime.notify)
+        shadow.async_start()
+        entry.async_on_unload(shadow.async_stop)
+
+    if hass.states.get(CLIMATE) is not None or hass.state is CoreState.running:
+        begin()
+        return
+    entry.async_on_unload(
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, begin)
+    )
 
 
 def _build_registry() -> AgentRegistry:
@@ -1235,6 +1277,11 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
             }
         if action == "proposals":
             return {"proposals": eng.proposals()}
+        if action == "climate":
+            if rt.climate_logic is None:
+                msg = "The climate logic is not running."
+                raise HomeAssistantError(msg)
+            return rt.climate_logic.status()
         who = await _require_admin(hass, call, f"{SERVICE_LOGIC} {action}")
         try:
             eng.set_mode(call.data.get("mode", ""))
@@ -1416,7 +1463,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
         vol.Schema(
             {
                 vol.Required("action"): vol.In(
-                    ["status", "explain", "context", "proposals", "mode"]
+                    ["status", "explain", "context", "proposals", "climate", "mode"]
                 ),
                 vol.Optional("rule"): cv.string,
                 vol.Optional("entity_id"): cv.entity_id,

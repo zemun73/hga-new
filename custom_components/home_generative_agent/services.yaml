@@ -851,7 +851,10 @@ hga_logic:
     each rule would do and why. In shadow mode it only asks the Tool Gateway
     what it would allow; it never acts and never takes over an automation that
     already manages a device. Status shows the latest decisions, latency and
-    CPU use. Explain shows one rule's reasons. Context lists the automations
+    CPU use. Climate shows the LG air conditioner regulation (three outside
+    zones, BOOST, cooling): the latest decision, the commands it would send
+    and the Gateway's verdict, the cycle state; it never sends anything.
+    Explain shows one rule's reasons. Context lists the automations
     that mention an entity, with their conditions. Mode (admin) turns it off or
     back to shadow.
   fields:
@@ -860,7 +863,7 @@ hga_logic:
       required: true
       selector:
         select:
-          options: [status, explain, context, proposals, mode]
+          options: [status, explain, context, proposals, climate, mode]
     rule:
       name: Rule (explain action)
       selector:

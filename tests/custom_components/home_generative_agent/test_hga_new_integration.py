@@ -972,3 +972,41 @@ async def test_logic_engine_runs_in_shadow_with_no_rules_and_no_actions(
         assert out["mode"] == "off"
     finally:
         await rt.tasks.stop()
+
+
+async def test_lg_climate_shadow_starts_only_with_the_ac_and_sends_nothing(
+    hass: HomeAssistant, opencode
+) -> None:
+    """The LG regulation runs in shadow, seeds memory and never calls a service."""
+    sent: list[str] = []
+
+    async def record(call) -> None:
+        sent.append(call.service)
+
+    for svc in ("set_hvac_mode", "set_temperature", "set_fan_mode"):
+        hass.services.async_register("climate", svc, record)
+    hass.states.async_set("sensor.smart_ir_with_t_h_sensor_temperature", "21")
+    hass.states.async_set("sensor.t_h_sensor_temperature", "5")
+    hass.states.async_set(
+        "climate.daljinac_lg", "off", {"assumed_state": True, "fan_mode": "auto"}
+    )
+    entry = make_entry(hass, opencode["url"])
+    rt = await async_setup_hga_new(hass, entry)
+    assert rt is not None
+    try:
+        assert rt.climate_logic is not None
+        await hass.async_block_till_done()
+        rep = await hass.services.async_call(
+            DOMAIN,
+            "hga_logic",
+            {"action": "climate"},
+            blocking=True,
+            return_response=True,
+        )
+        assert rep["mode"] == "shadow"
+        assert rep["metrics"]["llm_calls"] == 0
+        assert rt.memory.recall("", tags=["climate:summary"], limit=1)
+        assert sent == []  # shadow: nothing was sent to the air conditioner
+    finally:
+        await rt.tasks.stop()
+        rt.climate_logic.async_stop()

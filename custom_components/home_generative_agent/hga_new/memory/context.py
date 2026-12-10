@@ -64,6 +64,12 @@ def learned_notes(
                 f"{r['from']} se odnosi na {r['to']} ({r['role']})."
                 for r in knowledge.related(eid)[:2]
             )
+        notes.extend(
+            f"{m.text} [{m.data.get('status')}, {_stamp(m)}]"
+            for m in memory.recall(
+                "", tags=["climate:summary", f"entity:{eid}"], limit=1
+            )
+        )
         for m in memory.recall(
             "", kind="procedural", tags=["learned", f"entity:{eid}"], limit=3
         ):

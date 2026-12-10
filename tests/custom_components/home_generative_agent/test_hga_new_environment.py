@@ -31,6 +31,7 @@ from custom_components.home_generative_agent.hga_new.gateway import (
 )
 
 P = AirPolicy()
+GAP = AirPolicy(fan_high_gap=3.0, fan_medium_gap=1.5)
 
 # -- rules taken from the user's automations ------------------------------
 
@@ -725,14 +726,20 @@ async def test_our_own_command_and_a_device_coming_back_are_not_the_user(
     ],
 )
 def test_fan_plan(indoor, current, away, want) -> None:
-    assert fan_plan(indoor, 24.0, current, away=away, policy=P) == want
+    assert fan_plan(indoor, 24.0, current, away=away, policy=GAP) == want
 
 
 def test_fan_plan_only_picks_the_allowed_speeds() -> None:
     for t in (10.0, 18.0, 21.0, 22.8, 24.0, 26.0):
         for cur in ("auto", "low", "medium", "high", None):
-            got = fan_plan(t, 24.0, cur, away=False, policy=P)
+            got = fan_plan(t, 24.0, cur, away=False, policy=GAP)
             assert got is None or got in FAN_MODES
+
+
+def test_default_policy_keeps_the_fan_on_auto_while_heating() -> None:
+    # the user's regulation: heating runs on AUTO, high is only for BOOST
+    assert fan_plan(15.0, 24.0, "auto", away=False, policy=P) is None
+    assert fan_plan(15.0, 24.0, "high", away=False, policy=P) == "auto"
 
 
 async def test_brain_sets_the_fan_speed_while_heating(hass, devices) -> None:
@@ -740,6 +747,7 @@ async def test_brain_sets_the_fan_speed_while_heating(hass, devices) -> None:
     hass.states.async_set("climate.ac", "heat", {"temperature": 24, "fan_mode": "auto"})
     hass.states.async_set("sensor.temp", "20.0")
     engine, _ = make_devices(hass, clock, humidifier=None)
+    engine.policy = GAP
     d = await engine.async_evaluate()
     assert d.climate.fan == "verified"
     assert hass.states.get("climate.ac").attributes["fan_mode"] == "high"
@@ -765,6 +773,7 @@ async def test_fan_is_left_alone_when_not_owned_or_not_heating(hass, devices) ->
     assert [c for c in devices if c.service == "set_fan_mode"] == []
     hass.states.async_set("climate.ac", "heat", {"temperature": 24, "fan_mode": "auto"})
     hass.states.async_set("input_boolean.c_owner", "off")
+    engine.policy = GAP
     clock.t += 700
     d = await engine.async_evaluate()
     assert "climate_fan_high" in d.advice  # advice only
