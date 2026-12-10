@@ -164,3 +164,36 @@ class HgaNewShadowSensor(SensorEntity):
             "checked": sum(sum(v.values()) for v in summary["counts"].values()),
             "latest": summary["would_block"][-_MAX_LISTED_WOULD_BLOCK:],
         }
+
+
+class HgaNewLightSensor(SensorEntity):
+    """What the brain decided about the room lamps, and why."""
+
+    _attr_has_entity_name = True
+    _attr_name = "HGA NEW lights"
+    _attr_should_poll = False
+    _attr_icon = "mdi:lightbulb-auto"
+
+    def __init__(self, runtime: HgaNewRuntime, entry_id: str) -> None:
+        """Bind to the runtime's light engine."""
+        self._rt = runtime
+        self._attr_unique_id = f"{entry_id}_hga_new_lights"
+
+    async def async_added_to_hass(self) -> None:
+        """Update after every evaluation."""
+        self._rt.listeners.append(self.async_write_ha_state)
+        self.async_on_remove(
+            lambda: self._rt.listeners.remove(self.async_write_ha_state)
+        )
+
+    @property
+    def native_value(self) -> str | None:
+        """Return the last action: on, off or none."""
+        last = self._rt.lights.last if self._rt.lights else None
+        return last.action if last else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the reasoning, thresholds, lamps and what was learned."""
+        last = self._rt.lights.last if self._rt.lights else None
+        return last.as_dict() if last else {}

@@ -7,6 +7,9 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### Added
+- HGA NEW lights: the brain now decides about the room lamps (default area "Dnevna soba") from the light sensors, who is home, the time of day, the switch `input_boolean.lampe_dnevna_soba_po_osvetljenosti`, lamp ownership and manual leases, instead of a plain automation. Every decision lists its reasons (`sensor.hga_new_lights`). It learns from manual overrides (source, time, confidence recorded; identical feedback not duplicated); a lamp switched off by hand soon after the brain turned it on pauses the brain for a while, and the pause always ends. Memory only moves a bounded threshold or makes the brain wait; it never approves a command, and every command still goes through the Tool Gateway.
+
 - HGA NEW: two new diagnostic sensors, `HGA NEW health` (ok/degraded/failing with per-component levels, queue, workers) and `HGA NEW shadow would-block` (shadow check counts and the latest cases). A warning is logged whenever the OpenCode reserve answers for the old chat chain.
 
 - HGA NEW: when every provider of the old chat chain fails (for example a spent Gemini free quota), the chain now ends in OpenCode's free models (iceman-free, then big-pickle) through the Model Router. Text answers only, no tools; the model is told it cannot control devices. Only added when HGA NEW is set up.

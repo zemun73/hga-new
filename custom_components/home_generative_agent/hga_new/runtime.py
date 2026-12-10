@@ -59,6 +59,8 @@ from .config import (
     SUBENTRY_TYPE_HGA_NEW,
 )
 from .environment import EnvEntities, EnvironmentEngine
+from .environment.lights import DEFAULT_AREA as LIGHT_AREA
+from .environment.lights import LightEngine
 from .environment.policy import RULES_SOURCE, AirPolicy
 from .gateway import AgentRegistry, AuditLog, ToolGateway, ToolPolicy
 from .ha_adapter import HomeAssistantAdapter
@@ -117,6 +119,7 @@ class HgaNewRuntime:
     opencode_url: str
     memory: MemoryStore
     environment: EnvironmentEngine | None = None
+    lights: LightEngine | None = None
     working: WorkingMemory = field(default_factory=WorkingMemory)
     suggestions: SuggestionTracker = field(default_factory=SuggestionTracker)
     ledger: ExecutionLedger | None = None
@@ -192,6 +195,9 @@ class HgaNewRuntime:
                 }
                 if self.health
                 else None
+            ),
+            "lights": (
+                self.lights.last.as_dict() if self.lights and self.lights.last else None
             ),
             "orchestrator": (self.orchestrator.status() if self.orchestrator else None),
             "music": (
@@ -390,6 +396,7 @@ async def async_setup_hga_new(
         runtime.environment.listeners.append(runtime.notify)
         runtime.environment.async_start()
         entry.async_on_unload(runtime.environment.async_stop)
+    _start_lights(hass, entry, runtime, data, env)
     _start_learning(hass, runtime, env)
     _start_music(hass, entry, runtime)
     _start_orchestrator(hass, runtime)
@@ -405,12 +412,42 @@ async def async_setup_hga_new(
     return runtime
 
 
+def _start_lights(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    runtime: HgaNewRuntime,
+    data: dict[str, Any],
+    env: EnvEntities,
+) -> None:
+    """Start the room-lamp engine (the brain, not an automation, decides)."""
+    runtime.lights = LightEngine(
+        hass,
+        runtime.gateway,
+        runtime.audit,
+        memory=runtime.memory,
+        area=str(data.get("light_area") or LIGHT_AREA),
+        away=env.away,
+    )
+    if not runtime.lights.has_area():
+        runtime.lights = None  # no such room in this home: nothing to run
+        return
+    runtime.lights.listeners.append(runtime.notify)
+    runtime.lights.async_start()
+    entry.async_on_unload(runtime.lights.async_stop)
+
+
 def _build_registry() -> AgentRegistry:
     """List the agents the brain issues identities to (reported, not yet enforced)."""
     reg = AgentRegistry()
     control = PermissionLevel.CONTROLLED_EXECUTION
     reg.register("iceman", control, description="LLM operational agent")
     reg.register("environment", control, description="air, humidity, climate")
+    reg.register(
+        "lights",
+        control,
+        domains={"light"},
+        description="room lamps from light level, presence and learned habits",
+    )
     reg.register(
         "music",
         control,

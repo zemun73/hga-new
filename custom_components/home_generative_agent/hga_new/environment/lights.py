@@ -1,0 +1,636 @@
+"""
+Lights: the brain decides about the lamps of a room from entities and memory.
+
+This replaces a plain Home Assistant automation ("lux below X, turn on"). The
+brain reads the room's light sensor, who is home, the time of day, the state
+and ownership of every lamp, and what it learned from the user, then decides
+and explains why. Every command goes through the Tool Gateway (agent
+``lights``): permissions, kill switch, audit, verification.
+
+What the brain remembers (and what it may not do with it):
+
+* when the user switches a lamp by hand, it records source, time and the
+  light level (``light:override``); an identical record within a minute is
+  not written twice;
+* a lamp the user turns off soon after the brain turned it on is a
+  rejection: the brain leaves the lamps alone for a while, longer when it
+  keeps happening. The pause always ends, so it is never a permanent ban;
+* when the user keeps switching lamps on at a light level where the brain
+  would not have, the brain raises its "dark" threshold toward that level,
+  inside fixed bounds.
+
+Memory only moves the threshold inside those bounds or makes the brain wait.
+It never approves anything: the switch, "somebody is home", the time window,
+the ownership flag and the manual lease are checked every time, and the
+Gateway has the last word.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import logging
+import statistics
+import time
+from dataclasses import dataclass, field
+from datetime import timedelta
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.core import EVENT_STATE_CHANGED, callback
+from homeassistant.helpers import area_registry as ar
+from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers import entity_registry as er
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.util import dt as dt_util
+
+from ..types import (  # noqa: TID252
+    AgentIdentity,
+    ExecutionOutcome,
+    PermissionLevel,
+    ToolCall,
+    new_task_id,
+)
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from homeassistant.core import Event, HomeAssistant
+
+    from ..gateway import AuditLog, ToolGateway  # noqa: TID252
+    from ..memory import MemoryStore  # noqa: TID252
+
+LOGGER = logging.getLogger(__name__)
+AGENT = AgentIdentity("lights", PermissionLevel.CONTROLLED_EXECUTION)
+INTERVAL = timedelta(seconds=60)
+DEFAULT_AREA = "Dnevna soba"
+DEFAULT_SWITCH = "input_boolean.lampe_dnevna_soba_po_osvetljenosti"
+LAMP_WORD = "lamp"
+SOURCE = "light engine"
+_BAD = {"unknown", "unavailable", "none", ""}
+_MIN_ACTION_GAP_S = 120.0
+_SELF_WINDOW_S = 15.0  # a change this soon after our own command is ours
+_LEASE_ECHO_S = 120.0  # a lease set this soon after our command is our echo
+_DAY_S = 86400.0
+_LEARN_DAYS = 14
+_REJECT_DAYS = 7
+_REJECT_REPEAT = 3
+_DEDUPE_S = 60.0
+
+
+@dataclass(frozen=True, slots=True)
+class LightPolicy:
+    """Thresholds and timings (defaults chosen with the user, 2026-12-10)."""
+
+    on_below: float = 10.0
+    off_above: float = 40.0
+    on_for_s: float = 120.0
+    off_for_s: float = 300.0
+    window_start: dt.time = dt.time(7, 0)
+    window_end: dt.time = dt.time(23, 30)
+    manual_off_hold_s: float = 1800.0
+    repeated_hold_s: float = 7200.0
+    min_threshold: float = 5.0
+    max_threshold: float = 25.0
+    min_samples: int = 3
+    off_margin: float = 20.0  # "bright" stays this far above "dark"
+
+
+@dataclass(slots=True)
+class Lamp:
+    """One lamp as the decision sees it."""
+
+    entity_id: str
+    state: str
+    control: str  # control | recommend | held
+
+
+@dataclass(slots=True)
+class LightContext:
+    """Everything one decision is based on."""
+
+    lux: float | None
+    enabled: bool
+    home: bool
+    now: dt.time
+    dark_for_s: float
+    bright_for_s: float
+    lamps: list[Lamp]
+    on_below: float
+    off_above: float
+    since_manual_off_s: float | None = None
+    rejections: int = 0
+
+
+@dataclass(slots=True)
+class LightPlan:
+    """What the policy decided and why."""
+
+    action: str = "none"  # on | off | none
+    targets: list[str] = field(default_factory=list)
+    reasons: list[str] = field(default_factory=list)
+
+
+def in_window(now: dt.time, policy: LightPolicy) -> bool:
+    """Return whether ``now`` is inside the hours the brain may switch on."""
+    return policy.window_start <= now < policy.window_end
+
+
+def effective_thresholds(
+    policy: LightPolicy, learned_on_below: float | None
+) -> tuple[float, float]:
+    """Return (dark, bright) thresholds: learned value inside the fixed bounds."""
+    dark = policy.on_below
+    if learned_on_below is not None:
+        dark = max(dark, min(policy.max_threshold, learned_on_below))
+    return dark, max(policy.off_above, dark + policy.off_margin)
+
+
+def decide(ctx: LightContext, policy: LightPolicy) -> LightPlan:  # noqa: PLR0911
+    """Decide on, off or nothing, with the reasons (pure, no side effects)."""
+    plan = LightPlan()
+    if not ctx.enabled:
+        plan.reasons.append("prekidač je isključen")
+        return plan
+    if ctx.lux is None:
+        plan.reasons.append("nema očitavanja svetla")
+        return plan
+    if not ctx.home:
+        plan.reasons.append("niko nije kod kuće")
+        return plan
+    if ctx.lux < ctx.on_below:
+        dark = f"mrak: {ctx.lux:g} lx < {ctx.on_below:g} lx"
+        if ctx.dark_for_s < policy.on_for_s:
+            plan.reasons.append(f"{dark}, čekam {policy.on_for_s:g} s")
+            return plan
+        if not in_window(ctx.now, policy):
+            plan.reasons.append(f"{dark}, ali je van vremena za paljenje")
+            return plan
+        hold = (
+            policy.repeated_hold_s
+            if ctx.rejections >= _REJECT_REPEAT
+            else policy.manual_off_hold_s
+        )
+        if ctx.since_manual_off_s is not None and ctx.since_manual_off_s < hold:
+            plan.reasons.append(
+                f"{dark}, ali je korisnik skoro ručno ugasio lampu "
+                f"(pauza {hold / 60:g} min)"
+            )
+            return plan
+        off_lamps = [lamp for lamp in ctx.lamps if lamp.state == "off"]
+        if not off_lamps:
+            plan.reasons.append(f"{dark}, lampe su već upaljene")
+            return plan
+        plan.action = "on"
+        plan.targets = [lamp.entity_id for lamp in off_lamps]
+        plan.reasons.append(f"{dark} {ctx.dark_for_s:.0f} s, kod kuće sam")
+        return plan
+    if ctx.lux > ctx.off_above:
+        bright = f"svetlo: {ctx.lux:g} lx > {ctx.off_above:g} lx"
+        if ctx.bright_for_s < policy.off_for_s:
+            plan.reasons.append(f"{bright}, čekam {policy.off_for_s:g} s")
+            return plan
+        on_lamps = [lamp for lamp in ctx.lamps if lamp.state == "on"]
+        if not on_lamps:
+            plan.reasons.append(f"{bright}, lampe su već ugašene")
+            return plan
+        plan.action = "off"
+        plan.targets = [lamp.entity_id for lamp in on_lamps]
+        plan.reasons.append(f"{bright} {ctx.bright_for_s:.0f} s")
+        return plan
+    plan.reasons.append(
+        f"{ctx.lux:g} lx je između {ctx.on_below:g} i {ctx.off_above:g}: bez promene"
+    )
+    return plan
+
+
+@dataclass(slots=True)
+class LightDecision:
+    """One evaluation, for the sensor, the service and the audit."""
+
+    area: str = ""
+    lux: float | None = None
+    action: str = "none"
+    reasons: list[str] = field(default_factory=list)
+    lamps: list[dict[str, str]] = field(default_factory=list)
+    results: dict[str, str] = field(default_factory=dict)
+    on_below: float | None = None
+    off_above: float | None = None
+    learned: str | None = None
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return a JSON-safe dict."""
+        return {
+            "area": self.area,
+            "lux": self.lux,
+            "action": self.action,
+            "reasons": list(self.reasons),
+            "lamps": list(self.lamps),
+            "results": dict(self.results),
+            "on_below": self.on_below,
+            "off_above": self.off_above,
+            "learned": self.learned,
+        }
+
+
+def _num(value: Any) -> float | None:
+    if value is None or str(value).lower() in _BAD:
+        return None
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+class LightEngine:
+    """Periodic, explainable control of the lamps of one area."""
+
+    def __init__(  # noqa: PLR0913
+        self,
+        hass: HomeAssistant,
+        gateway: ToolGateway,
+        audit: AuditLog,
+        *,
+        memory: MemoryStore | None = None,
+        policy: LightPolicy | None = None,
+        area: str = DEFAULT_AREA,
+        switch: str | None = DEFAULT_SWITCH,
+        away: str | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        wall: Callable[[], float] = time.time,
+    ) -> None:
+        """Nothing runs until ``async_start``."""
+        self._hass = hass
+        self._gw = gateway
+        self._audit = audit
+        self.memory = memory
+        self.policy = policy or LightPolicy()
+        self.area = area
+        self.switch = switch
+        self.away = away
+        self._clock = clock
+        self._wall = wall
+        self._dark_since: float | None = None
+        self._bright_since: float | None = None
+        self._last_action: dict[str, float] = {}
+        self._acted: dict[str, float] = {}  # lamp -> wall time of our command
+        self._brain_on_at: dict[str, float] = {}
+        self._manual_off: list[float] = []  # wall times, this and earlier runs
+        self._rejections: list[float] = []
+        self._recorded: dict[tuple[str, str], float] = {}
+        self._lamps: set[str] = set()
+        self._unsubs: list[Callable[[], None]] = []
+        self.last: LightDecision | None = None
+        self.listeners: list[Callable[[], None]] = []
+        self._load_memory()
+
+    # -- lifecycle -------------------------------------------------------
+
+    def has_area(self) -> bool:
+        """Return whether the configured room exists in this home."""
+        return ar.async_get(self._hass).async_get_area_by_name(self.area) is not None
+
+    def async_start(self) -> None:
+        """Evaluate every minute, when the light sensors change, and watch lamps."""
+
+        async def _tick(_: Any) -> None:
+            await self.async_evaluate()
+
+        self._unsubs.append(async_track_time_interval(self._hass, _tick, INTERVAL))
+        self._unsubs.append(
+            self._hass.bus.async_listen(
+                EVENT_STATE_CHANGED,
+                self._lamp_changed,
+                event_filter=self._is_lamp_event,
+            )
+        )
+        self._hass.async_create_task(self._first_look())
+
+    async def _first_look(self) -> None:
+        self._refresh_entities()
+        await self.async_evaluate()
+
+    def async_stop(self) -> None:
+        """Stop the timers and the listeners."""
+        while self._unsubs:
+            self._unsubs.pop()()
+
+    # -- entities ----------------------------------------------------------
+
+    def _area_entity_ids(self) -> list[str]:
+        areas = ar.async_get(self._hass)
+        area = areas.async_get_area_by_name(self.area)
+        if area is None:
+            return []
+        ent_reg = er.async_get(self._hass)
+        dev_reg = dr.async_get(self._hass)
+        ids = {e.entity_id for e in er.async_entries_for_area(ent_reg, area.id)}
+        for device in dr.async_entries_for_area(dev_reg, area.id):
+            for entry in er.async_entries_for_device(ent_reg, device.id):
+                if entry.area_id in (None, area.id):
+                    ids.add(entry.entity_id)
+        return sorted(ids)
+
+    def _refresh_entities(self) -> tuple[list[str], list[str]]:
+        """Return (lamps, light sensors) of the area and remember the lamps."""
+        lamps: list[str] = []
+        sensors: list[str] = []
+        for eid in self._area_entity_ids():
+            st = self._hass.states.get(eid)
+            if st is None:
+                continue
+            if eid.startswith("light.") and LAMP_WORD in eid and "wiz" not in eid:
+                lamps.append(eid)
+            elif (
+                eid.startswith("sensor.")
+                and st.attributes.get("device_class") == "illuminance"
+            ):
+                sensors.append(eid)
+        self._lamps = set(lamps)
+        return lamps, sensors
+
+    @callback
+    def _is_lamp_event(self, data: Any) -> bool:
+        return data.get("entity_id") in self._lamps
+
+    def _is_on(self, eid: str | None) -> bool:
+        st = self._hass.states.get(eid) if eid else None
+        return bool(st and st.state == "on")
+
+    def _lux(self, sensors: list[str]) -> float | None:
+        values = [
+            v
+            for eid in sensors
+            if (st := self._hass.states.get(eid)) is not None
+            and (v := _num(st.state)) is not None
+        ]
+        return round(statistics.fmean(values), 1) if values else None
+
+    def _home(self) -> bool:
+        if self.away and self._is_on(self.away):
+            return False
+        people = self._hass.states.async_all("person")
+        return not people or any(p.state == "home" for p in people)
+
+    def _enabled(self) -> bool:
+        if not self.switch:
+            return True
+        st = self._hass.states.get(self.switch)
+        return st is None or st.state == "on"
+
+    def _lease_held(self, eid: str, lease: str) -> bool:
+        st = self._hass.states.get(lease)
+        if st is None or st.state != "on":
+            return False
+        acted = self._acted.get(eid)
+        if acted is not None:
+            set_at = st.last_changed.timestamp()
+            if 0 <= set_at - acted <= _LEASE_ECHO_S:
+                return False  # the lease detector saw our own command
+        return True
+
+    def _control(self, eid: str) -> str:
+        obj = eid.split(".", 1)[1]
+        if not self._is_on(f"input_boolean.hga_preuzima_light_{obj}"):
+            return "recommend"
+        if self._lease_held(eid, f"input_boolean.hga_manual_lease_{obj}"):
+            return "held"
+        return "control"
+
+    # -- memory --------------------------------------------------------------
+
+    def _load_memory(self) -> None:
+        if self.memory is None:
+            return
+        now = self._wall()
+        for item in self.memory.recall(tags=["light", "light:manual_off"], limit=50):
+            ts = _num(item.data.get("ts"))
+            if ts and now - ts < _REJECT_DAYS * _DAY_S:
+                self._manual_off.append(ts)
+        for item in self.memory.recall(tags=["light", "light:rejected"], limit=50):
+            ts = _num(item.data.get("ts"))
+            if ts and now - ts < _REJECT_DAYS * _DAY_S:
+                self._rejections.append(ts)
+
+    def _learned_on_below(self) -> tuple[float | None, int]:
+        """Return the light level where the user keeps switching lamps on."""
+        if self.memory is None:
+            return None, 0
+        now = self._wall()
+        levels = [
+            lux
+            for item in self.memory.recall(tags=["light", "light:manual_on"], limit=50)
+            if (ts := _num(item.data.get("ts"))) is not None
+            and now - ts < _LEARN_DAYS * _DAY_S
+            and (lux := _num(item.data.get("lux"))) is not None
+            and self.policy.on_below <= lux <= self.policy.max_threshold
+        ]
+        if len(levels) < self.policy.min_samples:
+            return None, len(levels)
+        return statistics.median(levels) + 1, len(levels)
+
+    def _note(self, kind: str, eid: str, lux: float | None, *, text: str) -> None:
+        """Remember what happened to a lamp (once per minute and kind)."""
+        if self.memory is None:
+            return
+        now = self._wall()
+        last = self._recorded.get((eid, kind))
+        if last is not None and now - last < _DEDUPE_S:
+            return
+        self._recorded[(eid, kind)] = now
+        stamp = dt_util.now().strftime("%H:%M")
+        self.memory.remember(
+            "episodic",
+            f"{eid}: {text} u {stamp} (svetlo {lux if lux is not None else '?'} lx)",
+            source=f"{SOURCE} (posmatrano: promena stanja lampe)",
+            tags=["light", f"light:{kind}", f"entity:{eid}"],
+            data={"ts": now, "lux": lux, "entity": eid, "hour": stamp[:2]},
+            confidence=0.7,
+        )
+
+    @callback
+    def _lamp_changed(self, event: Event) -> None:
+        """Record a change nobody here asked for (the user, a wall switch)."""
+        eid = event.data.get("entity_id", "")
+        new = event.data.get("new_state")
+        old = event.data.get("old_state")
+        if new is None or old is None:
+            return
+        if new.state not in ("on", "off") or old.state not in ("on", "off"):
+            return  # a lamp that came back from "unavailable" is not the user
+        if new.state == old.state:
+            return
+        now = self._wall()
+        acted = self._acted.get(eid)
+        if acted is not None and 0 <= now - acted < _SELF_WINDOW_S:
+            return
+        lux = self.last.lux if self.last else None
+        if new.state == "on":
+            self._note("manual_on", eid, lux, text="ručno upaljena")
+            return
+        self._manual_off.append(now)
+        self._note("manual_off", eid, lux, text="ručno ugašena")
+        brain_on = self._brain_on_at.get(eid)
+        if brain_on is not None and now - brain_on < self.policy.manual_off_hold_s:
+            self._rejections.append(now)
+            self._note(
+                "rejected", eid, lux, text="odbijeno: ugašena posle mog paljenja"
+            )
+
+    # -- deciding ----------------------------------------------------------
+
+    def _since_manual_off(self) -> float | None:
+        now = self._wall()
+        self._manual_off = [
+            t for t in self._manual_off if now - t < _REJECT_DAYS * _DAY_S
+        ]
+        return now - max(self._manual_off) if self._manual_off else None
+
+    def _rejection_count(self) -> int:
+        now = self._wall()
+        self._rejections = [
+            t for t in self._rejections if now - t < _REJECT_DAYS * _DAY_S
+        ]
+        return len(self._rejections)
+
+    def _dwell(self, lux: float | None, dark: float, bright: float, now: float) -> None:
+        """Track how long it has been dark or bright (any gap restarts it)."""
+        if lux is None:
+            self._dark_since = self._bright_since = None
+            return
+        self._dark_since = (self._dark_since or now) if lux < dark else None
+        self._bright_since = (self._bright_since or now) if lux > bright else None
+
+    async def async_evaluate(self, *, act: bool = True) -> LightDecision:
+        """Read, decide and (when allowed) switch; return the decision."""
+        now = self._clock()
+        lamps, sensors = self._refresh_entities()
+        lux = self._lux(sensors)
+        learned, samples = self._learned_on_below()
+        dark, bright = effective_thresholds(self.policy, learned)
+        self._dwell(lux, dark, bright, now)
+        ctx = LightContext(
+            lux=lux,
+            enabled=self._enabled(),
+            home=self._home(),
+            now=dt_util.now().time(),
+            dark_for_s=now - self._dark_since if self._dark_since else 0.0,
+            bright_for_s=now - self._bright_since if self._bright_since else 0.0,
+            lamps=[
+                Lamp(e, self._hass.states.get(e).state, self._control(e))  # type: ignore[union-attr]
+                for e in lamps
+            ],
+            on_below=dark,
+            off_above=bright,
+            since_manual_off_s=self._since_manual_off(),
+            rejections=self._rejection_count(),
+        )
+        plan = decide(ctx, self.policy)
+        d = LightDecision(
+            area=self.area,
+            lux=lux,
+            action=plan.action,
+            reasons=list(plan.reasons),
+            lamps=[
+                {"entity": x.entity_id, "state": x.state, "control": x.control}
+                for x in ctx.lamps
+            ],
+            on_below=dark,
+            off_above=bright,
+        )
+        if learned is not None and dark > self.policy.on_below:
+            d.learned = (
+                f"naučeno: ručno paljenje oko {learned - 1:g} lx "
+                f"({samples} puta u {_LEARN_DAYS} dana), prag {dark:g} lx"
+            )
+            self._remember_threshold(dark, samples)
+        if plan.action != "none" and act:
+            await self._act(plan, ctx, d, now, lux)
+        self._remember(d)
+        return d
+
+    def _remember_threshold(self, threshold: float, samples: int) -> None:
+        if self.memory is None:
+            return
+        self.memory.remember(
+            "preference",
+            f"Prag mraka za lampe u prostoriji {self.area}: {threshold:g} lx "
+            f"(korisnik je ručno palio lampe {samples} puta pri tom svetlu)",
+            source=f"{SOURCE} (naučeno iz ručnih paljenja)",
+            tags=["light", "light:threshold"],
+            data={"on_below": threshold, "samples": samples, "ts": self._wall()},
+            confidence=min(0.9, 0.5 + 0.1 * samples),
+            key=f"light-threshold:{self.area}",
+        )
+
+    async def _act(
+        self,
+        plan: LightPlan,
+        ctx: LightContext,
+        d: LightDecision,
+        now: float,
+        lux: float | None,
+    ) -> None:
+        by_id = {x.entity_id: x for x in ctx.lamps}
+        last = self._last_action.get(plan.action)
+        if last is not None and now - last < _MIN_ACTION_GAP_S:
+            d.results = dict.fromkeys(plan.targets, "waiting")
+            return
+        self._last_action[plan.action] = now
+        service = "turn_on" if plan.action == "on" else "turn_off"
+        task = new_task_id()
+        reason = "; ".join(plan.reasons)
+        for eid in plan.targets:
+            control = by_id[eid].control
+            if control != "control":
+                d.results[eid] = "recommended" if control == "recommend" else "held"
+                continue
+            self._acted[eid] = self._wall()
+            if plan.action == "on":
+                self._brain_on_at[eid] = self._acted[eid]
+            res = await self._gw.async_execute(
+                AGENT,
+                ToolCall("light", service, [eid], task_id=task, reason=reason),
+            )
+            d.results[eid] = res.outcome.value
+            self._learn_from_outcome(plan.action, eid, res.outcome, lux)
+
+    def _learn_from_outcome(
+        self, action: str, eid: str, outcome: ExecutionOutcome, lux: float | None
+    ) -> None:
+        if self.memory is None:
+            return
+        ok = outcome in (ExecutionOutcome.VERIFIED, ExecutionOutcome.EXECUTED)
+        self.memory.remember(
+            "episodic",
+            f"lampe_{action}: {eid} {outcome.value} (svetlo {lux} lx)",
+            source=f"{SOURCE} (izvršeno preko Gateway-a)",
+            tags=["light", f"action:lights_{action}", f"entity:{eid}"],
+            data={"result": outcome.value, "lux": lux, "ok": ok, "ts": self._wall()},
+            confidence=0.9 if ok else 0.5,
+        )
+
+    def _remember(self, d: LightDecision) -> None:
+        prev = self.last
+        self.last = d
+
+        def key(x: LightDecision) -> tuple[Any, ...]:
+            return (x.action, tuple(x.reasons[:1]), tuple(sorted(x.results.items())))
+
+        if prev is None or key(prev) != key(d):
+            self._audit.record("lights", agent=AGENT.agent_id, **d.as_dict())
+        for listener in list(self.listeners):
+            listener()
+
+
+__all__ = [
+    "AGENT",
+    "DEFAULT_AREA",
+    "DEFAULT_SWITCH",
+    "LightContext",
+    "LightDecision",
+    "LightEngine",
+    "LightPlan",
+    "LightPolicy",
+    "decide",
+    "effective_thresholds",
+    "in_window",
+]
