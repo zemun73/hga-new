@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- HGA NEW picture light (living room): the brain switches it on one hour before sunset, or earlier when the Echo Show 5 light sensor reads under 10 lx for two minutes, if somebody is home, and off at midnight. A switch-off by hand or voice in the evening stays off until morning. Replaces the old automation, which skipped the light whenever the brain owned it.
+
 - HGA NEW kitchen light: the brain now reacts the moment the presence sensor changes instead of waiting for its 30 second look, so the light goes to the bright look as soon as somebody walks in.
 
 - HGA NEW kitchen light: the light level switches the four bulbs on even with nobody there (30 %, 3200 K); when somebody comes in they go to 60 %, 5600 K, and back to the soft look when the person leaves. The brain no longer switches the kitchen light off; you do, by voice or by hand. A switch-off from 21:00 stays off until 06:00.

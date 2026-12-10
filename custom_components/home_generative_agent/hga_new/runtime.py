@@ -65,6 +65,7 @@ from .environment.kitchen import DEFAULT_BULBS as KITCHEN_BULBS
 from .environment.kitchen import KitchenLightEngine
 from .environment.lights import DEFAULT_AREA as LIGHT_AREA
 from .environment.lights import LightEngine
+from .environment.picture_light import PictureLightEngine
 from .environment.policy import RULES_SOURCE, AirPolicy
 from .gateway import AgentRegistry, AuditLog, ToolGateway, ToolPolicy
 from .ha_adapter import HomeAssistantAdapter
@@ -128,6 +129,7 @@ class HgaNewRuntime:
     environment: EnvironmentEngine | None = None
     lights: LightEngine | None = None
     kitchen: KitchenLightEngine | None = None
+    picture_light: PictureLightEngine | None = None
     logic: LogicEngine | None = None
     climate_logic: ClimateShadow | None = None
     climate_cycle: dict[str, Any] = field(default_factory=dict)  # saved state
@@ -223,6 +225,11 @@ class HgaNewRuntime:
             "kitchen": (
                 self.kitchen.last.as_dict()
                 if self.kitchen and self.kitchen.last
+                else None
+            ),
+            "picture_light": (
+                self.picture_light.last.as_dict()
+                if self.picture_light and self.picture_light.last
                 else None
             ),
             "orchestrator": (self.orchestrator.status() if self.orchestrator else None),
@@ -353,7 +360,7 @@ async def _require_admin(hass: HomeAssistant, call: ServiceCall, what: str) -> s
     return user.name or user.id
 
 
-async def async_setup_hga_new(
+async def async_setup_hga_new(  # noqa: PLR0915
     hass: HomeAssistant, entry: ConfigEntry
 ) -> HgaNewRuntime | None:
     """
@@ -427,6 +434,7 @@ async def async_setup_hga_new(
         entry.async_on_unload(runtime.environment.async_stop)
     _start_lights(hass, entry, runtime, data, env)
     _start_kitchen(hass, entry, runtime, data)
+    _start_picture_light(hass, entry, runtime)
     _start_logic(hass, entry, runtime, saved.get("climate_cycle"))
     _start_learning(hass, runtime, env)
     _start_music(hass, entry, runtime)
@@ -501,6 +509,40 @@ def _start_kitchen(
         return
     # Home Assistant is still starting and the bulbs' integration may not have
     # loaded yet: look again once everything is up.
+    entry.async_on_unload(
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, begin)
+    )
+
+
+def _start_picture_light(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    runtime: HgaNewRuntime,
+) -> None:
+    """Start the living room picture light if it exists."""
+    engine = PictureLightEngine(
+        hass,
+        runtime.gateway,
+        runtime.audit,
+        memory=runtime.memory,
+        guards=(
+            "input_boolean.sleep_mode",
+            "input_boolean.input_boolean_bioskop_rezim",
+        ),
+    )
+
+    @callback
+    def begin(*_: Any) -> None:
+        if not engine.has_light() or runtime.picture_light is not None:
+            return
+        runtime.picture_light = engine
+        engine.listeners.append(runtime.notify)
+        engine.async_start()
+        entry.async_on_unload(engine.async_stop)
+
+    if engine.has_light() or hass.state is CoreState.running:
+        begin()
+        return
     entry.async_on_unload(
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, begin)
     )
