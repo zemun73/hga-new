@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- HGA NEW kitchen light: the brain now reacts the moment the presence sensor changes instead of waiting for its 30 second look, so the light goes to the bright look as soon as somebody walks in.
+
 - HGA NEW kitchen light: the light level switches the four bulbs on even with nobody there (30 %, 3200 K); when somebody comes in they go to 60 %, 5600 K, and back to the soft look when the person leaves. The brain no longer switches the kitchen light off; you do, by voice or by hand. A switch-off from 21:00 stays off until 06:00.
 
 - HGA NEW music: when the phone rings (or a call is in progress) every player that is playing drops to half of its volume over about a second, and goes back to its own volume when the call ends. A volume you set yourself during the call is left alone. Uses the phone's call-state sensor and goes through the Tool Gateway (kill switch, audit, budget: about 6 volume steps per call).

@@ -394,7 +394,7 @@ class KitchenLightEngine:
     # -- manual changes ------------------------------------------------------
 
     @callback
-    def _changed(self, event: Event) -> None:
+    def _changed(self, event: Event) -> None:  # noqa: PLR0912
         """Presence timing, and record a change nobody here asked for."""
         eid = event.data.get("entity_id", "")
         new = event.data.get("new_state")
@@ -406,6 +406,10 @@ class KitchenLightEngine:
                 self._absent_since = self._clock()
             elif new.state == "on":
                 self._absent_since = None
+            if new.state in ("on", "off"):
+                # Do not wait for the next 30 s look: somebody walking in
+                # should get the light at once.
+                self._hass.async_create_task(self.async_evaluate())
             return
         if new.state not in ("on", "off") or old.state not in ("on", "off"):
             return  # back from "unavailable" is not the user

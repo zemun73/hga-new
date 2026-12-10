@@ -382,3 +382,19 @@ async def test_starts_after_home_assistant_is_up_when_the_bulbs_load_late(
     assert rt.kitchen is not None
     rt.kitchen.async_stop()
     hass.set_state(CoreState.running)
+
+
+async def test_walking_in_brightens_at_once_without_waiting_for_the_timer(
+    hass, kitchen
+) -> None:
+    hass.states.async_set("binary_sensor.k_presence", "off")
+    engine, _, clock, _ = make(hass)
+    engine.async_start()
+    await hass.async_block_till_done()  # first look: dark and empty -> soft
+    assert kitchen[-1].data["brightness_pct"] == 30
+    clock.t += 120
+    hass.states.async_set("binary_sensor.k_presence", "on")  # somebody walks in
+    await hass.async_block_till_done()  # no timer tick in between
+    assert kitchen[-1].data["brightness_pct"] == 60
+    assert kitchen[-1].data["color_temp_kelvin"] == 5600
+    engine.async_stop()
