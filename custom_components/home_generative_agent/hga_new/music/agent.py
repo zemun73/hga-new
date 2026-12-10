@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -149,6 +150,9 @@ class MusicReply:
 class MusicAgent:
     """Understands music requests and carries them out."""
 
+    stage: str = ""
+    last_failure: dict[str, Any] | None = None
+
     def __init__(
         self,
         adapter: MusicAssistantAdapter,
@@ -274,8 +278,24 @@ class MusicAgent:
                 return answered
         intent = parse(text, names)
         self.session.last_intent = intent
+        self.stage = "obrada"
+        started = time.monotonic()
         try:
             return await self._dispatch(intent)
+        except TimeoutError:
+            took = time.monotonic() - started
+            self.last_failure = {
+                "stage": self.stage,
+                "action": intent.action,
+                "seconds": round(took, 1),
+            }
+            LOGGER.warning("music request timed out: %s", self.last_failure)
+            return self._reply(
+                intent,
+                f"Muzika: korak '{self.stage}' nije odgovorio ni posle {took:.0f} s "
+                f"(zahtev: {intent.action}).",
+                ok=False,
+            )
         except MusicAssistantError as err:
             return self._reply(
                 intent,
@@ -599,6 +619,7 @@ class MusicAgent:
 
     async def _item_for(self, intent: MusicIntent) -> MusicItem | MusicReply:
         """Return the item the intent names, or a reply that asks/explains."""
+        self.stage = "pretraga"
         if intent.refers_previous and not (
             intent.query or intent.artist or intent.album
         ):
@@ -749,6 +770,7 @@ class MusicAgent:
             player = tgt.player
         if intent.energy is None and intent.mood is None:
             pass
+        self.stage = "puštanje"
         res = await self._pb.play(
             item, player, enqueue=enqueue or intent.enqueue, radio=radio
         )

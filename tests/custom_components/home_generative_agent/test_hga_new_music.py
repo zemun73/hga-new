@@ -395,6 +395,20 @@ async def test_search_down_is_reported_not_invented(hass, ma) -> None:
     assert not ma.played()
 
 
+async def test_a_timeout_names_the_stage_and_the_time(hass, ma, monkeypatch) -> None:
+    agent, *_ = build(hass)
+
+    async def slow(*_a: object, **_k: object) -> None:
+        raise TimeoutError
+
+    monkeypatch.setattr(agent._pb, "play", slow)
+    r = await agent.handle("Pusti Dire Straits na cambridge-u")
+    assert not r.ok
+    assert "puštanje" in r.text
+    assert agent.last_failure["stage"] == "puštanje"
+    assert "seconds" in agent.last_failure
+
+
 async def test_explicit_source_has_no_silent_fallback(hass, ma) -> None:
     agent, *_ = build(hass)
     r = await agent.handle("pusti Dire Straits sa youtube na cambridge-u")

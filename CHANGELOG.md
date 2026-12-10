@@ -8,6 +8,7 @@ their own. See [RELEASING.md](RELEASING.md).
 ## [Unreleased]
 
 ### Added
+- HGA NEW (.55): a music request that times out now says which step stopped (search or playing) and after how many seconds, instead of failing with an empty error; the details are kept in `last_failure` of the music agent.
 - HGA NEW (.54): the brain gets its missing pieces, all advisory and with no new brain or gateway.
   - Orchestrator: a request with several parts ("pusti muziku pa ugasi svetlo") runs as an ordered plan across agents, stops at the first failed or unanswered step and marks the rest skipped; "ponovi"/"opet" repeats the last fresh request (working memory).
   - Learning: a learned fact is marked stale when the latest outcomes turn bad (and the note says not to rely on it), and forgotten when its evidence is gone.
