@@ -39,7 +39,11 @@ from custom_components.home_generative_agent.hga_new.runtime import (
     async_setup_hga_new,
     model_specs,
 )
-from custom_components.home_generative_agent.hga_new.sensor import HgaNewStatusSensor
+from custom_components.home_generative_agent.hga_new.sensor import (
+    HgaNewHealthSensor,
+    HgaNewShadowSensor,
+    HgaNewStatusSensor,
+)
 
 PASSWORD = "a-lan-password-of-20"
 SERVICES = (
@@ -353,6 +357,20 @@ async def test_status_sensor(hass: HomeAssistant, opencode) -> None:
     attrs = sensor.extra_state_attributes
     assert attrs["models"] == ["opencode/iceman-free", "opencode/big-pickle"]
     assert attrs["pending_approvals"] == 0
+    assert PASSWORD not in json.dumps(attrs)
+
+
+async def test_health_and_shadow_sensors(hass: HomeAssistant, opencode) -> None:
+    entry = make_entry(hass, opencode["url"])
+    rt = await async_setup_hga_new(hass, entry)
+    health = HgaNewHealthSensor(rt, entry.entry_id)
+    shadow = HgaNewShadowSensor(rt, entry.entry_id)
+    assert health.native_value in {"ok", "degraded", "failing"}
+    assert "components" in health.extra_state_attributes
+    assert shadow.native_value == 0
+    attrs = shadow.extra_state_attributes
+    assert attrs["checked"] == 0
+    assert attrs["modes"]["alarm"] == "shadow"
     assert PASSWORD not in json.dumps(attrs)
 
 

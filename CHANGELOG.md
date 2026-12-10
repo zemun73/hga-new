@@ -7,6 +7,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+- HGA NEW: two new diagnostic sensors, `HGA NEW health` (ok/degraded/failing with per-component levels, queue, workers) and `HGA NEW shadow would-block` (shadow check counts and the latest cases). A warning is logged whenever the OpenCode reserve answers for the old chat chain.
+
 - HGA NEW: when every provider of the old chat chain fails (for example a spent Gemini free quota), the chain now ends in OpenCode's free models (iceman-free, then big-pickle) through the Model Router. Text answers only, no tools; the model is told it cannot control devices. Only added when HGA NEW is set up.
 
 ### Added

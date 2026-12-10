@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
@@ -11,6 +12,8 @@ if TYPE_CHECKING:
     from .runtime import HgaNewRuntime
 
 _MAX_LISTED_APPROVALS = 10
+_MAX_LISTED_WOULD_BLOCK = 10
+SCAN_INTERVAL = timedelta(seconds=60)
 
 
 class HgaNewStatusSensor(SensorEntity):
@@ -89,3 +92,75 @@ class HgaNewEnvironmentSensor(SensorEntity):
         """Return the last decision."""
         env = self._rt.environment
         return env.last.as_dict() if env and env.last else {}
+
+
+class HgaNewHealthSensor(SensorEntity):
+    """Health Supervisor verdict: ok / degraded / failing, with components."""
+
+    _attr_has_entity_name = True
+    _attr_name = "HGA NEW health"
+    _attr_should_poll = True
+    _attr_icon = "mdi:heart-pulse"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, runtime: HgaNewRuntime, entry_id: str) -> None:
+        """Bind to the runtime of one config entry."""
+        self._rt = runtime
+        self._attr_unique_id = f"{entry_id}_hga_new_health"
+
+    @property
+    def native_value(self) -> str | None:
+        """Return the worst component level."""
+        sup = self._rt.health
+        return sup.overall().value if sup else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return per-component levels and the task engine's numbers."""
+        sup = self._rt.health
+        attrs: dict[str, Any] = {
+            "components": (
+                {n: c.level.value for n, c in sup.checks.items()} if sup else {}
+            ),
+        }
+        if self._rt.tasks:
+            metrics = self._rt.tasks.metrics()
+            attrs["queue_depth"] = metrics["queue_depth"]
+            attrs["workers"] = metrics["workers"]
+            attrs["uptime_s"] = metrics["uptime_s"]
+        return attrs
+
+
+class HgaNewShadowSensor(SensorEntity):
+    """How many calls of the old paths the Gateway would have blocked."""
+
+    _attr_has_entity_name = True
+    _attr_name = "HGA NEW shadow would-block"
+    _attr_should_poll = True
+    _attr_icon = "mdi:shield-search"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, runtime: HgaNewRuntime, entry_id: str) -> None:
+        """Bind to the runtime of one config entry."""
+        self._rt = runtime
+        self._attr_unique_id = f"{entry_id}_hga_new_shadow"
+
+    @property
+    def native_value(self) -> int | None:
+        """Return the number of recent would-block cases."""
+        sh = self._rt.shadow
+        return len(sh.summary()["would_block"]) if sh else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return modes, per-origin counts and the latest cases."""
+        sh = self._rt.shadow
+        if not sh:
+            return {}
+        summary = sh.summary()
+        return {
+            "modes": summary["modes"],
+            "counts": summary["counts"],
+            "checked": sum(sum(v.values()) for v in summary["counts"].values()),
+            "latest": summary["would_block"][-_MAX_LISTED_WOULD_BLOCK:],
+        }

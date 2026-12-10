@@ -10,7 +10,12 @@ from .core.lifecycle import async_track_cameras
 from .core.recognized_sensor import RecognizedPeopleSensor
 from .core.sentinel_health_sensor import SentinelHealthSensor
 from .core.tool_index_sensor import ToolIndexSensor
-from .hga_new.sensor import HgaNewEnvironmentSensor, HgaNewStatusSensor
+from .hga_new.sensor import (
+    HgaNewEnvironmentSensor,
+    HgaNewHealthSensor,
+    HgaNewShadowSensor,
+    HgaNewStatusSensor,
+)
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -48,7 +53,11 @@ async def async_setup_entry(
         ]
     )
     if data.hga_new is not None:
-        new_entities: list[Any] = [HgaNewStatusSensor(data.hga_new, entry.entry_id)]
+        new_entities: list[Any] = [
+            HgaNewStatusSensor(data.hga_new, entry.entry_id),
+            HgaNewHealthSensor(data.hga_new, entry.entry_id),
+            HgaNewShadowSensor(data.hga_new, entry.entry_id),
+        ]
         if data.hga_new.environment is not None:
             new_entities.append(HgaNewEnvironmentSensor(data.hga_new, entry.entry_id))
         async_add_entities(new_entities)

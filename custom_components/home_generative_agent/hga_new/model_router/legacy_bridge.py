@@ -13,6 +13,7 @@ calls of the old chain still go through their own guards and the Gateway.
 
 from __future__ import annotations
 
+import logging
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import HomeAssistantError
@@ -25,6 +26,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from .router import ModelRouter
+
+LOGGER = logging.getLogger(__name__)
 
 PROVIDER_ID = "hga_new_opencode"
 DEPLOYMENT = "cloud"
@@ -110,6 +113,10 @@ class OpenCodeRouterChatModel:
         if router is None:
             msg = "OpenCode reserve is not running (HGA NEW is not loaded)"
             raise HomeAssistantError(msg)
+        LOGGER.warning(
+            "All normal chat models failed; answering with the OpenCode reserve "
+            "(text only, no device control)"
+        )
         messages = to_router_messages(input_data)
         messages.insert(0, {"role": "system", "content": NO_TOOLS_NOTICE})
         try:
