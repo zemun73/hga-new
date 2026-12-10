@@ -7,6 +7,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+- HGA NEW: when every provider of the old chat chain fails (for example a spent Gemini free quota), the chain now ends in OpenCode's free models (iceman-free, then big-pickle) through the Model Router. Text answers only, no tools; the model is told it cannot control devices. Only added when HGA NEW is set up.
+
 ### Added
 
 - **Sentinel can show what it would do on its own, without doing it** ([#789](https://github.com/goruck/home-generative-agent/issues/789)). A dry run of automatic actions is now in Sentinel's Advanced setup. Pick the plugs to watch while everyone is away, select the action under **Automatic actions allowed**, turn on **Dry run of automatic actions** and set **Autonomy level** to 2. An alert for a listed plug left on then carries a line such as "Dry run: Sentinel would have run switch.turn_off on Drier". Nothing is switched: Sentinel does not act on its own yet. Each plug is reported once per trip away, as it would be switched off once. The dry run applies every check live execution will (allowed actions, the hourly limit under **Most automatic actions per hour**, critical actions never run), and the audit record says why an action would not have run. See [Dry run of automatic actions](docs/sentinel.md#dry-run-of-automatic-actions). The form is in English, Czech, Simplified Chinese, Russian and Turkish (labels only for the last two).

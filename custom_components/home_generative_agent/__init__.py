@@ -441,7 +441,17 @@ from .core.utils import (
 from .core.video_analyzer import VideoAnalyzer
 from .core.video_helpers import latest_target, publish_latest_atomic
 from .explain.llm_explain import LLMExplainer
+from .hga_new.model_router.legacy_bridge import (
+    DEPLOYMENT as OPENCODE_DEPLOYMENT,
+)
+from .hga_new.model_router.legacy_bridge import (
+    PROVIDER_ID as OPENCODE_PROVIDER_ID,
+)
+from .hga_new.model_router.legacy_bridge import (
+    OpenCodeRouterChatModel,
+)
 from .hga_new.runtime import async_setup_hga_new
+from .hga_new.runtime import find_subentry as find_hga_new_subentry
 from .http import EnrollPersonView
 from .notify.actions import ActionHandler
 from .sentinel.auth_inventory import AuthInventory
@@ -4695,6 +4705,23 @@ async def async_setup_entry(hass: HomeAssistant, entry: HGAConfigEntry) -> bool:
                 _append_available_model(
                     _chat_chain, m, p.deployment, p.entry_id, "chat"
                 )
+        # Last resort when every provider fails (e.g. a spent free quota):
+        # OpenCode's free models through the HGA NEW router, text only.
+        if _chat_chain and find_hga_new_subentry(entry) is not None:
+            _chat_chain.append(
+                (
+                    OpenCodeRouterChatModel(
+                        lambda: (
+                            getattr(
+                                getattr(entry, "runtime_data", None), "hga_new", None
+                            )
+                            and entry.runtime_data.hga_new.router
+                        )
+                    ),
+                    OPENCODE_DEPLOYMENT,
+                    OPENCODE_PROVIDER_ID,
+                )
+            )
         chat_model = _finalize_model_chain(
             "chat",
             _chat_chain,
