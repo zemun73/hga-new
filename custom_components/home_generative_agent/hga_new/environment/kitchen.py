@@ -1,0 +1,647 @@
+"""
+Kitchen light: the brain runs the four WiZ bulbs as one group.
+
+The old Home Assistant automation ("presence, lux, time of day") is replaced
+by a decision the brain explains. The four bulbs always get the same command:
+on, off, brightness and colour temperature. Each command goes through the Tool
+Gateway (agent ``lights``); the Gateway has a narrow, explicit exception for
+exactly these bulbs because the user asked for it, and every other check
+(kill switch, permission, budget, verification, audit) still runs.
+
+What decides:
+
+* presence in the kitchen and the light level at the sensor (the light level
+  is only used to switch ON: the bulbs raise it themselves, so it never
+  switches them off);
+* time of day: bright and cool by day, warmer in the evening, dim and warm at
+  night, with the user's last manual choice per band learned inside bounds;
+* nobody there for a while: dim to a soft level, later off;
+* absence mode, sleep mode and cinema mode keep the brain out;
+* a change by hand or voice (anything we did not command) is respected for 30
+  minutes, longer when the user keeps switching the lights off after we
+  switched them on.
+
+Memory only moves bounded brightness and colour values and makes the brain
+wait. It never approves a command: the ownership flags (all four), the guards
+and the Gateway are checked every time.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import logging
+import time
+from dataclasses import dataclass, field
+from datetime import timedelta
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.core import EVENT_STATE_CHANGED, callback
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.util import dt as dt_util
+
+from ..types import ExecutionOutcome, ToolCall, new_task_id  # noqa: TID252
+from .lights import AGENT
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from homeassistant.core import Event, HomeAssistant
+
+    from ..gateway import AuditLog, ToolGateway  # noqa: TID252
+    from ..memory import MemoryStore  # noqa: TID252
+
+LOGGER = logging.getLogger(__name__)
+INTERVAL = timedelta(seconds=30)
+SOURCE = "kitchen light"
+DEFAULT_BULBS = (
+    "light.wiz_rgbw_tunable_fa41fc",
+    "light.wiz_rgbw_tunable_fd57a4",
+    "light.wiz_rgbw_tunable_fa593e",
+    "light.wiz_rgbw_tunable_fd54fe",
+)
+DEFAULT_PRESENCE = "binary_sensor.senzor_prisutnosti_kuhinja_occupancy"
+DEFAULT_LUX = "sensor.senzor_prisutnosti_kuhinja_illuminance"
+OWNER_PREFIX = "input_boolean.hga_preuzima_light_"
+DEFAULT_GUARDS = (
+    "input_boolean.rezim_odsustva",
+    "input_boolean.sleep_mode",
+    "input_boolean.input_boolean_bioskop_rezim",
+)
+_BAD = {"unknown", "unavailable", "none", ""}
+_SELF_WINDOW_S = 20.0  # a change this soon after our own command is ours
+_MIN_ACTION_GAP_S = 60.0
+_LEARN_DAYS = 14
+_EVENT_GAP_S = 60.0
+_REJECT_DAYS = 7
+_REJECT_REPEAT = 3
+_DEDUPE_S = 60.0
+_K_MIN, _K_MAX = 2200, 6500
+
+
+@dataclass(frozen=True)
+class Look:
+    """One lighting scene: how bright and how warm."""
+
+    brightness: int
+    kelvin: int
+
+
+@dataclass
+class KitchenPolicy:
+    """The fixed numbers; learned values stay inside these bounds."""
+
+    on_below_lux: float = 150.0
+    dim_after_s: float = 120.0
+    off_after_s: float = 900.0
+    manual_hold_s: float = 1800.0
+    rejected_hold_s: float = 7200.0
+    rejected_window_s: float = 600.0
+    min_brightness: int = 10
+    day: Look = Look(60, 5600)
+    evening: Look = Look(50, 4000)
+    night: Look = Look(30, 3200)
+    away: Look = Look(30, 3200)  # the soft level after leaving
+    evening_start: dt.time = dt.time(18, 0)
+    night_start: dt.time = dt.time(22, 0)
+    day_start: dt.time = dt.time(6, 0)
+
+
+def band(now: dt.time, policy: KitchenPolicy) -> str:
+    """Return ``day``, ``evening`` or ``night`` for a time of day."""
+    if now >= policy.night_start or now < policy.day_start:
+        return "night"
+    return "evening" if now >= policy.evening_start else "day"
+
+
+def look_for(
+    name: str, policy: KitchenPolicy, learned: dict[str, Look] | None = None
+) -> Look:
+    """Return the scene of a band, the learned one when there is one."""
+    if learned and name in learned:
+        return learned[name]
+    return getattr(policy, name)
+
+
+@dataclass
+class KitchenContext:
+    """Everything the decision needs, read once."""
+
+    now: dt.time
+    present: bool | None
+    lux: float | None
+    lights_on: bool
+    brightness_pct: int | None
+    available: int
+    total: int
+    owned: bool
+    guards_on: list[str] = field(default_factory=list)
+    absent_for_s: float = 0.0
+    since_manual_s: float | None = None
+    since_brain_on_s: float | None = None
+    rejections: int = 0
+    learned: dict[str, Look] = field(default_factory=dict)
+
+
+@dataclass
+class KitchenPlan:
+    """What to do: nothing, switch on/off or set a look."""
+
+    action: str  # none | on | off | dim
+    look: Look | None = None
+    reasons: list[str] = field(default_factory=list)
+
+
+def decide(ctx: KitchenContext, policy: KitchenPolicy) -> KitchenPlan:  # noqa: PLR0911, PLR0912
+    """Pure decision with reasons; no side effects."""
+    if ctx.available == 0:
+        return KitchenPlan("none", reasons=["sve četiri WiZ sijalice su nedostupne"])
+    if ctx.guards_on:
+        return KitchenPlan(
+            "none", reasons=[f"ne diram svetlo: uključeno {', '.join(ctx.guards_on)}"]
+        )
+    if ctx.present is None:
+        return KitchenPlan("none", reasons=["senzor prisustva nedostupan"])
+    hold = policy.manual_hold_s
+    if ctx.rejections >= _REJECT_REPEAT:
+        hold = policy.rejected_hold_s
+    if ctx.since_manual_s is not None and ctx.since_manual_s < hold:
+        left = int((hold - ctx.since_manual_s) // 60) + 1
+        return KitchenPlan("none", reasons=[f"ručna izmena: čekam još oko {left} min"])
+    name = band(ctx.now, policy)
+    look = look_for(name, policy, ctx.learned)
+    if ctx.present:
+        if not ctx.lights_on:
+            if ctx.lux is None:
+                return KitchenPlan("none", reasons=["nema očitavanja svetla"])
+            if ctx.lux >= policy.on_below_lux:
+                return KitchenPlan(
+                    "none",
+                    reasons=[
+                        (
+                            "ima prisustva, ali je dovoljno svetlo "
+                            f"({ctx.lux:g} lx, prag {policy.on_below_lux:g})"
+                        )
+                    ],
+                )
+            return KitchenPlan(
+                "on",
+                look,
+                [
+                    f"prisustvo u kuhinji, mrak ({ctx.lux:g} lx), doba: {name}",
+                    f"{look.brightness}% / {look.kelvin} K",
+                ],
+            )
+        return KitchenPlan(
+            "none", reasons=[f"prisustvo i svetlo već gori (doba: {name})"]
+        )
+    if not ctx.lights_on:
+        return KitchenPlan("none", reasons=["niko nije u kuhinji, svetlo je ugašeno"])
+    if ctx.absent_for_s >= policy.off_after_s:
+        return KitchenPlan(
+            "off", reasons=[f"niko u kuhinji {int(ctx.absent_for_s // 60)} min: gasim"]
+        )
+    if ctx.absent_for_s >= policy.dim_after_s:
+        soft = policy.away
+        if (ctx.brightness_pct or 0) > soft.brightness + 3:
+            return KitchenPlan(
+                "dim",
+                soft,
+                [
+                    (
+                        f"niko u kuhinji {int(ctx.absent_for_s // 60)} min: "
+                        f"spuštam na {soft.brightness}%, kasnije gasim"
+                    )
+                ],
+            )
+        return KitchenPlan("none", reasons=["niko u kuhinji, svetlo je već prigušeno"])
+    return KitchenPlan(
+        "none",
+        reasons=[f"niko u kuhinji {int(ctx.absent_for_s)} s, čekam pre prigušenja"],
+    )
+
+
+@dataclass
+class KitchenDecision:
+    """The last decision, for the sensor and the audit log."""
+
+    action: str
+    reasons: list[str]
+    present: bool | None
+    lux: float | None
+    lights_on: bool
+    brightness_pct: int | None
+    owned: bool
+    band: str
+    look: dict[str, int] | None = None
+    bulbs: list[dict[str, Any]] = field(default_factory=list)
+    learned: dict[str, dict[str, int]] = field(default_factory=dict)
+    results: dict[str, str] = field(default_factory=dict)
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return a plain dict."""
+        return {
+            "action": self.action,
+            "reasons": list(self.reasons),
+            "present": self.present,
+            "lux": self.lux,
+            "lights_on": self.lights_on,
+            "brightness_pct": self.brightness_pct,
+            "owned": self.owned,
+            "band": self.band,
+            "look": self.look,
+            "bulbs": self.bulbs,
+            "learned": self.learned,
+            "results": dict(self.results),
+        }
+
+
+def _num(value: Any) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
+class KitchenLightEngine:
+    """Periodic, explainable control of the kitchen bulbs as one group."""
+
+    def __init__(  # noqa: PLR0913
+        self,
+        hass: HomeAssistant,
+        gateway: ToolGateway,
+        audit: AuditLog,
+        *,
+        memory: MemoryStore | None = None,
+        policy: KitchenPolicy | None = None,
+        bulbs: tuple[str, ...] = DEFAULT_BULBS,
+        presence: str = DEFAULT_PRESENCE,
+        lux: str = DEFAULT_LUX,
+        guards: tuple[str, ...] = DEFAULT_GUARDS,
+        clock: Callable[[], float] = time.monotonic,
+        wall: Callable[[], float] = time.time,
+    ) -> None:
+        """Nothing runs until ``async_start``."""
+        self._hass = hass
+        self._gw = gateway
+        self._audit = audit
+        self.memory = memory
+        self.policy = policy or KitchenPolicy()
+        self.bulbs = tuple(bulbs)
+        self.presence = presence
+        self.lux_sensor = lux
+        self.guards = tuple(guards)
+        self._clock = clock
+        self._wall = wall
+        self._absent_since: float | None = None
+        self._last_action: dict[str, float] = {}
+        self._acted_at: float | None = None
+        self._manual_at: float | None = None
+        self._brain_on_at: float | None = None
+        self._rejections: list[float] = []
+        self._manual_looks: list[tuple[float, str, int, int | None]] = []
+        self._unsubs: list[Callable[[], None]] = []
+        self.last: KitchenDecision | None = None
+        self.listeners: list[Callable[[], None]] = []
+        self._load_memory()
+
+    # -- lifecycle -------------------------------------------------------
+
+    def has_bulbs(self) -> bool:
+        """Return whether at least one of the bulbs exists in this home."""
+        return any(self._hass.states.get(b) is not None for b in self.bulbs)
+
+    def async_start(self) -> None:
+        """Evaluate twice a minute and watch the bulbs and the presence sensor."""
+
+        async def _tick(_: Any) -> None:
+            await self.async_evaluate()
+
+        self._unsubs.append(async_track_time_interval(self._hass, _tick, INTERVAL))
+        self._unsubs.append(
+            self._hass.bus.async_listen(
+                EVENT_STATE_CHANGED,
+                self._changed,
+                event_filter=self._is_watched,
+            )
+        )
+        self._hass.async_create_task(self.async_evaluate())
+
+    def async_stop(self) -> None:
+        """Stop the timer and the listeners."""
+        while self._unsubs:
+            self._unsubs.pop()()
+
+    # -- reading -----------------------------------------------------------
+
+    @callback
+    def _is_watched(self, data: Any) -> bool:
+        eid = data.get("entity_id")
+        return eid in self.bulbs or eid == self.presence
+
+    def _state(self, eid: str) -> str | None:
+        st = self._hass.states.get(eid)
+        return None if st is None or st.state in _BAD else st.state
+
+    def _owner_flag(self, bulb: str) -> str:
+        return OWNER_PREFIX + bulb.split(".", 1)[1]
+
+    def _owned(self) -> bool:
+        flags = [self._owner_flag(b) for b in self.bulbs]
+        return bool(flags) and all(self._state(f) == "on" for f in flags)
+
+    def _bulb_info(self) -> list[dict[str, Any]]:
+        out = []
+        for b in self.bulbs:
+            st = self._hass.states.get(b)
+            out.append(
+                {
+                    "entity": b,
+                    "state": st.state if st else "missing",
+                    "brightness_pct": self._pct(st.attributes.get("brightness"))
+                    if st
+                    else None,
+                    "kelvin": st.attributes.get("color_temp_kelvin") if st else None,
+                    "owned": self._state(self._owner_flag(b)) == "on",
+                }
+            )
+        return out
+
+    @staticmethod
+    def _pct(brightness: Any) -> int | None:
+        n = _num(brightness)
+        return None if n is None else round(n * 100 / 255)
+
+    def _group_state(self) -> tuple[bool, int | None, int]:
+        avail = [
+            self._hass.states.get(b)
+            for b in self.bulbs
+            if self._state(b) in ("on", "off")
+        ]
+        on = [s for s in avail if s is not None and s.state == "on"]
+        pcts = [
+            p
+            for s in on
+            if (p := self._pct(s.attributes.get("brightness"))) is not None
+        ]
+        return bool(on), (max(pcts) if pcts else None), len(avail)
+
+    # -- manual changes ------------------------------------------------------
+
+    @callback
+    def _changed(self, event: Event) -> None:
+        """Presence timing, and record a change nobody here asked for."""
+        eid = event.data.get("entity_id", "")
+        new = event.data.get("new_state")
+        old = event.data.get("old_state")
+        if new is None or old is None:
+            return
+        if eid == self.presence:
+            if new.state == "off" and old.state == "on":
+                self._absent_since = self._clock()
+            elif new.state == "on":
+                self._absent_since = None
+            return
+        if new.state not in ("on", "off") or old.state not in ("on", "off"):
+            return  # back from "unavailable" is not the user
+        now = self._wall()
+        if self._acted_at is not None and 0 <= now - self._acted_at < _SELF_WINDOW_S:
+            return
+        same = new.state == old.state
+        if self._manual_at is not None and now - self._manual_at < _EVENT_GAP_S:
+            self._manual_at = now  # the other bulbs of the same gesture
+        else:
+            self._manual_at = now
+            self._note(
+                "manual_change",
+                "ručna izmena kuhinjskog svetla "
+                + ("(" + new.state + ")" if not same else "(jačina/boja)"),
+            )
+            if (
+                new.state == "off"
+                and self._brain_on_at is not None
+                and now - self._brain_on_at < self.policy.rejected_window_s
+            ):
+                self._rejections.append(now)
+                self._note("rejected", "odbijeno: ugašeno posle mog paljenja")
+        if new.state == "on":
+            k = _num(new.attributes.get("color_temp_kelvin"))
+            pct = self._pct(new.attributes.get("brightness"))
+            if pct is not None:
+                self._manual_looks.append(
+                    (
+                        now,
+                        band(dt_util.now().time(), self.policy),
+                        pct,
+                        int(k) if k else None,
+                    )
+                )
+
+    def _learned(self) -> dict[str, Look]:
+        cutoff = self._wall() - _LEARN_DAYS * 86400
+        latest: dict[str, tuple[float, int, int | None]] = {}
+        for ts, name, pct, kelvin in self._manual_looks:
+            if ts >= cutoff and (name not in latest or ts >= latest[name][0]):
+                latest[name] = (ts, pct, kelvin)
+        out: dict[str, Look] = {}
+        for name, (_, pct, kelvin) in latest.items():
+            base = getattr(self.policy, name)
+            out[name] = Look(
+                max(self.policy.min_brightness, min(100, pct)),
+                max(_K_MIN, min(_K_MAX, kelvin)) if kelvin else base.kelvin,
+            )
+        return out
+
+    def _rejection_count(self) -> int:
+        cutoff = self._wall() - _REJECT_DAYS * 86400
+        return sum(1 for t in self._rejections if t >= cutoff)
+
+    # -- memory ----------------------------------------------------------------
+
+    def _load_memory(self) -> None:
+        if self.memory is None:
+            return
+        now = self._wall()
+        for item in self.memory.recall(tags=["kitchen", "kitchen:rejected"], limit=50):
+            ts = _num(item.data.get("ts"))
+            if ts and now - ts < _REJECT_DAYS * 86400:
+                self._rejections.append(ts)
+        for item in self.memory.recall(tags=["kitchen", "kitchen:look"], limit=100):
+            ts = _num(item.data.get("ts"))
+            pct = _num(item.data.get("brightness"))
+            if ts and pct is not None and now - ts < _LEARN_DAYS * 86400:
+                k = _num(item.data.get("kelvin"))
+                self._manual_looks.append(
+                    (
+                        ts,
+                        str(item.data.get("band", "day")),
+                        int(pct),
+                        int(k) if k else None,
+                    )
+                )
+
+    def _note(self, kind: str, text: str) -> None:
+        if self.memory is None:
+            return
+        data: dict[str, Any] = {"ts": self._wall()}
+        tags = ["kitchen", f"kitchen:{kind}"]
+        if kind == "manual_change":
+            tags.append("kitchen:look")
+            data["band"] = band(dt_util.now().time(), self.policy)
+            st, pct, k = self._first_on()
+            if st:
+                data.update(brightness=pct, kelvin=k)
+        self.memory.remember(
+            "episodic",
+            f"kuhinja: {text}",
+            source=f"{SOURCE} (ručna izmena)",
+            tags=tags,
+            data=data,
+            confidence=0.8,
+        )
+
+    def _first_on(self) -> tuple[bool, int | None, int | None]:
+        for b in self.bulbs:
+            st = self._hass.states.get(b)
+            if st is not None and st.state == "on":
+                k = _num(st.attributes.get("color_temp_kelvin"))
+                return (
+                    True,
+                    self._pct(st.attributes.get("brightness")),
+                    (int(k) if k else None),
+                )
+        return False, None, None
+
+    # -- deciding and acting -----------------------------------------------------
+
+    async def async_evaluate(self, *, act: bool = True) -> KitchenDecision:
+        """Read, decide and (when allowed) switch; return the decision."""
+        now = self._clock()
+        present_raw = self._state(self.presence)
+        present = None if present_raw is None else present_raw == "on"
+        if present is False and self._absent_since is None:
+            self._absent_since = now  # first look: count from here
+        if present:
+            self._absent_since = None
+        on, pct, available = self._group_state()
+        wall = self._wall()
+        learned = self._learned()
+        ctx = KitchenContext(
+            now=dt_util.now().time(),
+            present=present,
+            lux=_num(self._state(self.lux_sensor)),
+            lights_on=on,
+            brightness_pct=pct,
+            available=available,
+            total=len(self.bulbs),
+            owned=self._owned(),
+            guards_on=[g for g in self.guards if self._state(g) == "on"],
+            absent_for_s=now - self._absent_since if self._absent_since else 0.0,
+            since_manual_s=wall - self._manual_at if self._manual_at else None,
+            since_brain_on_s=wall - self._brain_on_at if self._brain_on_at else None,
+            rejections=self._rejection_count(),
+            learned=learned,
+        )
+        plan = decide(ctx, self.policy)
+        name = band(ctx.now, self.policy)
+        d = KitchenDecision(
+            action=plan.action,
+            reasons=list(plan.reasons),
+            present=present,
+            lux=ctx.lux,
+            lights_on=on,
+            brightness_pct=pct,
+            owned=ctx.owned,
+            band=name,
+            look=(
+                {"brightness_pct": plan.look.brightness, "kelvin": plan.look.kelvin}
+                if plan.look
+                else None
+            ),
+            bulbs=self._bulb_info(),
+            learned={
+                k: {"brightness_pct": v.brightness, "kelvin": v.kelvin}
+                for k, v in learned.items()
+            },
+        )
+        if plan.action != "none" and act:
+            await self._act(plan, ctx, d, now)
+        self._remember(d)
+        return d
+
+    async def _act(
+        self, plan: KitchenPlan, ctx: KitchenContext, d: KitchenDecision, now: float
+    ) -> None:
+        targets = [b for b in self.bulbs if self._state(b) in ("on", "off")]
+        if not ctx.owned:
+            d.results = dict.fromkeys(targets, "recommended")
+            return
+        last = self._last_action.get(plan.action)
+        if last is not None and now - last < _MIN_ACTION_GAP_S:
+            d.results = dict.fromkeys(targets, "waiting")
+            return
+        self._last_action[plan.action] = now
+        self._acted_at = self._wall()
+        if plan.action == "on":
+            self._brain_on_at = self._acted_at
+        service = "turn_off" if plan.action == "off" else "turn_on"
+        data: dict[str, Any] = {}
+        if plan.look is not None:
+            data = {
+                "brightness_pct": plan.look.brightness,
+                "color_temp_kelvin": plan.look.kelvin,
+                "transition": 2,
+            }
+        res = await self._gw.async_execute(
+            AGENT,
+            ToolCall(
+                "light",
+                service,
+                list(targets),
+                data=data,
+                task_id=new_task_id(),
+                reason="; ".join(plan.reasons),
+            ),
+        )
+        d.results = dict.fromkeys(targets, res.outcome.value)
+        self._learn_from_outcome(plan.action, res.outcome, ctx.lux)
+
+    def _learn_from_outcome(
+        self, action: str, outcome: ExecutionOutcome, lux: float | None
+    ) -> None:
+        if self.memory is None:
+            return
+        ok = outcome in (ExecutionOutcome.VERIFIED, ExecutionOutcome.EXECUTED)
+        self.memory.remember(
+            "episodic",
+            f"kuhinja_{action}: {outcome.value} (svetlo {lux} lx)",
+            source=f"{SOURCE} (izvršeno preko Gateway-a)",
+            tags=["kitchen", f"action:kitchen_{action}"],
+            data={"result": outcome.value, "lux": lux, "ok": ok, "ts": self._wall()},
+            confidence=0.9 if ok else 0.5,
+        )
+
+    def _remember(self, d: KitchenDecision) -> None:
+        prev = self.last
+        self.last = d
+
+        def key(x: KitchenDecision) -> tuple[Any, ...]:
+            return (x.action, tuple(x.reasons[:1]), tuple(sorted(x.results.items())))
+
+        if prev is None or key(prev) != key(d):
+            self._audit.record("kitchen", agent=AGENT.agent_id, **d.as_dict())
+        for listener in list(self.listeners):
+            listener()
+
+
+__all__ = [
+    "DEFAULT_BULBS",
+    "KitchenContext",
+    "KitchenDecision",
+    "KitchenLightEngine",
+    "KitchenPlan",
+    "KitchenPolicy",
+    "Look",
+    "band",
+    "decide",
+    "look_for",
+]

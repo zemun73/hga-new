@@ -191,6 +191,13 @@ class ToolGateway:
         self._execute = enabled
         self._audit.record("mode_changed", execute=enabled)
 
+    def exempt_protected(self, agent_id: str, entity_ids: list[str]) -> None:
+        """Let ``agent_id`` act on exact protected entities (user-approved)."""
+        self._policy.exempt_for(agent_id, entity_ids)
+        self._audit.record(
+            "protected_exemption", agent=agent_id, entities=sorted(entity_ids)
+        )
+
     @property
     def killed(self) -> bool:
         """Return True while the kill switch is on."""
@@ -336,7 +343,9 @@ class ToolGateway:
                     self._audit.record("identity_unregistered", agent=ident.agent_id)
         if why := self._validate(call):
             return why, None, False
-        if hits := self._policy.protected_hits(self._with_members(call.entity_ids)):
+        if hits := self._policy.protected_hits(
+            self._with_members(call.entity_ids), ident.agent_id
+        ):
             return f"protected entities: {', '.join(hits)}", None, False
         rule = self._policy.rule_for(call.domain, call.service)
         needs_grant = (

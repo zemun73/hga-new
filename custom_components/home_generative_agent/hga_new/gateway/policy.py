@@ -103,6 +103,22 @@ class ToolPolicy:
         """Merge ``rules`` over the defaults."""
         self._rules = {**DEFAULT_RULES, **(rules or {})}
         self._protected = tuple(protected)
+        self._exempt: dict[str, frozenset[str]] = {}
+
+    def exempt_for(self, agent_id: str, entity_ids: Iterable[str]) -> None:
+        """
+        Let one agent act on exact entities a pattern would protect.
+
+        A narrow, explicit exception the user asked for: exact entity ids only
+        (no patterns), for that agent only. Every other agent and every other
+        entity of the pattern stays protected, and all other checks still run.
+        """
+        ids = frozenset(str(e) for e in entity_ids if "*" not in str(e))
+        self._exempt[agent_id] = self._exempt.get(agent_id, frozenset()) | ids
+
+    def exemptions(self) -> dict[str, list[str]]:
+        """Return the per-agent exceptions, for status and audit."""
+        return {a: sorted(ids) for a, ids in self._exempt.items()}
 
     def rule_for(self, domain: str, service: str) -> ToolRule:
         """Return the rule for ``domain.service``."""
@@ -112,8 +128,13 @@ class ToolPolicy:
             or UNKNOWN_RULE
         )
 
-    def protected_hits(self, entity_ids: Iterable[str]) -> list[str]:
-        """Return the entities that match a protected pattern."""
+    def protected_hits(
+        self, entity_ids: Iterable[str], agent_id: str | None = None
+    ) -> list[str]:
+        """Return the entities that match a protected pattern (and no exemption)."""
+        exempt = self._exempt.get(agent_id or "", frozenset())
         return [
-            e for e in entity_ids if any(fnmatchcase(e, p) for p in self._protected)
+            e
+            for e in entity_ids
+            if e not in exempt and any(fnmatchcase(e, p) for p in self._protected)
         ]

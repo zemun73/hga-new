@@ -13,6 +13,7 @@ from .core.tool_index_sensor import ToolIndexSensor
 from .hga_new.sensor import (
     HgaNewEnvironmentSensor,
     HgaNewHealthSensor,
+    HgaNewKitchenSensor,
     HgaNewLightSensor,
     HgaNewShadowSensor,
     HgaNewStatusSensor,
@@ -59,6 +60,7 @@ async def async_setup_entry(
             HgaNewHealthSensor(data.hga_new, entry.entry_id),
             HgaNewShadowSensor(data.hga_new, entry.entry_id),
             HgaNewLightSensor(data.hga_new, entry.entry_id),
+            HgaNewKitchenSensor(data.hga_new, entry.entry_id),
         ]
         if data.hga_new.environment is not None:
             new_entities.append(HgaNewEnvironmentSensor(data.hga_new, entry.entry_id))

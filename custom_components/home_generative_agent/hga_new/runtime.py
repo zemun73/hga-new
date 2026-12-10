@@ -60,6 +60,8 @@ from .config import (
     SUBENTRY_TYPE_HGA_NEW,
 )
 from .environment import EnvEntities, EnvironmentEngine
+from .environment.kitchen import DEFAULT_BULBS as KITCHEN_BULBS
+from .environment.kitchen import KitchenLightEngine
 from .environment.lights import DEFAULT_AREA as LIGHT_AREA
 from .environment.lights import LightEngine
 from .environment.policy import RULES_SOURCE, AirPolicy
@@ -122,6 +124,7 @@ class HgaNewRuntime:
     memory: MemoryStore
     environment: EnvironmentEngine | None = None
     lights: LightEngine | None = None
+    kitchen: KitchenLightEngine | None = None
     logic: LogicEngine | None = None
     working: WorkingMemory = field(default_factory=WorkingMemory)
     suggestions: SuggestionTracker = field(default_factory=SuggestionTracker)
@@ -202,6 +205,11 @@ class HgaNewRuntime:
             "logic": self.logic.status() if self.logic else None,
             "lights": (
                 self.lights.last.as_dict() if self.lights and self.lights.last else None
+            ),
+            "kitchen": (
+                self.kitchen.last.as_dict()
+                if self.kitchen and self.kitchen.last
+                else None
             ),
             "orchestrator": (self.orchestrator.status() if self.orchestrator else None),
             "music": (
@@ -401,6 +409,7 @@ async def async_setup_hga_new(
         runtime.environment.async_start()
         entry.async_on_unload(runtime.environment.async_stop)
     _start_lights(hass, entry, runtime, data, env)
+    _start_kitchen(hass, entry, runtime, data)
     _start_logic(hass, entry, runtime)
     _start_learning(hass, runtime, env)
     _start_music(hass, entry, runtime)
@@ -439,6 +448,32 @@ def _start_lights(
     runtime.lights.listeners.append(runtime.notify)
     runtime.lights.async_start()
     entry.async_on_unload(runtime.lights.async_stop)
+
+
+def _start_kitchen(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    runtime: HgaNewRuntime,
+    data: dict[str, Any],
+) -> None:
+    """Start the kitchen group (four WiZ bulbs as one light) if they exist."""
+    bulbs = tuple(data.get("kitchen_lights") or KITCHEN_BULBS)
+    engine = KitchenLightEngine(
+        hass,
+        runtime.gateway,
+        runtime.audit,
+        memory=runtime.memory,
+        bulbs=bulbs,
+    )
+    if not engine.has_bulbs():
+        return  # no such lamps in this home: nothing to run
+    # The user asked for these exact WiZ bulbs to be run by the brain: a narrow
+    # exception for the "lights" agent only; every other WiZ stays protected.
+    runtime.gateway.exempt_protected("lights", list(bulbs))
+    runtime.kitchen = engine
+    engine.listeners.append(runtime.notify)
+    engine.async_start()
+    entry.async_on_unload(engine.async_stop)
 
 
 def _start_logic(
