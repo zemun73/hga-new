@@ -67,6 +67,7 @@ from .config import (
     SUBENTRY_TYPE_HGA_NEW,
 )
 from .environment import EnvEntities, EnvironmentEngine
+from .environment.hallway import HallwayLightEngine
 from .environment.kitchen import DEFAULT_BULBS as KITCHEN_BULBS
 from .environment.kitchen import KitchenLightEngine
 from .environment.lights import DEFAULT_AREA as LIGHT_AREA
@@ -154,6 +155,7 @@ class HgaNewRuntime:
     lights: LightEngine | None = None
     kitchen: KitchenLightEngine | None = None
     picture_light: PictureLightEngine | None = None
+    hallway: HallwayLightEngine | None = None
     logic: LogicEngine | None = None
     climate_logic: ClimateShadow | None = None
     planner: Planner | None = None
@@ -255,6 +257,11 @@ class HgaNewRuntime:
             "kitchen": (
                 self.kitchen.last.as_dict()
                 if self.kitchen and self.kitchen.last
+                else None
+            ),
+            "hallway": (
+                self.hallway.last.as_dict()
+                if self.hallway and self.hallway.last
                 else None
             ),
             "picture_light": (
@@ -467,6 +474,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
     _start_lights(hass, entry, runtime, data, env)
     _start_kitchen(hass, entry, runtime, data)
     _start_picture_light(hass, entry, runtime)
+    _start_hallway(hass, entry, runtime)
     _start_logic(hass, entry, runtime, saved.get("climate_cycle"))
     _start_planning(hass, runtime)
     _start_feedback(hass, entry, runtime)
@@ -571,6 +579,33 @@ def _start_picture_light(
         if not engine.has_light() or runtime.picture_light is not None:
             return
         runtime.picture_light = engine
+        engine.listeners.append(runtime.notify)
+        engine.async_start()
+        entry.async_on_unload(engine.async_stop)
+
+    if engine.has_light() or hass.state is CoreState.running:
+        begin()
+        return
+    entry.async_on_unload(
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, begin)
+    )
+
+
+def _start_hallway(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    runtime: HgaNewRuntime,
+) -> None:
+    """Start the hallway light (presence on, two minutes after it off)."""
+    engine = HallwayLightEngine(
+        hass, runtime.gateway, runtime.audit, memory=runtime.memory
+    )
+
+    @callback
+    def begin(*_: Any) -> None:
+        if not engine.has_light() or runtime.hallway is not None:
+            return
+        runtime.hallway = engine
         engine.listeners.append(runtime.notify)
         engine.async_start()
         entry.async_on_unload(engine.async_stop)
