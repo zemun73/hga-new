@@ -927,3 +927,10 @@ hga_memory_backup:
     Writes a copy of everything the brain remembers to a new file in the
     hga_backups folder of the HA config directory. It never removes or overwrites
     an older copy. A copy is also written once a day by itself.
+
+hga_news:
+  name: HGA NEW - news headlines
+  description: >-
+    The newest headlines of the news portals set up with the news_card
+    integration (RTS, N1), written in Latin letters. Stories that several
+    portals report come first. It only reads and never speaks by itself.

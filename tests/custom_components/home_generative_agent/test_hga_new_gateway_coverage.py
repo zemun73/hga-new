@@ -14,6 +14,7 @@ CALL = re.compile(r"services\.async_call\(")
 ALLOWED = {
     "gateway/gateway.py": 1,  # the single execution point
     "music/adapter.py": 2,  # music_assistant search/get_queue: read-only answers
+    "news/adapter.py": 1,  # news_card get_entries: read-only headlines
 }
 
 # Legacy code outside hga_new (inventory; migration waits for the shadow report).
@@ -40,3 +41,10 @@ def test_legacy_direct_calls_do_not_grow() -> None:
     assert total <= LEGACY_INVENTORY_MAX, (
         "new direct service calls outside the Gateway: route them through it"
     )
+
+
+def test_the_news_adapter_only_reads() -> None:
+    text = (NEW / "news" / "adapter.py").read_text(encoding="utf-8")
+    assert re.findall(r'async_call\(\s*"(\w+)",\s*"(\w+)"', text) == [
+        ("news_card", "get_entries")
+    ]

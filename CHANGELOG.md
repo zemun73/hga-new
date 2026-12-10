@@ -8,6 +8,8 @@ their own. See [RELEASING.md](RELEASING.md).
 ## [Unreleased]
 
 ### Added
+
+- HGA NEW `3.46.1-hganew.63`: news agent (read only). `hga_news` service and the brain agent `news` ("pročitaj vesti") take the newest headlines of the `news_card` feeds (RTS, N1), write them in Latin letters, join the stories both portals report and put those first. No model call, never speaks or acts by itself.
 - HGA NEW (.62): the hallway light no longer honours the manual lease. The lease automation fires on every change of the light, the brain's own included, so after each switch-on it held the brain off for 30 minutes and the light could not go off after two minutes. A light switched off by hand while somebody stays in the hallway is not switched on again (it only goes on for a presence that began in the last 90 s).
 - HGA NEW (.61): the hallway light (`light.hodnik_svetlo`) has an engine like the picture light's: on only when the presence sensor sees somebody, off two minutes after it stops (no light-level, time-of-day or dimming condition). It acts through the Gateway only when `input_boolean.hga_preuzima_light_hodnik_svetlo` is on and the manual lease is not; without the flag it only recommends and the old automation `Hodnik prisutnost pali svetlo` keeps working. The decision is in `hga_status` under `hallway`.
 - HGA NEW (.60): the house knowledge now counts the entities of a device as being in the device's room, not only entities placed in a room by themselves. Before, only 2 of the 5 rooms were known (Dnevna soba, Kuhinja); now Hodnik, Spavaća soba and Napolju are known as well. Knowledge only: nothing is switched.

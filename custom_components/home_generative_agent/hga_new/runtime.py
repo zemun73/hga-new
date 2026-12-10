@@ -52,6 +52,7 @@ from .config import (
     SERVICE_MUSIC,
     SERVICE_MUSIC_SEARCH,
     SERVICE_MUSIC_STATUS,
+    SERVICE_NEWS,
     SERVICE_OPENCODE_MODELS,
     SERVICE_OPENCODE_PROBE,
     SERVICE_PLAN,
@@ -115,6 +116,7 @@ from .music.playback import PlaybackOrchestrator
 from .music.recommend import Recommender
 from .music.session import MusicSession
 from .music.taste import MusicMemory
+from .news import NewsAdapter, NewsAgent, is_news_question
 from .orchestrator import (
     AgentOrchestrator,
     AgentSpec,
@@ -156,6 +158,7 @@ class HgaNewRuntime:
     kitchen: KitchenLightEngine | None = None
     picture_light: PictureLightEngine | None = None
     hallway: HallwayLightEngine | None = None
+    news: NewsAgent | None = None
     logic: LogicEngine | None = None
     climate_logic: ClimateShadow | None = None
     planner: Planner | None = None
@@ -959,6 +962,24 @@ def _start_orchestrator(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
         )
     )
 
+    news = NewsAgent(NewsAdapter(hass))
+    runtime.news = news
+
+    async def run_news(_: str) -> BrainReply:
+        reply = await news.headlines()
+        return BrainReply(handled=True, text=reply.text, ok=reply.ok, data=reply.data)
+
+    orch.register(
+        AgentSpec(
+            "news",
+            PermissionLevel.READ_ONLY,
+            "News: the newest headlines of the portals, stories both report first.",
+            lambda t: bool(news.available()) and is_news_question(t),
+            run_news,
+            priority=40,
+        )
+    )
+
     async def run_lights(_: str) -> BrainReply:
         d = runtime.lights.last if runtime.lights else None
         if d is None:
@@ -1528,6 +1549,14 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
         )
         return result
 
+    async def news_service(_: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        if rt.news is None:
+            msg = "The news agent is not running."
+            raise HomeAssistantError(msg)
+        reply = await rt.news.headlines()
+        return {"ok": reply.ok, "text": reply.text, **reply.data}
+
     async def mcp_service(call: ServiceCall) -> ServiceResponse:
         rt = runtime()
         if rt.mcp is None:
@@ -1891,6 +1920,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
     )
     reg(SERVICE_PLAN, plan_service, vol.Schema({}), SupportsResponse.ONLY)
     reg(SERVICE_MEMORY_BACKUP, backup_service, vol.Schema({}), SupportsResponse.ONLY)
+    reg(SERVICE_NEWS, news_service, vol.Schema({}), SupportsResponse.ONLY)
     reg(
         SERVICE_QUALITY,
         quality_service,

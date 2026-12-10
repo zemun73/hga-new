@@ -718,7 +718,12 @@ async def test_brain_service_routes_and_lists_agents(
         return_response=True,
     )
     assert got["handled"] is False
-    assert [a["name"] for a in got["agents"]] == ["music", "environment", "lights"]
+    assert [a["name"] for a in got["agents"]] == [
+        "music",
+        "environment",
+        "lights",
+        "news",
+    ]
     got = await hass.services.async_call(
         DOMAIN,
         "hga_brain",

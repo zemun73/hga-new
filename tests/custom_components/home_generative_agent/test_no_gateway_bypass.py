@@ -27,6 +27,7 @@ PERMANENT = {
     "hga_new/mcp_manager.py:call:async_call_tool": "checked by the gateway first",
     "hga_new/music/adapter.py:_call:async_call": "Music Assistant search/library, read-only",
     "hga_new/music/adapter.py:queue:async_call": "Music Assistant queue, read-only",
+    "hga_new/news/adapter.py:entries:async_call": "news_card headlines, read-only",
 }
 
 # Still outside the gateway. phase 2: Sentinel, Undo; phase 3: alarm, LLM, automations,
