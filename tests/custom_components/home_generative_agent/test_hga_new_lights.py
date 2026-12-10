@@ -83,6 +83,31 @@ def test_manual_off_pause_ends_and_grows_when_repeated() -> None:
     assert decide(ctx(since_manual_off_s=8000.0, rejections=3), P).action == "on"
 
 
+def test_a_bright_reading_from_the_main_light_is_not_daylight() -> None:
+    lamps = [Lamp("light.lampa1", "on", "control")]
+    c = ctx(lux=70.0, lamps=lamps, bright_for_s=400.0, dark_for_s=0.0)
+    assert decide(c, P).action == "off"  # daylight: as before
+    held = ctx(
+        lux=70.0, lamps=lamps, bright_for_s=400.0, dark_for_s=0.0, main_light_on=True
+    )
+    plan = decide(held, P)
+    assert plan.action == "none"
+    assert "glavno svetlo" in plan.reasons[0]
+
+
+def test_after_sunset_a_bright_reading_does_not_switch_lamps_off() -> None:
+    lamps = [Lamp("light.lampa1", "on", "control")]
+    c = ctx(lux=70.0, lamps=lamps, bright_for_s=400.0, dark_for_s=0.0, sun_up=False)
+    plan = decide(c, P)
+    assert plan.action == "none"
+    assert "sunce" in plan.reasons[0]
+
+
+def test_darkness_still_switches_lamps_on_with_the_main_light_rule() -> None:
+    plan = decide(ctx(sun_up=False, main_light_on=False), P)
+    assert plan.action == "on"
+
+
 def test_bright_turns_off_after_the_dwell() -> None:
     lamps = [Lamp("light.lampa1", "on", "control")]
     c = ctx(lux=60.0, lamps=lamps, bright_for_s=400.0, dark_for_s=0.0)

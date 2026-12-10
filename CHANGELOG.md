@@ -8,6 +8,7 @@ their own. See [RELEASING.md](RELEASING.md).
 ## [Unreleased]
 
 ### Added
+- HGA NEW (.58): the living-room lamps are no longer switched off because of a bright reading that is not daylight. While the main light (`light.glavno_svetlo_dnevna_soba`, or either of its two lights) is on, and after sunset (`sun.sun` below the horizon), the brain keeps the lamps as they are. Switching the lamps on when it is dark is unchanged, and so is everything when the sun is up and the main light is off.
 - HGA NEW (.57): `hga_quality` scorecard. Seven questions about the brain (decisions, learning, memory use, understanding, prediction, problem solving, efficiency) answered with counted facts; what cannot be measured yet is `null`, never guessed. Read-only, and reading it does not count as using a memory. A short summary per day is kept in memory (`history: true` lists them) so the trend can be followed. New counters behind it: memory lookups and hits, planner proposals, requests the orchestrator did not understand.
 - HGA NEW (.56): planning starts taking readings at the first environment round (before, a fresh start had to wait four minutes of host uptime), with a test that the readings really arrive.
 - HGA NEW (.55): a music request that times out now says which step stopped (search or playing) and after how many seconds, instead of failing with an empty error; the details are kept in `last_failure` of the music agent.

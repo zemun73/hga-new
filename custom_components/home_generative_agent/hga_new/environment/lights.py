@@ -77,6 +77,14 @@ _DEDUPE_S = 60.0
 _EVENT_GAP_S = 120.0  # manual changes this close together are one decision
 
 
+# The main light of the living room (the group, and both lights it is made of).
+MAIN_LIGHTS = (
+    "light.glavno_svetlo_dnevna_soba",
+    "light.dnevna_soba_glavno_svetlo_switch_1",
+    "light.dnevna_soba_glavno_svetlo_switch_2",
+)
+
+
 @dataclass(frozen=True, slots=True)
 class LightPolicy:
     """Thresholds and timings (defaults chosen with the user, 2026-12-10)."""
@@ -127,6 +135,8 @@ class LightContext:
     rejections: int = 0
     learned_brightness: dict[str, int] = field(default_factory=dict)
     evening_hold: bool = False  # switched off by hand in the evening: stay off
+    sun_up: bool = True  # False after sunset: a bright reading is not daylight
+    main_light_on: bool = False  # the room's own main light: not daylight either
 
 
 @dataclass(slots=True)
@@ -171,7 +181,16 @@ def effective_thresholds(
     return dark, max(policy.off_above, dark + policy.off_margin)
 
 
-def decide(ctx: LightContext, policy: LightPolicy) -> LightPlan:  # noqa: PLR0911
+def _not_daylight(ctx: LightContext) -> str | None:
+    """Say why a bright reading cannot be daylight, or ``None`` if it can be."""
+    if ctx.main_light_on:
+        return "gori glavno svetlo sobe"
+    if not ctx.sun_up:
+        return "je sunce zašlo"
+    return None
+
+
+def decide(ctx: LightContext, policy: LightPolicy) -> LightPlan:  # noqa: PLR0911, PLR0912
     """Decide on, off or nothing, with the reasons (pure, no side effects)."""
     plan = LightPlan()
     if not ctx.enabled:
@@ -221,6 +240,9 @@ def decide(ctx: LightContext, policy: LightPolicy) -> LightPlan:  # noqa: PLR091
         return plan
     if ctx.lux > ctx.off_above:
         bright = f"svetlo: {ctx.lux:g} lx > {ctx.off_above:g} lx"
+        if (why := _not_daylight(ctx)) is not None:
+            plan.reasons.append(f"{bright}, ali {why}: to nije prirodno svetlo")
+            return plan
         if ctx.bright_for_s < policy.off_for_s:
             plan.reasons.append(f"{bright}, čekam {policy.off_for_s:g} s")
             return plan
@@ -408,6 +430,18 @@ class LightEngine:
             return False
         people = self._hass.states.async_all("person")
         return not people or any(p.state == "home" for p in people)
+
+    def _sun_up(self) -> bool:
+        """Return whether it is daylight (unknown counts as daylight: old rule)."""
+        st = self._hass.states.get("sun.sun")
+        return st is None or st.state != "below_horizon"
+
+    def _main_light_on(self) -> bool:
+        """Return whether the room's own main light is on (it raises the lux)."""
+        return any(
+            (st := self._hass.states.get(eid)) is not None and st.state == "on"
+            for eid in MAIN_LIGHTS
+        )
 
     def _enabled(self) -> bool:
         if not self.switch:
@@ -652,6 +686,8 @@ class LightEngine:
             rejections=self._rejection_count(),
             learned_brightness=self._learned_brightness(),
             evening_hold=self._evening_hold(),
+            sun_up=self._sun_up(),
+            main_light_on=self._main_light_on(),
         )
         plan = decide(ctx, self.policy)
         d = LightDecision(
