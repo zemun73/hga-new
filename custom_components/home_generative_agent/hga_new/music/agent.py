@@ -45,6 +45,7 @@ _T: dict[str, dict[str, str]] = {
         "stopped": "Zaustavljeno na {player}.",
         "stopped_all": "Ugašeno svuda gde je svirala muzika.",
         "nothing_playing": "Nigde ne svira.",
+        "now_playing": "Na {player} svira {what}.",
         "next": "Sledeća na {player}.",
         "previous": "Prethodna na {player}.",
         "volume": "Glasnoća {level} na {player}.",
@@ -79,6 +80,7 @@ _T: dict[str, dict[str, str]] = {
         "stopped": "Stopped on {player}.",
         "stopped_all": "Music is off everywhere.",
         "nothing_playing": "Nothing is playing.",
+        "now_playing": "{player} is playing {what}.",
         "next": "Next track on {player}.",
         "previous": "Previous track on {player}.",
         "volume": "Volume {level} on {player}.",
@@ -248,6 +250,8 @@ class MusicAgent:
         intent = parse(text, self._player_names())
         if intent.action == "unknown":
             return False
+        if intent.action == "now_playing":
+            return True
         if re.search(_MUSIC_WORDS, folded):
             return True
         playing = any(p.playing for p in self._pb.players())
@@ -316,6 +320,7 @@ class MusicAgent:
         if act == "recommend":
             return await self._recommend(intent)
         handlers = {
+            "now_playing": self._now_playing,
             "volume": self._volume,
             "shuffle": self._flag,
             "repeat": self._flag,
@@ -514,6 +519,19 @@ class MusicAgent:
         return self._reply(
             intent, self._t(intent.language, "moved", player=tgt.player.name)
         )
+
+    async def _now_playing(self, intent: MusicIntent) -> MusicReply:
+        """Say what plays now, straight from the players' states (no search)."""
+        lang = intent.language
+        parts = []
+        for p in self._pb.players():
+            if not p.playing:
+                continue
+            what = " - ".join(x for x in (p.media_title, p.media_artist) if x)
+            parts.append(self._t(lang, "now_playing", player=p.name, what=what or "?"))
+        if not parts:
+            return self._reply(intent, self._t(lang, "nothing_playing"))
+        return self._reply(intent, " ".join(parts))
 
     # -- feedback ----------------------------------------------------------
 

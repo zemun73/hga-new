@@ -25,7 +25,7 @@ if TYPE_CHECKING:
     from .reasoning import Query, SearchPlan
     from .taste import MusicMemory
 
-TIMEOUT = 20
+TIMEOUT = 12
 AMBIGUITY_GAP = 0.35
 _QUALITY = {"library": 0.4, "filesystem": 0.4, "deezer": 0.3, "ytmusic": 0.3}
 

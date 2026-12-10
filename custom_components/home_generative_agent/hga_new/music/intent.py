@@ -270,6 +270,24 @@ def _classify(f: str, i: MusicIntent) -> None:  # noqa: PLR0915
     """Set ``i.action`` (and flags that decide it) from the folded text."""
     if _has(
         f,
+        "sta svira",
+        "sta to svira",
+        "sta ovo svira",
+        "sta se svira",
+        "koja pesma",
+        "koja je ovo pesma",
+        "koja je ovo muzika",
+        "ko peva",
+        "ko pjeva",
+        "what is playing",
+        "what s playing",
+        "whats playing",
+        "what song",
+        "what is this song",
+    ):
+        i.action = "now_playing"
+    elif _has(
+        f,
         "ne svidja",
         "ne svidj",
         "dislike",
@@ -591,7 +609,7 @@ def _is_modifier(fw: str) -> bool:
 
 def _player_words(f: str, players: list[str]) -> str | None:
     """Return the words naming one of ``players`` after "na/u/on/in/to"."""
-    want = f
+    want = re.sub(r"\btelevizor\w*", "tv", f)
     for alias in ("cambridge", "kembridz", "cambrige"):
         want = want.replace(alias, "cambr")
     hay = (
@@ -607,6 +625,8 @@ def _player_words(f: str, players: list[str]) -> str | None:
     if any(t in hay for t in tokens) or any(
         t in hay for t in tail.split() if len(t) > 2
     ):
+        return tail.strip()
+    if re.search(r"\btv\b", tail) and re.search(r"\btv\b", hay):
         return tail.strip()
     return None
 

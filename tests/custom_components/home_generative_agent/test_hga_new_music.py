@@ -926,3 +926,72 @@ def test_a_missing_command_time_does_not_look_like_a_fresh_command(hass) -> None
         mon.observe(CAMBRIDGE, None, st("A"))
         mon.observe(CAMBRIDGE, None, st("B"))  # A lasted 0 s, nobody told it to
     assert taste._tagged("skip")
+
+
+def test_whats_playing_is_a_question_not_a_search() -> None:
+    for text in ("šta svira", "Šta to svira?", "ko peva ovo", "what's playing"):
+        assert parse(text, PLAYER_NAMES).action == "now_playing", text
+
+
+def test_a_television_is_found_by_the_word_television() -> None:
+    from custom_components.home_generative_agent.hga_new.music.models import (
+        PlayerInfo,
+    )
+
+    names = ["Cambrige strimer", "Samsung AU7022 55 TV"]
+    assert parse("pusti rock na televizoru", names).player
+    tv = PlayerInfo("media_player.tv", "Samsung AU7022 55 TV", "idle")
+    cam = PlayerInfo(CAMBRIDGE, "Cambrige strimer", "idle")
+    found, _ = match_player("televizoru", [cam, tv])
+    assert found is tv
+    assert match_player("tv", [cam, tv])[0] is tv
+
+
+async def test_now_playing_comes_from_the_player_without_a_search(hass, ma) -> None:
+    agent, *_ = build(hass)
+    assert agent.wants("šta svira")
+    r = await agent.handle("šta svira")
+    assert r.ok
+    assert "Nigde ne svira" in r.text
+    await agent.handle("pusti Dire Straits na cambridge-u")
+    st = hass.states.get(CAMBRIDGE)
+    hass.states.async_set(
+        CAMBRIDGE,
+        "playing",
+        {
+            **st.attributes,
+            "media_title": "Sultans Of Swing",
+            "media_artist": "Dire Straits",
+        },
+    )
+    searches = len(ma.calls_for("search")) if hasattr(ma, "calls_for") else 0
+    r = await agent.handle("šta svira")
+    assert r.ok
+    assert "Sultans Of Swing" in r.text
+    assert "Dire Straits" in r.text
+    if hasattr(ma, "calls_for"):
+        assert len(ma.calls_for("search")) == searches
+
+
+async def test_waiting_for_a_player_ends_the_moment_it_plays(hass) -> None:
+    import asyncio
+    import time
+
+    hass.states.async_set(CAMBRIDGE, "idle")
+    pb = PlaybackOrchestrator(
+        hass,
+        ToolGateway(hass, ToolPolicy(), AuditLog(None), execute=True),
+        MusicAssistantAdapter(hass),
+        verify_wait=5.0,
+    )
+
+    async def start_soon() -> None:
+        await asyncio.sleep(0.05)
+        hass.states.async_set(CAMBRIDGE, "playing")
+
+    task = hass.async_create_task(start_soon())
+    began = time.monotonic()
+    state = await pb._await_state(CAMBRIDGE, {"playing"})
+    await task
+    assert state == "playing"
+    assert time.monotonic() - began < 0.5  # not a 0.5 s polling step, not 5 s

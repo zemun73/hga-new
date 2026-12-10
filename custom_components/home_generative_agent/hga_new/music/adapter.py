@@ -21,6 +21,7 @@ failing for the status view.
 from __future__ import annotations
 
 import logging
+import re
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.exceptions import HomeAssistantError
@@ -267,7 +268,7 @@ def match_player(
     """
     if not words:
         return None, []
-    want = fold(words)
+    want = re.sub(r"\btelevizor\w*", "tv", fold(words))
     for alias in ("cambridge", "kembridz", "kembridz", "cambrige"):
         want = want.replace(alias, "cambr")
     tokens = [t[:4] for t in want.split() if len(t) > 3]  # noqa: PLR2004
@@ -275,7 +276,9 @@ def match_player(
     for p in players:
         hay = fold(f"{p.name} {p.area or ''}").replace("cambrige", "cambr")
         hay = hay.replace("cambridge", "cambr")
-        if any(t in hay for t in tokens):
+        if any(t in hay for t in tokens) or (
+            re.search(r"\btv\b", want) and re.search(r"\btv\b", hay)
+        ):
             hits.append(p)
     exact = [p for p in hits if fold(p.name).replace("cambrige", "cambr") in want]
     if len(exact) == 1:

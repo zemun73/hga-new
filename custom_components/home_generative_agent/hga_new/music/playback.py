@@ -17,9 +17,13 @@ touched; this module only calls media services on players.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
+
+from homeassistant.core import Event, callback
+from homeassistant.helpers.event import async_track_state_change_event
 
 from ..types import (  # noqa: TID252
     AgentIdentity,
@@ -161,13 +165,26 @@ class PlaybackOrchestrator:
         return st.state if st else None
 
     async def _await_state(self, entity_id: str, want: set[str]) -> str | None:
-        waited = 0.0
+        """Wait for the player to reach ``want``; wakes the moment its state changes."""
         state = self._state(entity_id)
-        while state not in want and waited < self._wait:
-            await asyncio.sleep(VERIFY_STEP)
-            waited += VERIFY_STEP
-            state = self._state(entity_id)
-        return state
+        if state in want or self._wait <= 0:
+            return state
+        reached = asyncio.Event()
+
+        @callback
+        def _changed(event: Event) -> None:
+            new = event.data.get("new_state")
+            if new is not None and new.state in want:
+                reached.set()
+
+        unsub = async_track_state_change_event(self._hass, [entity_id], _changed)
+        try:
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(self._wait):
+                    await reached.wait()
+        finally:
+            unsub()
+        return self._state(entity_id)
 
     @staticmethod
     def _refused(outcome: str, detail: str) -> PlayResult:
