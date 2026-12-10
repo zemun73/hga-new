@@ -246,6 +246,40 @@ _ALL = re.compile(
 )
 
 
+# "za slavu", "za ples": what the music is for. The stem is matched after "za".
+_OCCASIONS = {
+    "slav": "slava",
+    "krsn": "slava",
+    "svadb": "svadba",
+    "rodjendan": "rodjendan",
+    "veceru": "vecera",
+    "vecera": "vecera",
+    "rucak": "rucak",
+    "rucku": "rucak",
+    "dorucak": "jutro",
+    "dorucku": "jutro",
+    "jutarnju kafu": "jutro",
+    "kafu": "jutro",
+    "ples": "zurka",
+    "igranku": "zurka",
+    "zurku": "zurka",
+    "zurka": "zurka",
+    "spavanje": "spavanje",
+    "spavanj": "spavanje",
+    "trcanje": "trening",
+    "trening": "trening",
+    "vezbanje": "trening",
+    "ucenje": "ucenje",
+    "put": "put",
+    "putovanje": "put",
+    "decu": "deca",
+    "bebe": "deca",
+    "bozic": "bozic",
+    "novu godinu": "nova godina",
+    "novogodisn": "nova godina",
+}
+
+
 def _has(text: str, *words: str) -> bool:
     return any(re.search(rf"\b{re.escape(w)}", text) for w in words)
 
@@ -448,6 +482,13 @@ def _classify(f: str, i: MusicIntent) -> None:  # noqa: PLR0915
 
 
 def _modifiers(f: str, i: MusicIntent) -> None:
+    m = re.search(r"\bza\s+(?:nasu\s+|krsnu\s+|moju\s+)?([a-z]+(?:\s+[a-z]+)?)", f)
+    if m:
+        tail = m.group(1)
+        for stem, occ in _OCCASIONS.items():
+            if tail.startswith(stem) or tail.split()[0].startswith(stem):
+                i.occasion = occ
+                break
     for stem, mood in _MOODS.items():
         if re.search(rf"\b{stem}", f):
             i.mood = mood
@@ -691,7 +732,7 @@ def _similar(words: list[str], i: MusicIntent) -> None:
             return
 
 
-def parse(text: str, players: list[str] | None = None) -> MusicIntent:
+def parse(text: str, players: list[str] | None = None) -> MusicIntent:  # noqa: PLR0915
     """
     Parse one sentence into a ``MusicIntent``.
 
@@ -739,6 +780,12 @@ def parse(text: str, players: list[str] | None = None) -> MusicIntent:
             i.album = i.query
         elif i.media_type is None:
             i.artist = i.query  # a bare name after "pusti" is usually an artist
+    if i.occasion and i.action in {"play", "resume", "unknown"}:
+        i.action = "play"
+        i.query = ""
+        i.artist = None
+        i.track = None
+        i.media_type = None
     if i.resume_last or i.action in {"transfer", "like", "dislike", "block"}:
         i.query = ""
         i.artist = None
@@ -752,6 +799,7 @@ def parse(text: str, players: list[str] | None = None) -> MusicIntent:
             i.query,
             i.similar_to,
             i.mood,
+            i.occasion,
             i.genre,
             i.era,
             i.surprise,

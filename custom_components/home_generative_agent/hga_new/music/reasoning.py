@@ -48,6 +48,23 @@ _GENRE_TERMS = {
 _CALMER = ["acoustic", "unplugged", "ballads"]
 _LIVELIER = ["live", "best of", "up tempo"]
 _ALL_TYPES = ["artist", "album", "track", "playlist", "radio"]
+# What to search for each occasion (stated heuristics, never facts about the music).
+_OCCASION_TERMS = {
+    "slava": ["slavske pesme", "narodna muzika", "starogradske pesme"],
+    "svadba": ["svadbene pesme", "narodna kola"],
+    "rodjendan": ["rodjendanske pesme", "birthday party"],
+    "vecera": ["dinner jazz", "restoran muzika"],
+    "rucak": ["lunch music", "restoran muzika"],
+    "jutro": ["morning coffee", "jutarnja muzika"],
+    "zurka": ["ex yu zurka", "party hits"],
+    "spavanje": ["sleep", "lullaby"],
+    "trening": ["workout", "running"],
+    "ucenje": ["focus", "instrumental"],
+    "put": ["road trip", "driving"],
+    "deca": ["decije pesme", "pesme za decu"],
+    "bozic": ["bozicne pesme", "christmas songs"],
+    "nova godina": ["novogodisnje pesme", "new year party"],
+}
 
 
 @dataclass(slots=True)
@@ -149,6 +166,16 @@ def build_plan(intent: MusicIntent, session: MusicSession | None) -> SearchPlan:
         p.notes.append(
             f"isti izvođač, {'življe' if intent.energy == 'livelier' else 'mirnije'} "
             f"(tražim: {', '.join(words)}; heuristika)"
+        )
+    elif intent.occasion and intent.occasion in _OCCASION_TERMS:
+        words = _OCCASION_TERMS[intent.occasion]
+        p.queries.append(Query(text=words[0], types=["playlist", "radio"]))
+        for w in words[1:]:
+            p.queries.append(Query(text=w, types=["playlist"]))
+        p.prefer_types = ["playlist"]
+        p.notes.append(
+            f"prilika '{intent.occasion}': tražim plejliste "
+            f"({', '.join(words)}; heuristika)"
         )
     elif intent.mood or intent.genre or intent.era or intent.origin:
         terms: list[str] = []

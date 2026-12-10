@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- HGA NEW music understands what the music is for: "pusti muziku za slavu" (also svadba, ples, večera, spavanje, trčanje, rođendan...) used to be heard as "resume" and the occasion ignored. It now searches matching playlists (for slava: slavske pesme, narodna muzika, starogradske pesme) and plays them on the streamer.
+
 - HGA NEW music: the Cambridge streamer is the main music player. Anything to play goes there unless another player is named, and a name or room that fits several players picks the streamer; pause, volume and skip still follow whatever is playing.
 
 - HGA NEW music: faster and sharper by voice. Playback checks now wake the moment the player changes state instead of polling every half second; the all-provider search gives up after 12 s instead of 20 s; "šta svira" / "what's playing" is answered from the players' states with no search; a television is found by the word "televizor" or "TV".

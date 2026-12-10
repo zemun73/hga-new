@@ -88,6 +88,7 @@ class MusicIntent:
     era: str | None = None
     origin: str | None = None  # domestic | foreign
     mood: str | None = None
+    occasion: str | None = None  # slava, svadba, ples, vecera...
     energy: str | None = None  # calmer | livelier
     vocals: str | None = None  # none | female | male
     similar_to: str | None = None

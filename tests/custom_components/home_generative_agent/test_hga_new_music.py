@@ -1020,3 +1020,46 @@ async def test_waiting_for_a_player_ends_the_moment_it_plays(hass) -> None:
     await task
     assert state == "playing"
     assert time.monotonic() - began < 0.5  # not a 0.5 s polling step, not 5 s
+
+
+@pytest.mark.parametrize(
+    ("text", "occasion"),
+    [
+        ("pusti muziku za slavu", "slava"),
+        ("pusti nešto za krsnu slavu", "slava"),
+        ("pusti pesme za svadbu", "svadba"),
+        ("pusti nešto za ples", "zurka"),
+        ("pusti muziku za večeru", "vecera"),
+        ("pusti muziku za spavanje", "spavanje"),
+        ("pusti nešto za trčanje", "trening"),
+    ],
+)
+def test_the_occasion_is_understood_not_ignored(text, occasion) -> None:
+    i = parse(text, PLAYER_NAMES)
+    assert i.action == "play", text
+    assert i.occasion == occasion, text
+    assert not i.query
+    assert not i.artist
+
+
+async def test_music_for_slava_searches_festive_folk_playlists(hass, ma) -> None:
+    ma.search_data["slavske pesme"] = {
+        "playlists": [
+            {
+                "media_type": "playlist",
+                "uri": "deezer--X://playlist/77",
+                "name": "Slavske pesme",
+            }
+        ]
+    }
+    agent, *_ = build(hass)
+    r = await agent.handle("pusti muziku za slavu")
+    assert r.ok, r.text
+    assert ma.played()[-1].data["media_id"] == "deezer--X://playlist/77"
+    assert ma.played()[-1].data["entity_id"] == [CAMBRIDGE]
+
+
+def test_plain_play_music_still_resumes_and_an_artist_is_still_an_artist() -> None:
+    assert parse("pusti muziku", PLAYER_NAMES).action == "resume"
+    assert parse("pusti parni valjak", PLAYER_NAMES).artist == "parni valjak"
+    assert parse("pusti Dire Straits za mene", PLAYER_NAMES).occasion is None
