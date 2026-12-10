@@ -323,13 +323,13 @@ async def test_learns_a_higher_dark_threshold_from_manual_switch_ons(
 ) -> None:
     memory = MemoryStore(None)
     engine, clock, wall = make(hass, memory)
-    for lux in (14, 15, 16):
+    for k, lux in enumerate((14, 15, 16)):  # three separate evenings
         memory.remember(
             "episodic",
             f"lampa ručno upaljena (svetlo {lux} lx)",
             source="test",
             tags=["light", "light:manual_on"],
-            data={"ts": wall[0] - 3600, "lux": lux},
+            data={"ts": wall[0] - 3600 - 86400 * k, "lux": lux},
         )
     hass.states.async_set(
         room["lux"], "13", {"device_class": "illuminance", "unit_of_measurement": "lx"}
@@ -544,3 +544,27 @@ async def test_our_own_command_does_not_start_the_hold(hass, room) -> None:
     await settle(hass)
     assert engine._manual_at == {}
     engine.async_stop()
+
+
+async def test_one_action_on_three_lamps_is_one_sample(hass, room) -> None:
+    memory = MemoryStore(None)
+    engine, _, wall = make(hass, memory)
+    for eid in ("a", "b", "c"):  # one visit to the switches, three lamps
+        memory.remember(
+            "episodic",
+            f"{eid} ručno upaljena",
+            source="test",
+            tags=["light", "light:manual_on"],
+            data={"ts": wall[0] - 3600, "lux": 16},
+        )
+    d = await engine.async_evaluate()
+    assert d.on_below == 10.0  # one sample is not enough to move the threshold
+    for k, lux in enumerate((15, 16)):  # two more separate evenings
+        memory.remember(
+            "episodic",
+            "ručno",
+            source="test",
+            tags=["light", "light:manual_on"],
+            data={"ts": wall[0] - 86400 * (k + 1), "lux": lux},
+        )
+    assert (await engine.async_evaluate()).on_below == 17.0

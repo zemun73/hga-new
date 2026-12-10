@@ -74,6 +74,7 @@ _LEARN_DAYS = 14
 _REJECT_DAYS = 7
 _REJECT_REPEAT = 3
 _DEDUPE_S = 60.0
+_EVENT_GAP_S = 120.0  # manual changes this close together are one decision
 
 
 @dataclass(frozen=True, slots=True)
@@ -459,14 +460,21 @@ class LightEngine:
         if self.memory is None:
             return None, 0
         now = self._wall()
-        levels = [
-            lux
+        samples = sorted(
+            (ts, lux)
             for item in self.memory.recall(tags=["light", "light:manual_on"], limit=50)
             if (ts := _num(item.data.get("ts"))) is not None
             and now - ts < _LEARN_DAYS * _DAY_S
             and (lux := _num(item.data.get("lux"))) is not None
             and self.policy.on_below <= lux <= self.policy.max_threshold
-        ]
+        )
+        # Switching three lamps on at once is one decision, not three.
+        levels: list[float] = []
+        last_ts: float | None = None
+        for ts, lux in samples:
+            if last_ts is None or ts - last_ts > _EVENT_GAP_S:
+                levels.append(lux)
+            last_ts = ts
         if len(levels) < self.policy.min_samples:
             return None, len(levels)
         return statistics.median(levels) + 1, len(levels)
