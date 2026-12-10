@@ -1247,3 +1247,23 @@ async def test_the_change_takes_one_second_from_start_to_last_step(hass, ma) -> 
     took = time.monotonic() - started
     assert 0.95 <= took <= 1.6
     assert volumes(ma)[-1] == pytest.approx(0.3)
+
+
+async def test_ducking_has_its_own_budget_and_comes_back_when_the_shared_one_is_used(
+    hass, ma
+) -> None:
+    from custom_components.home_generative_agent.hga_new.music.ducking import (
+        BUDGET_POOL,
+        CallDucker,
+    )
+
+    ma.set_player(CAMBRIDGE, "playing", "Cambrige strimer", volume=0.6)
+    hass.states.async_set(PHONE, "idle")
+    agent, _, _, gw, _ = build(hass)
+    gw._max_per_hour = 0  # the shared budget is used up
+    gw._pool_limits[BUDGET_POOL] = 50
+    duck = CallDucker(hass, gw, agent._a, seconds=0.03, steps=3, verify_wait=0.0)
+    await duck.async_lower()
+    await duck.async_restore()
+    assert volumes(ma)[-1] == pytest.approx(0.6)
+    assert duck.counters["failed"] == 0

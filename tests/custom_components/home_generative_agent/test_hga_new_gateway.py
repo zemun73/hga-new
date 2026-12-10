@@ -225,6 +225,43 @@ async def test_hourly_budget(hass, calls) -> None:
     assert "budget" in res.detail
 
 
+async def test_a_budget_pool_does_not_use_up_the_shared_budget(hass, calls) -> None:
+    gw, _ = make_gateway(hass, max_actions_per_hour=2, pool_limits={"quiet": 3})
+    for _ in range(3):
+        res = await gw.async_execute(
+            CONTROL,
+            ToolCall("light", "turn_on", ["light.lampa_3"], budget_pool="quiet"),
+        )
+        assert res.ok
+    # the pool is full ...
+    res = await gw.async_execute(
+        CONTROL, ToolCall("light", "turn_on", ["light.lampa_3"], budget_pool="quiet")
+    )
+    assert res.outcome is ExecutionOutcome.DENIED
+    # ... and the shared budget of 2 was never touched
+    for _ in range(2):
+        res = await gw.async_execute(
+            CONTROL, ToolCall("light", "turn_on", ["light.lampa_3"])
+        )
+        assert res.ok
+    res = await gw.async_execute(
+        CONTROL, ToolCall("light", "turn_on", ["light.lampa_3"])
+    )
+    assert res.outcome is ExecutionOutcome.DENIED
+
+
+async def test_an_unknown_pool_falls_back_to_the_shared_budget(hass, calls) -> None:
+    gw, _ = make_gateway(hass, max_actions_per_hour=1)
+    res = await gw.async_execute(
+        CONTROL, ToolCall("light", "turn_on", ["light.lampa_3"], budget_pool="nope")
+    )
+    assert res.ok
+    res = await gw.async_execute(
+        CONTROL, ToolCall("light", "turn_on", ["light.lampa_3"], budget_pool="nope")
+    )
+    assert res.outcome is ExecutionOutcome.DENIED
+
+
 @pytest.mark.parametrize(
     ("call", "why"),
     [

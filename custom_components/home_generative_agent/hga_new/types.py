@@ -111,6 +111,11 @@ class ToolCall:
     timeout_s: float | None = None  # overrides the gateway's call timeout
     cancel_on_timeout: bool = True  # False: wait for a slow call, do not cut it
     approval_evidence: str | None = None  # e.g. "pin:Marko" (never the secret)
+    # A named budget of its own (see Gateway ``pool_limits``). Empty: the shared
+    # hourly budget. A pool never raises the shared budget and never lets a call
+    # past the other checks; it only keeps a routine, harmless call (a volume
+    # that has to come back) from using up what the other agents need.
+    budget_pool: str = ""
 
     @property
     def tool_id(self) -> str:

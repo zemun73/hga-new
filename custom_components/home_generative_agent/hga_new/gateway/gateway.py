@@ -159,6 +159,7 @@ class ToolGateway:
         verify_timeout_s: float = 5.0,
         clock: Callable[[], float] = time.monotonic,
         registry: AgentRegistry | None = None,
+        pool_limits: dict[str, int] | None = None,
     ) -> None:
         """``execute=False`` is observe mode: calls are only recorded."""
         self._hass = hass
@@ -175,6 +176,8 @@ class ToolGateway:
         self._unregistered_seen: set[str] = set()
         self._idem: dict[str, float] = {}
         self._executed: deque[float] = deque()
+        self._pool_limits = dict(pool_limits or {})
+        self._pool_executed: dict[str, deque[float]] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._pending: dict[str, tuple[AgentIdentity, ToolCall]] = {}
         self._observers: list[
@@ -365,11 +368,17 @@ class ToolGateway:
         )
         return None, rule, needs_approval
 
-    def _over_budget(self) -> bool:
+    def _over_budget(self, call: ToolCall | None = None) -> bool:
         now = self._clock()
-        while self._executed and now - self._executed[0] >= 3600:  # noqa: PLR2004
-            self._executed.popleft()
-        return len(self._executed) >= self._max_per_hour
+        pool = call.budget_pool if call is not None else ""
+        if pool and pool in self._pool_limits:
+            used = self._pool_executed.setdefault(pool, deque())
+            limit = self._pool_limits[pool]
+        else:
+            used, limit = self._executed, self._max_per_hour
+        while used and now - used[0] >= 3600:  # noqa: PLR2004
+            used.popleft()
+        return len(used) >= limit
 
     async def async_authorize(
         self, ident: AgentIdentity, call: ToolCall, *, approved_by: str | None = None
@@ -394,7 +403,7 @@ class ToolGateway:
                 reason=f"{risk} risk",
                 risk=risk,
             )
-        elif self._over_budget():
+        elif self._over_budget(call):
             verdict = Verdict(
                 allowed=False,
                 outcome=ExecutionOutcome.DENIED,
@@ -461,7 +470,7 @@ class ToolGateway:
             return GatewayResult(
                 ExecutionOutcome.AWAITING_APPROVAL, f"{rule.risk.value} risk"
             )
-        if self._over_budget():
+        if self._over_budget(call):
             return self._deny(ident, call, f"budget of {self._max_per_hour}/h used")
         if not self._execute:
             self._audit.record(
@@ -493,7 +502,12 @@ class ToolGateway:
             return GatewayResult(
                 ExecutionOutcome.DUPLICATE, "the same call already ran lately"
             )
-        self._executed.append(self._clock())
+        if call.budget_pool and call.budget_pool in self._pool_limits:
+            self._pool_executed.setdefault(call.budget_pool, deque()).append(
+                self._clock()
+            )
+        else:
+            self._executed.append(self._clock())
         return await self._run(ident, call, rule.risk.value, approved_by, runner)
 
     async def async_approve(self, call_id: str, user: str) -> GatewayResult:

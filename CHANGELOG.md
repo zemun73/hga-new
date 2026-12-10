@@ -8,6 +8,7 @@ their own. See [RELEASING.md](RELEASING.md).
 ## [Unreleased]
 
 ### Added
+- HGA NEW (.53): the volume changes made for a phone call have a budget of their own (150 an hour) instead of sharing the Gateway's 30 an hour. Before, a few quick calls used the shared budget up and the Gateway refused the step that gives the music its volume back, leaving it quiet. The shared budget is untouched, and the pool is a tool-call field (`budget_pool`), checked after every other Gateway rule.
 - HGA NEW (.52): call ducking no longer makes the music a little quieter with every call. It remembers the volume it restored and uses it as the starting volume next time (a player that rounds its volume would otherwise drift down), checks after each restore that the volume really came back and corrects it once if not (`corrected` counter), and the whole volume change now takes exactly one second from start to last step.
 
 - HGA NEW: `hga_opencode_probe` action tries OpenCode models one by one in throw-away, tool-less sessions (tiny JSON question) and reports which answer correctly, how fast, and which are rate limited, without touching devices or the configured primary/fallback models.

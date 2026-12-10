@@ -93,7 +93,12 @@ from .model_router.defaults import build_specs
 from .model_router.router import ModelSpec, TaskProfile
 from .music.adapter import MusicAssistantAdapter, MusicAssistantError
 from .music.agent import MusicAgent
-from .music.ducking import PHONE_SENSOR, CallDucker
+from .music.ducking import (
+    BUDGET_POOL,
+    BUDGET_POOL_LIMIT,
+    PHONE_SENSOR,
+    CallDucker,
+)
 from .music.monitor import MusicMonitor
 from .music.playback import PlaybackOrchestrator
 from .music.recommend import Recommender
@@ -400,6 +405,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
             data.get(CONF_MAX_ACTIONS_PER_HOUR) or DEFAULT_MAX_ACTIONS_PER_HOUR
         ),
         registry=_build_registry(),
+        pool_limits={BUDGET_POOL: BUDGET_POOL_LIMIT},
     )
     if saved.get("killed"):
         gateway.set_kill_switch(True, by="restored")

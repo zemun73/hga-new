@@ -44,6 +44,8 @@ FACTOR = 0.5  # half of the volume the music had
 SECONDS = 1.0  # the whole change, from the first moment to the last step
 STEPS = 3  # volume changes per change (each one is a budgeted Gateway call)
 TOLERANCE = 0.05  # how far from our own level counts as "you changed it"
+BUDGET_POOL = "call-ducking"  # its own hourly budget (set in the runtime)
+BUDGET_POOL_LIMIT = 150  # 3 steps x 2 players x 2 ways x ~12 calls an hour
 MIN_LEVEL = 0.02  # below this there is nothing audible to lower
 # A player rounds its volume (0.17 is read back as 0.16) and reports it late, so
 # the level it reads right after a call is not always the level it had before.
@@ -170,6 +172,7 @@ class CallDucker:
             task_id=new_task_id(),
             reason="muzika: glasnoća zbog telefonskog poziva",
             origin="call-ducking",
+            budget_pool=BUDGET_POOL,
         )
         res = await self._gw.async_execute(AGENT, call)
         return res.outcome in (ExecutionOutcome.VERIFIED, ExecutionOutcome.EXECUTED)
