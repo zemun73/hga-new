@@ -516,6 +516,72 @@ async def test_stop_everywhere(hass, ma) -> None:
     assert hass.states.get(LIVING).state == "idle"
 
 
+STREAMER_PARTS = (
+    "media_player.cambrige_strimer",
+    "media_player.dnevna_soba_cambrige_strimer",
+    "media_player.dnevna_soba_kembridz_strimer",
+)
+
+
+def _three_streamer_players(ma, state="playing") -> None:
+    for eid in STREAMER_PARTS:
+        ma.set_player(eid, state, name="Strimer")
+
+
+async def test_the_streamer_is_one_device_in_three_players_and_stops_as_one(
+    hass, ma
+) -> None:
+    _three_streamer_players(ma)
+    agent, *_ = build(hass)
+    r = await agent.handle("ugasi strimer")
+    assert r.ok, r.text
+    assert [hass.states.get(e).state for e in STREAMER_PARTS] == ["idle"] * 3
+    stops = [c for c in ma.calls if c.service == "media_stop"]
+    assert len(stops) == 1  # one command to all three, not three commands
+    assert sorted(stops[0].data["entity_id"]) == sorted(STREAMER_PARTS)
+
+
+async def test_pause_and_resume_reach_every_part_of_the_streamer(hass, ma) -> None:
+    _three_streamer_players(ma)
+    agent, *_ = build(hass)
+    assert (await agent.handle("pauziraj strimer")).ok
+    assert [hass.states.get(e).state for e in STREAMER_PARTS] == ["paused"] * 3
+    assert (await agent.handle("nastavi strimer")).ok
+    assert [hass.states.get(e).state for e in STREAMER_PARTS] == ["playing"] * 3
+
+
+async def test_pause_when_only_a_mirror_still_plays_is_not_already_paused(
+    hass, ma
+) -> None:
+    ma.set_player(STREAMER_PARTS[0], "paused", name="Strimer")
+    ma.set_player(STREAMER_PARTS[1], "playing", name="Strimer")
+    ma.set_player(STREAMER_PARTS[2], "paused", name="Strimer")
+    agent, *_ = build(hass)
+    pb = agent._pb
+    info = next(p for p in pb.players() if p.entity_id == STREAMER_PARTS[0])
+    r = await pb.simple("pause", info)
+    assert r.ok
+    assert hass.states.get(STREAMER_PARTS[1]).state == "paused"
+
+
+async def test_next_and_volume_go_to_one_part_only(hass, ma) -> None:
+    _three_streamer_players(ma)
+    agent, *_ = build(hass)
+    assert (await agent.handle("sledeća")).ok
+    nxt = [c for c in ma.calls if c.service == "media_next_track"]
+    assert len(nxt) == 1
+    assert len(nxt[0].data["entity_id"]) == 1  # skipping twice would skip two songs
+
+
+async def test_a_different_room_player_is_not_part_of_the_streamer(hass, ma) -> None:
+    ma.set_player(CAMBRIDGE, "playing")
+    ma.set_player(LIVING, "playing")
+    agent, *_ = build(hass)
+    pb = agent._pb
+    info = next(p for p in pb.players() if p.entity_id == LIVING)
+    assert pb.targets("stop", info) == [LIVING]
+
+
 async def test_pause_next_volume_shuffle(hass, ma) -> None:
     ma.set_player(CAMBRIDGE, "playing")
     agent, *_ = build(hass)

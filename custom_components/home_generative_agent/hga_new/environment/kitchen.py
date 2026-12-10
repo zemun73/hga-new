@@ -37,7 +37,7 @@ from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import EVENT_STATE_CHANGED, callback
-from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
 from ..types import ExecutionOutcome, ToolCall, new_task_id  # noqa: TID252
@@ -103,6 +103,9 @@ class KitchenPolicy:
     ambient: Look = Look(30, 3200)  # dark and nobody there, and after leaving
     active: Look = Look(60, 5600)  # somebody is in the kitchen
     away: Look = Look(30, 3200)  # the soft level after leaving
+    night_mode: Look = Look(10, 3200)  # "Laku noć": the soft light for a night visit
+    night_off_after_s: float = 120.0  # nobody for this long: off (night mode)
+    night_manual_hold_s: float = 300.0  # switched off by hand: not on again at once
     sleep_from: dt.time = dt.time(21, 0)  # a switch-off from here stays off
     evening_start: dt.time = dt.time(18, 0)
     night_start: dt.time = dt.time(22, 0)
@@ -144,6 +147,8 @@ class KitchenContext:
     rejections: int = 0
     learned: dict[str, Look] = field(default_factory=dict)
     morning_hold: bool = False  # switched off by hand for the night
+    night: bool = False  # "Laku noć" night mode is on (until 07:00)
+    fresh_entry: bool = False  # somebody walked in after the night mode began
 
 
 @dataclass
@@ -155,8 +160,70 @@ class KitchenPlan:
     reasons: list[str] = field(default_factory=list)
 
 
-def decide(ctx: KitchenContext, policy: KitchenPolicy) -> KitchenPlan:  # noqa: PLR0911
+def decide_night(ctx: KitchenContext, policy: KitchenPolicy) -> KitchenPlan:  # noqa: PLR0911
+    """
+    Decide for the night mode ("Laku noć", until 07:00): a soft night light.
+
+    Somebody walks in: the light goes on at 10 %. Nobody for two minutes: off.
+    Somebody comes back before that: nothing is switched off. Light level, the
+    old time bands and a hand switch-off of the evening do not apply; only the
+    absence and cinema guards still keep the brain out.
+    """
+    if ctx.available == 0:
+        return KitchenPlan("none", reasons=["sve četiri WiZ sijalice su nedostupne"])
+    if ctx.guards_on:
+        return KitchenPlan(
+            "none", reasons=[f"ne diram svetlo: uključeno {', '.join(ctx.guards_on)}"]
+        )
+    look = policy.night_mode
+    if ctx.present:
+        if ctx.lights_on:
+            return KitchenPlan("none", reasons=["noćni režim: prisustvo, svetlo gori"])
+        if not ctx.fresh_entry:
+            return KitchenPlan(
+                "none",
+                reasons=[
+                    ("noćni režim: osoba je već bila u kuhinji, čekam novi ulazak")
+                ],
+            )
+        if ctx.since_manual_s is not None and ctx.since_manual_s < (
+            policy.night_manual_hold_s
+        ):
+            return KitchenPlan(
+                "none", reasons=["noćni režim: ručno ugašeno, ne palim odmah"]
+            )
+        return KitchenPlan(
+            "on",
+            look,
+            [
+                "noćni režim: neko je ušao u kuhinju",
+                f"{look.brightness}% / {look.kelvin} K",
+            ],
+        )
+    if not ctx.lights_on:
+        return KitchenPlan("none", reasons=["noćni režim: niko u kuhinji, ugašeno"])
+    if ctx.absent_for_s >= policy.night_off_after_s:
+        return KitchenPlan(
+            "off",
+            reasons=[
+                f"noćni režim: niko u kuhinji {int(ctx.absent_for_s)} s: gasim svetlo"
+            ],
+        )
+    return KitchenPlan(
+        "none",
+        reasons=[
+            (
+                f"noćni režim: niko u kuhinji {int(ctx.absent_for_s)} s, "
+                f"gasim posle {policy.night_off_after_s:g} s"
+            )
+        ],
+    )
+
+
+def decide(ctx: KitchenContext, policy: KitchenPolicy) -> KitchenPlan:  # noqa: PLR0911, PLR0912
     """Pure decision with reasons; no side effects. Never switches off."""
+    if ctx.night:
+        return decide_night(ctx, policy)
     if ctx.available == 0:
         return KitchenPlan("none", reasons=["sve četiri WiZ sijalice su nedostupne"])
     if ctx.guards_on:
@@ -284,6 +351,7 @@ class KitchenLightEngine:
         guards: tuple[str, ...] = DEFAULT_GUARDS,
         clock: Callable[[], float] = time.monotonic,
         wall: Callable[[], float] = time.time,
+        night_since: Callable[[], float | None] | None = None,
     ) -> None:
         """Nothing runs until ``async_start``."""
         self._hass = hass
@@ -297,6 +365,9 @@ class KitchenLightEngine:
         self.guards = tuple(guards)
         self._clock = clock
         self._wall = wall
+        self.night_since = night_since or (lambda: None)  # wall time the mode began
+        self._presence_on_at: float | None = None
+        self._night_timer: Callable[[], None] | None = None
         self._absent_since: float | None = None
         self._last_action: dict[str, float] = {}
         self._acted_at: float | None = None
@@ -332,8 +403,15 @@ class KitchenLightEngine:
         )
         self._hass.async_create_task(self.async_evaluate())
 
+    def mark_command(self) -> None:
+        """Say that a command from the brain itself is about to change the bulbs."""
+        self._acted_at = self._wall()
+
     def async_stop(self) -> None:
         """Stop the timer and the listeners."""
+        if self._night_timer is not None:
+            self._night_timer()
+            self._night_timer = None
         while self._unsubs:
             self._unsubs.pop()()
 
@@ -404,8 +482,10 @@ class KitchenLightEngine:
         if eid == self.presence:
             if new.state == "off" and old.state == "on":
                 self._absent_since = self._clock()
+                self._arm_night_off()
             elif new.state == "on":
                 self._absent_since = None
+                self._presence_on_at = self._wall()
             if new.state in ("on", "off"):
                 # Do not wait for the next 30 s look: somebody walking in
                 # should get the light at once.
@@ -448,6 +528,21 @@ class KitchenLightEngine:
                         int(k) if k else None,
                     )
                 )
+
+    def _arm_night_off(self) -> None:
+        """At night, look again exactly when the two minutes are over."""
+        if self.night_since() is None:
+            return
+        if self._night_timer is not None:
+            self._night_timer()
+
+        async def _late(_: Any) -> None:
+            self._night_timer = None
+            await self.async_evaluate()
+
+        self._night_timer = async_call_later(
+            self._hass, self.policy.night_off_after_s + 0.5, _late
+        )
 
     def _learned(self) -> dict[str, Look]:
         cutoff = self._wall() - _LEARN_DAYS * 86400
@@ -561,6 +656,11 @@ class KitchenLightEngine:
         on, pct, available = self._group_state()
         wall = self._wall()
         learned = self._learned()
+        night_since = self.night_since()
+        night = night_since is not None
+        guards = [g for g in self.guards if self._state(g) == "on"]
+        if night:  # a sleeping house is what the night mode is for
+            guards = [g for g in guards if not g.endswith("sleep_mode")]
         ctx = KitchenContext(
             now=dt_util.now().time(),
             present=present,
@@ -570,13 +670,18 @@ class KitchenLightEngine:
             available=available,
             total=len(self.bulbs),
             owned=self._owned(),
-            guards_on=[g for g in self.guards if self._state(g) == "on"],
+            guards_on=guards,
             absent_for_s=now - self._absent_since if self._absent_since else 0.0,
             since_manual_s=wall - self._manual_at if self._manual_at else None,
             since_brain_on_s=wall - self._brain_on_at if self._brain_on_at else None,
             rejections=self._rejection_count(),
             learned=learned,
             morning_hold=self._morning_hold(),
+            night=night,
+            fresh_entry=night
+            and self._presence_on_at is not None
+            and night_since is not None
+            and self._presence_on_at > night_since,
         )
         plan = decide(ctx, self.policy)
         name = band(ctx.now, self.policy)

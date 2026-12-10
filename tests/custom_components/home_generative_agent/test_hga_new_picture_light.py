@@ -175,6 +175,9 @@ async def test_it_starts_on_a_real_home_assistant_and_sees_a_hand_switch(
     engine, _, _ = make(hass)
     engine.async_start()  # raised: the event filter must be a callback
     await hass.async_block_till_done()
+    engine._acted_at = None  # whatever the clock, a hand is not our own command
+    hass.states.async_set(LIGHT, "off")
+    await hass.async_block_till_done()
     hass.states.async_set(LIGHT, "on")
     await hass.async_block_till_done()
     assert engine._manual_at is not None

@@ -940,3 +940,21 @@ hga_report_preview:
   description: >-
     The text the 20:00 Telegram report would have right now, and when the last
     one was really sent. It sends nothing.
+
+hga_night:
+  name: HGA NEW - Laku noć (night mode)
+  description: >-
+    status shows the night mode (kitchen soft light until 07:00). start runs
+    "Laku noć" (living room and kitchen lights off, bedside lamp on, night mode
+    on); end only ends the mode. start and end need an administrator.
+  fields:
+    action:
+      name: Action
+      description: status (default), start or end.
+      example: status
+      selector:
+        select:
+          options:
+            - status
+            - start
+            - end

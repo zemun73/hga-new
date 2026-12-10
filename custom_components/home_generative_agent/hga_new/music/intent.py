@@ -300,7 +300,7 @@ def _detect_language(raw: str) -> str:
     return "en" if en > sr else "sr"
 
 
-def _classify(f: str, i: MusicIntent) -> None:  # noqa: PLR0915
+def _classify(f: str, i: MusicIntent) -> None:  # noqa: PLR0915, C901
     """Set ``i.action`` (and flags that decide it) from the folded text."""
     if _has(
         f,
@@ -387,6 +387,10 @@ def _classify(f: str, i: MusicIntent) -> None:  # noqa: PLR0915
         f,
     ) or re.search(r"^\s*(kao|slicno|like)\b", f):
         i.action = "play"
+    elif _has(f, "ugasi", "iskljuci", "zaustavi", "stopiraj") and _has(
+        f, "strimer", "kembridz", "cambridge", "cambrige"
+    ):
+        i.action = "stop"  # "ugasi strimer": the streamer is one device
     elif _has(
         f,
         "ugasi muziku",

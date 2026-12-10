@@ -58,6 +58,7 @@ from .config import (
     SERVICE_MUSIC_SEARCH,
     SERVICE_MUSIC_STATUS,
     SERVICE_NEWS,
+    SERVICE_NIGHT,
     SERVICE_OPENCODE_MODELS,
     SERVICE_OPENCODE_PROBE,
     SERVICE_PLAN,
@@ -123,6 +124,7 @@ from .music.recommend import Recommender
 from .music.session import MusicSession
 from .music.taste import MusicMemory
 from .news import NewsAdapter, NewsAgent, is_news_question
+from .night import END_AT, NightMode, is_goodnight
 from .orchestrator import (
     AgentOrchestrator,
     AgentSpec,
@@ -167,6 +169,7 @@ class HgaNewRuntime:
     hallway: HallwayLightEngine | None = None
     news: NewsAgent | None = None
     reporter: DailyReporter | None = None
+    night: NightMode | None = None
     logic: LogicEngine | None = None
     climate_logic: ClimateShadow | None = None
     planner: Planner | None = None
@@ -271,6 +274,7 @@ class HgaNewRuntime:
                 else None
             ),
             "daily_report": self.reporter.status() if self.reporter else None,
+            "night": self.night.status() if self.night else None,
             "hallway": (
                 self.hallway.last.as_dict()
                 if self.hallway and self.hallway.last
@@ -498,6 +502,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
     _start_health(hass, entry, runtime, saved.get("grace_mode"))
     _start_shadow(hass, entry, runtime, saved.get("shadow_modes"))
     await _start_report(hass, entry, runtime)
+    await _start_night(hass, entry, runtime)
     holder["rt"] = runtime
     LOGGER.info(
         "HGA NEW started (%s mode, models: %s)",
@@ -545,6 +550,7 @@ def _start_kitchen(
         runtime.audit,
         memory=runtime.memory,
         bulbs=bulbs,
+        night_since=lambda: runtime.night.since() if runtime.night else None,
     )
 
     @callback
@@ -720,6 +726,34 @@ def _start_backup(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
     runtime.backup = backup
 
 
+async def _start_night(
+    hass: HomeAssistant, entry: ConfigEntry, runtime: HgaNewRuntime
+) -> None:
+    """Prepare "Laku noć": the stored mode and its end at 07:00."""
+    night = NightMode(hass, runtime)
+    await night.async_load()
+    runtime.night = night
+    cancel: list[Callable[[], None]] = []
+
+    async def at_seven(*_: Any) -> None:
+        ended = night.end("07:00: noćni režim je završen")
+        if ended and runtime.kitchen is not None:
+            await runtime.kitchen.async_evaluate()  # the normal rules again
+
+    cancel.append(
+        async_track_time_change(
+            hass, at_seven, hour=END_AT.hour, minute=END_AT.minute, second=0
+        )
+    )
+
+    def stop(*_: Any) -> None:
+        while cancel:
+            cancel.pop()()
+
+    entry.async_on_unload(stop)
+    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, stop))
+
+
 async def _start_report(
     hass: HomeAssistant, entry: ConfigEntry, runtime: HgaNewRuntime
 ) -> None:
@@ -866,6 +900,12 @@ def _build_registry() -> AgentRegistry:
         domains={"persistent_notification"},
         description="incident announcements",
     )
+    reg.register(
+        "night",
+        control,
+        domains={"switch"},
+        description="goodnight: the bedside lamp (the lights go through 'lights')",
+    )
     reg.register("mcp-reader", PermissionLevel.READ_ONLY, description="MCP listing")
     return reg
 
@@ -989,6 +1029,23 @@ def _start_orchestrator(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
                 priority=10,
             )
         )
+
+    async def run_night(_: str) -> BrainReply:
+        if runtime.night is None:
+            return BrainReply(handled=True, text="Noćni režim nije pokrenut.", ok=False)
+        ok, text, res = await runtime.night.start()
+        return BrainReply(handled=True, text=text, ok=ok, data=res.as_dict())
+
+    orch.register(
+        AgentSpec(
+            "night",
+            PermissionLevel.CONTROLLED_EXECUTION,
+            "Laku noć: lights off, bedside lamp on, kitchen night mode until 07:00.",
+            is_goodnight,
+            run_night,
+            priority=5,
+        )
+    )
 
     async def run_air(_: str) -> BrainReply:
         env = runtime.environment
@@ -1627,6 +1684,21 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
             "sends_nothing": True,
         }
 
+    async def night_service(call: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        if rt.night is None:
+            msg = "The night mode is not running."
+            raise HomeAssistantError(msg)
+        action = call.data.get("action", "status")
+        if action == "start":
+            await _require_admin(hass, call, SERVICE_NIGHT)
+            ok, text, res = await rt.night.start()
+            return {"ok": ok, "text": text, **res.as_dict()}
+        if action == "end":
+            who = await _require_admin(hass, call, SERVICE_NIGHT)
+            return {"ended": rt.night.end(f"ended by {who}"), **rt.night.status()}
+        return rt.night.status()
+
     async def mcp_service(call: ServiceCall) -> ServiceResponse:
         rt = runtime()
         if rt.mcp is None:
@@ -1991,6 +2063,18 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
     reg(SERVICE_PLAN, plan_service, vol.Schema({}), SupportsResponse.ONLY)
     reg(SERVICE_MEMORY_BACKUP, backup_service, vol.Schema({}), SupportsResponse.ONLY)
     reg(SERVICE_NEWS, news_service, vol.Schema({}), SupportsResponse.ONLY)
+    reg(
+        SERVICE_NIGHT,
+        night_service,
+        vol.Schema(
+            {
+                vol.Optional("action", default="status"): vol.In(
+                    ["status", "start", "end"]
+                )
+            }
+        ),
+        SupportsResponse.ONLY,
+    )
     reg(
         SERVICE_REPORT_PREVIEW,
         report_preview_service,

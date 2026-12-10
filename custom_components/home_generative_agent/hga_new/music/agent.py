@@ -111,7 +111,7 @@ _T: dict[str, dict[str, str]] = {
 }
 _MUSIC_WORDS = (
     r"\b(pusti|zasviraj|pustaj|muzik\w*|pesm\w*|pesama|album\w*|plejer\w*|"
-    r"play|music|song|songs|track|playlist|plejlist\w*|radio|cambr\w*|kembridz|"
+    r"play|music|song|songs|track|playlist|plejlist\w*|radio|cambr\w*|kembridz|strimer\w*|"
     r"deezer|youtube|jutjub\w*)\b"
 )
 _CONTROLS = {

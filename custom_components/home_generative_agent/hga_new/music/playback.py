@@ -47,6 +47,17 @@ LOGGER = logging.getLogger(__name__)
 AGENT = AgentIdentity("music", PermissionLevel.CONTROLLED_EXECUTION)
 VERIFY_WAIT = 12.0
 DEFAULT_PLAYER = "media_player.cambrige_strimer"  # the Cambridge streamer
+# One physical streamer that Home Assistant shows as three players. "Ugasi
+# strimer" has to reach all of them, so pause, resume and stop go to every
+# member (next / previous / volume only to the player that was chosen: they are
+# not safe to repeat and the members keep their own volume scales).
+STREAMER_PLAYERS = (
+    "media_player.cambrige_strimer",
+    "media_player.dnevna_soba_cambrige_strimer",
+    "media_player.dnevna_soba_kembridz_strimer",
+)
+_FAN_OUT = {"pause", "resume", "stop"}
+_LIVE = {"playing", "buffering", "paused"}
 VERIFY_STEP = 0.5
 _PLAYING = {"playing", "buffering"}
 _ENQUEUE = {"next": "next", "add": "add", "replace": "replace", "play": "play"}
@@ -84,6 +95,7 @@ class PlaybackOrchestrator:
         # The main music device: wins when no player is named and when a room
         # or name fits several players.
         self.default_player: str | None = DEFAULT_PLAYER
+        self.streamer: tuple[str, ...] = STREAMER_PLAYERS
         # Called with the players about to be changed by us, so the monitor
         # does not read our own pause / next / new song as the user's skip.
         self.on_command: Callable[[list[str]], None] | None = None
@@ -261,10 +273,27 @@ class PlaybackOrchestrator:
             state=state,
         )
 
-    async def simple(self, action: str, player: PlayerInfo) -> PlayResult:
-        """Run pause/resume/stop/next/previous on one player."""
+    def targets(self, action: str, player: PlayerInfo) -> list[str]:
+        """Return every entity one action reaches (the streamer is three players)."""
         eid = player.entity_id
+        if action not in _FAN_OUT or eid not in self.streamer:
+            return [eid]
+        wanted = {
+            "pause": _PLAYING,
+            "stop": _LIVE,
+            "resume": {"paused", "idle"},
+        }[action]
+        return [eid] + [
+            m for m in self.streamer if m != eid and self._state(m) in wanted
+        ]
+
+    async def simple(self, action: str, player: PlayerInfo) -> PlayResult:
+        """Run pause/resume/stop/next/previous on one player (or the streamer)."""
+        eid = player.entity_id
+        eids = self.targets(action, player)
         before = self._state(eid)
+        if action == "pause" and len(eids) > 1:
+            before = "playing"  # a member still plays: not "already paused"
         service, want = {
             "pause": ("media_pause", {"paused"}),
             "resume": ("media_play", _PLAYING),
@@ -281,7 +310,7 @@ class PlaybackOrchestrator:
                 True, "already", "Već svira.", player=player, state=before
             )
         ok, outcome, detail = await self._call(
-            "media_player", service, [eid], {}, f"muzika: {action} na {player.name}"
+            "media_player", service, eids, {}, f"muzika: {action} na {player.name}"
         )
         if not ok:
             return self._refused(outcome, detail)
@@ -399,7 +428,11 @@ class PlaybackOrchestrator:
             return PlayResult(True, "already", "Nigde ne svira.")
         done: list[PlayerInfo] = []
         failed: list[str] = []
+        reached: set[str] = set()
         for p in active:
+            if p.entity_id in reached:
+                continue  # stopped together with the rest of the streamer
+            reached.update(self.targets("stop", p))
             r = await self.simple("stop", p)
             if r.ok:
                 done.append(p)
