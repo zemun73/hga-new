@@ -65,6 +65,7 @@ SERVICES = (
     "hga_tasks",
     "hga_health",
     "hga_shadow",
+    "hga_logic",
 )
 
 
@@ -917,5 +918,57 @@ async def test_grace_mode_is_admin_only_and_survives_a_restart(
         assert rt.health.grace_mode == "enforce"
         saved = await rt.store.async_load()
         assert saved["grace_mode"] == "enforce"
+    finally:
+        await rt.tasks.stop()
+
+
+async def test_logic_engine_runs_in_shadow_with_no_rules_and_no_actions(
+    hass: HomeAssistant, opencode, hass_admin_user
+) -> None:
+    """The Logic Engine is part of the one brain, shadow only, nothing built in."""
+    entry = make_entry(hass, opencode["url"])
+    rt = await async_setup_hga_new(hass, entry)
+    assert rt is not None
+    assert rt.logic is not None
+    admin = Context(user_id=hass_admin_user.id)
+    try:
+        st = rt.status()["logic"]
+        assert st["mode"] == "shadow"
+        assert st["rules"] == []  # no production rule ships enabled
+        assert st["metrics"]["llm_calls"] == 0
+        rep = await hass.services.async_call(
+            DOMAIN,
+            "hga_logic",
+            {"action": "status"},
+            blocking=True,
+            return_response=True,
+        )
+        assert rep["mode"] == "shadow"
+        ctx = await hass.services.async_call(
+            DOMAIN,
+            "hga_logic",
+            {"action": "context", "entity_id": "light.nothing"},
+            blocking=True,
+            return_response=True,
+        )
+        assert ctx["automations"] == []
+        # enforce cannot be switched on from outside, even by an admin
+        with pytest.raises(HomeAssistantError):
+            await hass.services.async_call(
+                DOMAIN,
+                "hga_logic",
+                {"action": "mode", "mode": "shadow"},
+                blocking=True,
+                return_response=True,
+            )  # not an admin call
+        out = await hass.services.async_call(
+            DOMAIN,
+            "hga_logic",
+            {"action": "mode", "mode": "off"},
+            blocking=True,
+            return_response=True,
+            context=admin,
+        )
+        assert out["mode"] == "off"
     finally:
         await rt.tasks.stop()

@@ -842,3 +842,35 @@ hga_shadow:
       selector:
         select:
           options: ["off", shadow]
+
+hga_logic:
+  name: HGA NEW - logic engine
+  description: >-
+    The deterministic rule engine (no language model). It reads entity states,
+    ignores unavailable, unknown, stale or impossible readings, and says what
+    each rule would do and why. In shadow mode it only asks the Tool Gateway
+    what it would allow; it never acts and never takes over an automation that
+    already manages a device. Status shows the latest decisions, latency and
+    CPU use. Explain shows one rule's reasons. Context lists the automations
+    that mention an entity, with their conditions. Mode (admin) turns it off or
+    back to shadow.
+  fields:
+    action:
+      name: Action
+      required: true
+      selector:
+        select:
+          options: [status, explain, context, proposals, mode]
+    rule:
+      name: Rule (explain action)
+      selector:
+        text:
+    entity_id:
+      name: Entity (context action)
+      selector:
+        entity:
+    mode:
+      name: Mode (mode action)
+      selector:
+        select:
+          options: ["off", shadow]

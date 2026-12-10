@@ -42,6 +42,7 @@ from .config import (
     SERVICE_HEALTH,
     SERVICE_ICEMAN_RUN,
     SERVICE_KILL_SWITCH,
+    SERVICE_LOGIC,
     SERVICE_MCP,
     SERVICE_MEMORY,
     SERVICE_MUSIC,
@@ -68,6 +69,7 @@ from .health import HealthSupervisor, Readiness
 from .health.components import build_checks
 from .iceman import IcemanAgent, IcemanResult, IcemanTask, OpenCodeClient
 from .logfilter import install_log_redaction
+from .logic import LogicEngine, automations_for
 from .mcp_manager import McpError, McpManager
 from .memory import (
     KINDS,
@@ -120,6 +122,7 @@ class HgaNewRuntime:
     memory: MemoryStore
     environment: EnvironmentEngine | None = None
     lights: LightEngine | None = None
+    logic: LogicEngine | None = None
     working: WorkingMemory = field(default_factory=WorkingMemory)
     suggestions: SuggestionTracker = field(default_factory=SuggestionTracker)
     ledger: ExecutionLedger | None = None
@@ -196,6 +199,7 @@ class HgaNewRuntime:
                 if self.health
                 else None
             ),
+            "logic": self.logic.status() if self.logic else None,
             "lights": (
                 self.lights.last.as_dict() if self.lights and self.lights.last else None
             ),
@@ -397,6 +401,7 @@ async def async_setup_hga_new(
         runtime.environment.async_start()
         entry.async_on_unload(runtime.environment.async_stop)
     _start_lights(hass, entry, runtime, data, env)
+    _start_logic(hass, entry, runtime)
     _start_learning(hass, runtime, env)
     _start_music(hass, entry, runtime)
     _start_orchestrator(hass, runtime)
@@ -436,12 +441,35 @@ def _start_lights(
     entry.async_on_unload(runtime.lights.async_stop)
 
 
+def _start_logic(
+    hass: HomeAssistant, entry: ConfigEntry, runtime: HgaNewRuntime
+) -> None:
+    """Start the deterministic Logic Engine: shadow only, no rules built in."""
+    runtime.logic = LogicEngine(
+        hass,
+        runtime.gateway,
+        runtime.audit,
+        memory=runtime.memory,
+        suggestions=runtime.suggestions,
+        mode="shadow",
+        allow_enforce=False,
+    )
+    runtime.logic.listeners.append(runtime.notify)
+    runtime.logic.async_start()
+    entry.async_on_unload(runtime.logic.async_stop)
+
+
 def _build_registry() -> AgentRegistry:
     """List the agents the brain issues identities to (reported, not yet enforced)."""
     reg = AgentRegistry()
     control = PermissionLevel.CONTROLLED_EXECUTION
     reg.register("iceman", control, description="LLM operational agent")
     reg.register("environment", control, description="air, humidity, climate")
+    reg.register(
+        "logic",
+        control,
+        description="deterministic rules over entity states (shadow, no model)",
+    )
     reg.register(
         "lights",
         control,
@@ -1136,6 +1164,36 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
         )
         return sh.summary()
 
+    async def logic_service(call: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        eng = rt.logic
+        if eng is None:
+            msg = "The logic engine is not running."
+            raise HomeAssistantError(msg)
+        action = call.data["action"]
+        if action == "status":
+            return eng.status()
+        if action == "explain":
+            rule = call.data.get("rule", "")
+            return {"rule": rule, "decision": eng.explain(rule)}
+        if action == "context":
+            eid = call.data.get("entity_id", "")
+            infos = automations_for(hass, eid, now=time.time())
+            return {
+                "entity_id": eid,
+                "automations": [i.as_dict() for i in infos],
+                "enabled": [i.entity_id for i in infos if i.enabled],
+            }
+        if action == "proposals":
+            return {"proposals": eng.proposals()}
+        who = await _require_admin(hass, call, f"{SERVICE_LOGIC} {action}")
+        try:
+            eng.set_mode(call.data.get("mode", ""))
+        except ValueError as err:
+            raise HomeAssistantError(str(err)) from err
+        rt.audit.record("logic_mode", mode=eng.mode, by=who)
+        return eng.status()
+
     async def opencode_models(_: ServiceCall) -> ServiceResponse:
         rt = runtime()
         try:
@@ -1299,6 +1357,21 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
                 vol.Optional("limit", default=20): vol.All(
                     vol.Coerce(int), vol.Range(min=1, max=200)
                 ),
+            }
+        ),
+        SupportsResponse.ONLY,
+    )
+    reg(
+        SERVICE_LOGIC,
+        logic_service,
+        vol.Schema(
+            {
+                vol.Required("action"): vol.In(
+                    ["status", "explain", "context", "proposals", "mode"]
+                ),
+                vol.Optional("rule"): cv.string,
+                vol.Optional("entity_id"): cv.entity_id,
+                vol.Optional("mode"): vol.In(["off", "shadow"]),
             }
         ),
         SupportsResponse.ONLY,
