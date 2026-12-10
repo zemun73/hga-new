@@ -1,13 +1,15 @@
-# ruff: noqa: S101, TC002, ARG001, ANN
+# ruff: noqa: S101, ARG001, ANN
 """HGA NEW kitchen: four WiZ bulbs run by the brain as one light."""
 
 from __future__ import annotations
 
 import datetime as dt
 from typing import Any
+from unittest.mock import MagicMock
 
 import pytest
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import CoreState, HomeAssistant, ServiceCall
 
 from custom_components.home_generative_agent.hga_new.environment.kitchen import (
     DEFAULT_BULBS,
@@ -24,6 +26,7 @@ from custom_components.home_generative_agent.hga_new.gateway import (
     ToolGateway,
     ToolPolicy,
 )
+from custom_components.home_generative_agent.hga_new.runtime import _start_kitchen
 from custom_components.home_generative_agent.hga_new.types import (
     AgentIdentity,
     PermissionLevel,
@@ -302,3 +305,26 @@ async def test_learns_the_look_the_user_sets_inside_bounds(hass, kitchen) -> Non
     look = engine._learned()["day"]
     assert look.brightness == 10  # never below the minimum
     assert look.kelvin == 6500  # never above the bulb's range
+
+
+async def test_starts_after_home_assistant_is_up_when_the_bulbs_load_late(
+    hass, kitchen
+) -> None:
+    for b in DEFAULT_BULBS:
+        hass.states.async_remove(b)
+    rt = MagicMock()
+    rt.kitchen = None
+    rt.gateway = make(hass)[1]
+    rt.audit = AuditLog(None)
+    rt.memory = None
+    entry = MagicMock()
+    hass.set_state(CoreState.starting)
+    _start_kitchen(hass, entry, rt, {})
+    assert rt.kitchen is None  # bulbs not there yet, HA still starting
+    for b in DEFAULT_BULBS:
+        hass.states.async_set(b, "off")
+    hass.bus.async_fire(EVENT_HOMEASSISTANT_STARTED)
+    await hass.async_block_till_done()
+    assert rt.kitchen is not None
+    rt.kitchen.async_stop()
+    hass.set_state(CoreState.running)

@@ -8,7 +8,7 @@ their own. See [RELEASING.md](RELEASING.md).
 ## [Unreleased]
 
 ### Added
-- HGA NEW kitchen light: the brain runs the four kitchen WiZ bulbs as one group (on, off, brightness and colour temperature) from presence, light level and time of day, with soft dimming after leaving and learned look per time of day. The Gateway has a narrow exception for exactly these bulbs and only for the `lights` agent; every other WiZ stays protected. The brain only acts when all four `hga_preuzima_light_*` flags are on, so the old kitchen automation (which skips owned bulbs) steps aside by itself. New `sensor.hga_new_kitchen_light`.
+- HGA NEW kitchen light: the brain runs the four kitchen WiZ bulbs as one group (on, off, brightness and colour temperature) from presence, light level and time of day, with soft dimming after leaving and learned look per time of day. The Gateway has a narrow exception for exactly these bulbs and only for the `lights` agent; every other WiZ stays protected. The brain only acts when all four `hga_preuzima_light_*` flags are on, so the old kitchen automation (which skips owned bulbs) steps aside by itself. New `sensor.hga_new_kitchen_light`. The kitchen engine waits for Home Assistant to finish starting when the WiZ bulbs have not loaded yet.
 
 ### Fixed
 - HGA NEW lights: switching several lamps on at once counts as one manual decision when learning the dark threshold (it was counted once per lamp, so a single visit moved the threshold).

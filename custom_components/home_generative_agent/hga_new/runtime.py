@@ -19,7 +19,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
-from homeassistant.core import Event, SupportsResponse, callback
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.core import CoreState, Event, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
@@ -465,15 +466,28 @@ def _start_kitchen(
         memory=runtime.memory,
         bulbs=bulbs,
     )
-    if not engine.has_bulbs():
-        return  # no such lamps in this home: nothing to run
-    # The user asked for these exact WiZ bulbs to be run by the brain: a narrow
-    # exception for the "lights" agent only; every other WiZ stays protected.
-    runtime.gateway.exempt_protected("lights", list(bulbs))
-    runtime.kitchen = engine
-    engine.listeners.append(runtime.notify)
-    engine.async_start()
-    entry.async_on_unload(engine.async_stop)
+
+    @callback
+    def begin(*_: Any) -> None:
+        if not engine.has_bulbs() or runtime.kitchen is not None:
+            return  # no such lamps in this home (or already running)
+        # The user asked for these exact WiZ bulbs to be run by the brain: a
+        # narrow exception for the "lights" agent only; every other WiZ stays
+        # protected.
+        runtime.gateway.exempt_protected("lights", list(bulbs))
+        runtime.kitchen = engine
+        engine.listeners.append(runtime.notify)
+        engine.async_start()
+        entry.async_on_unload(engine.async_stop)
+
+    if engine.has_bulbs() or hass.state is CoreState.running:
+        begin()
+        return
+    # Home Assistant is still starting and the bulbs' integration may not have
+    # loaded yet: look again once everything is up.
+    entry.async_on_unload(
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, begin)
+    )
 
 
 def _start_logic(
