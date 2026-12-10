@@ -52,6 +52,7 @@ from .policy import (
     PmHistory,
     category,
     climate_plan,
+    fan_plan,
     heat_threshold,
     humidifier_plan,
     target_speed,
@@ -103,10 +104,14 @@ class DeviceDecision:
     control: str = "no_data"  # control | recommend | held | no_data | none
     action: str = "none"
     result: str | None = None
+    fan: str | None = None  # outcome of the last fan-speed command, if any
 
     def as_dict(self) -> dict[str, Any]:
         """Return a JSON-safe dict."""
-        return {"control": self.control, "action": self.action, "result": self.result}
+        out = {"control": self.control, "action": self.action, "result": self.result}
+        if self.fan is not None:
+            out["fan"] = self.fan
+        return out
 
 
 @dataclass(slots=True)
@@ -199,6 +204,8 @@ class EnvironmentEngine:
         self._last_running_at: float | None = None
         # (time, indoor °C, how many times) "heat" was sent to an IR-driven AC
         self._heat_sent: tuple[float, float, int] | None = None
+        self._fan_want: tuple[str, str] | None = None
+        self._fan_at: float | None = None
         self._heat_resend = False
         self._alerted = False
         self._unsubs: list[Callable[[], None]] = []
@@ -384,6 +391,13 @@ class EnvironmentEngine:
                 d.alert = await self._pm_alert(d)
             d.humidifier = await self._humidifier(d, now)
             d.climate = await self._climate(d, now)
+            fan = (
+                await self._fan_apply(now)
+                if d.climate.action != "climate_off"
+                else None
+            )
+            if fan is not None:
+                d.climate.fan = fan
         self._learn_from_experience(d)
         self._remember(d)
         return d
@@ -626,6 +640,8 @@ class EnvironmentEngine:
         if st.state in _BAD or indoor is None or d.outdoor_temperature is None:
             out.control = "no_data"
             return out
+        if st.state == "heat" and out.control in ("control", "recommend"):
+            self._fan(d, st, indoor, out)
         want = climate_plan(
             indoor,
             d.outdoor_temperature,
@@ -690,6 +706,51 @@ class EnvironmentEngine:
             )
             self._heat_sent = (now, indoor, times)
         return out
+
+    def _fan(self, d: EnvDecision, st: Any, indoor: float, out: DeviceDecision) -> None:
+        """Pick the fan speed while heating (medium, high or auto only)."""
+        setpoint = _num(st.attributes.get("temperature"))
+        if setpoint is None:
+            return
+        cur = st.attributes.get("fan_mode")
+        want = fan_plan(
+            indoor,
+            setpoint,
+            str(cur) if cur is not None else None,
+            away=d.away,
+            policy=self.policy,
+        )
+        if want is None:
+            self._fan_want = None
+            return
+        d.advice.append(f"climate_fan_{want}")
+        if out.control != "control":
+            return
+        self._fan_want = (want, f"unutra {indoor:g} °C, zadato {setpoint:g} °C")
+
+    async def _fan_apply(self, now: float) -> str | None:
+        """Send the wanted fan speed through the Gateway, at most every 10 min."""
+        want = self._fan_want
+        self._fan_want = None
+        cid = self.entities.climate
+        if want is None or cid is None:
+            return None
+        last = self._fan_at
+        if last is not None and now - last < self.policy.fan_min_interval_s:
+            return "waiting"
+        self._fan_at = now
+        mode, reason = want
+        call = ToolCall(
+            "climate",
+            "set_fan_mode",
+            [cid],
+            {"fan_mode": mode},
+            task_id=new_task_id(),
+            reason=reason,
+        )
+        self._mark(call)
+        res = await self._gw.async_execute(AGENT, call)
+        return res.outcome.value
 
     def _heat_effect(self, d: EnvDecision, indoor: float, now: float) -> str | None:
         """

@@ -65,6 +65,11 @@ class AirPolicy:
     away_temperature: float = 20.0
     # The AC is driven by an IR remote with no feedback: the room sensor is
     # the only proof. No rise within this window after "heat" -> send again.
+    # Fan speed while heating (the user's script allowed only medium, high, auto)
+    fan_high_gap: float = 3.0  # this far below the setpoint: high
+    fan_medium_gap: float = 1.5  # this far below the setpoint: medium
+    fan_margin: float = 0.4  # hysteresis so the speed does not flip-flop
+    fan_min_interval_s: float = 600.0
     heat_effect_window_s: float = 2700.0
     heat_effect_min_rise: float = 0.3
     # Advice only
@@ -198,6 +203,41 @@ def climate_plan(
     if not heating and indoor < heat_threshold(outdoor, policy):
         return "heat"
     return None
+
+
+FAN_MODES = ("medium", "high", "auto")  # the only speeds the brain may choose
+
+
+def fan_plan(
+    indoor: float | None,
+    setpoint: float,
+    current: str | None,
+    *,
+    away: bool,
+    policy: AirPolicy,
+) -> str | None:
+    """
+    Return the fan speed to ask for while heating, or None to leave it.
+
+    Cold room: fast; close to the setpoint: quiet (auto). The boundaries move
+    by ``fan_margin`` toward the current speed, so it does not flip-flop.
+    """
+    if indoor is None:
+        return None
+    if away:
+        want = "auto"
+    else:
+        gap = setpoint - indoor
+        m = policy.fan_margin
+        high = policy.fan_high_gap - (m if current == "high" else 0.0)
+        medium = policy.fan_medium_gap - (m if current in ("high", "medium") else 0.0)
+        if gap >= high:
+            want = "high"
+        elif gap >= medium:
+            want = "medium"
+        else:
+            want = "auto"
+    return None if want == current else want
 
 
 # -- history -------------------------------------------------------------

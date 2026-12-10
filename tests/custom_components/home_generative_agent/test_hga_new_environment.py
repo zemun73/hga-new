@@ -18,7 +18,9 @@ from custom_components.home_generative_agent.hga_new.environment import (
     target_speed,
 )
 from custom_components.home_generative_agent.hga_new.environment.policy import (
+    FAN_MODES,
     climate_plan,
+    fan_plan,
     heat_threshold,
     humidifier_plan,
 )
@@ -394,6 +396,8 @@ def devices(hass: HomeAssistant, house) -> list[ServiceCall]:
             new = st.state
             if call.service == "set_hvac_mode":
                 new = call.data["hvac_mode"]
+            elif call.service == "set_fan_mode":
+                attrs["fan_mode"] = call.data["fan_mode"]
             else:
                 attrs["temperature"] = call.data["temperature"]
             hass.states.async_set(eid, new, attrs)
@@ -401,7 +405,7 @@ def devices(hass: HomeAssistant, house) -> list[ServiceCall]:
     for svc in ("turn_on", "turn_off"):
         hass.services.async_register("humidifier", svc, hum)
     hass.services.async_register("select", "select_option", select)
-    for svc in ("set_hvac_mode", "set_temperature"):
+    for svc in ("set_hvac_mode", "set_temperature", "set_fan_mode"):
         hass.services.async_register("climate", svc, clim)
     hass.states.async_set(
         "humidifier.h", "off", {"current_humidity": 35, "humidity": 50}
@@ -568,19 +572,39 @@ async def test_ir_remote_ac_is_checked_by_the_room_sensor(hass, devices) -> None
     d = await engine.async_evaluate()
     assert d.climate.action == "climate_heat"
     assert d.climate.result == "executed"  # sent, never "verified"
-    sent = len([c for c in devices if c.domain == "climate"])
+    sent = len(
+        [c for c in devices if c.domain == "climate" and c.service != "set_fan_mode"]
+    )
     # 45 minutes and the room has not warmed: send once more.
     clock.t += 2700
     d = await engine.async_evaluate()
     assert "climate_no_effect_resending" in d.advice
     assert d.climate.action == "climate_heat"
-    assert len([c for c in devices if c.domain == "climate"]) == sent + 2
+    assert (
+        len(
+            [
+                c
+                for c in devices
+                if c.domain == "climate" and c.service != "set_fan_mode"
+            ]
+        )
+        == sent + 2
+    )
     # Still nothing: advise only, no endless resending.
     clock.t += 2700
     d = await engine.async_evaluate()
     assert "climate_no_effect" in d.advice
     assert d.climate.action == "none"
-    assert len([c for c in devices if c.domain == "climate"]) == sent + 2
+    assert (
+        len(
+            [
+                c
+                for c in devices
+                if c.domain == "climate" and c.service != "set_fan_mode"
+            ]
+        )
+        == sent + 2
+    )
 
 
 async def test_ir_remote_heating_that_works_is_left_alone(hass, devices) -> None:
@@ -682,3 +706,66 @@ async def test_our_own_command_and_a_device_coming_back_are_not_the_user(
     await hass.async_block_till_done()
     assert engine._manual_at == {}  # back from unavailable is not a hand
     engine.async_stop()
+
+
+# -- fan speed while heating (from the user's "LG fan speed" script) ---------
+
+
+@pytest.mark.parametrize(
+    ("indoor", "current", "away", "want"),
+    [
+        (20.0, "auto", False, "high"),  # 4 below the setpoint
+        (22.0, "auto", False, "medium"),  # 2 below
+        (23.5, "medium", False, "auto"),  # close
+        (23.5, "auto", False, None),  # already auto
+        (20.0, "high", False, None),  # already high
+        (21.1, "high", False, None),  # 2.9 below: margin keeps high
+        (20.0, "high", True, "auto"),  # nobody home: quiet
+        (None, "auto", False, None),  # no reading
+    ],
+)
+def test_fan_plan(indoor, current, away, want) -> None:
+    assert fan_plan(indoor, 24.0, current, away=away, policy=P) == want
+
+
+def test_fan_plan_only_picks_the_allowed_speeds() -> None:
+    for t in (10.0, 18.0, 21.0, 22.8, 24.0, 26.0):
+        for cur in ("auto", "low", "medium", "high", None):
+            got = fan_plan(t, 24.0, cur, away=False, policy=P)
+            assert got is None or got in FAN_MODES
+
+
+async def test_brain_sets_the_fan_speed_while_heating(hass, devices) -> None:
+    clock = Clock()
+    hass.states.async_set("climate.ac", "heat", {"temperature": 24, "fan_mode": "auto"})
+    hass.states.async_set("sensor.temp", "20.0")
+    engine, _ = make_devices(hass, clock, humidifier=None)
+    d = await engine.async_evaluate()
+    assert d.climate.fan == "verified"
+    assert hass.states.get("climate.ac").attributes["fan_mode"] == "high"
+    fan_calls = [c for c in devices if c.service == "set_fan_mode"]
+    assert len(fan_calls) == 1
+    # warms up: a new speed is not sent before ten minutes have passed
+    hass.states.async_set("sensor.temp", "23.5")
+    clock.t += 200
+    d = await engine.async_evaluate()
+    assert d.climate.fan == "waiting"
+    clock.t += 500
+    d = await engine.async_evaluate()
+    assert d.climate.fan == "verified"
+    assert hass.states.get("climate.ac").attributes["fan_mode"] == "auto"
+
+
+async def test_fan_is_left_alone_when_not_owned_or_not_heating(hass, devices) -> None:
+    clock = Clock()
+    hass.states.async_set("climate.ac", "off", {"temperature": 24, "fan_mode": "auto"})
+    hass.states.async_set("sensor.temp", "20.0")
+    engine, _ = make_devices(hass, clock, humidifier=None)
+    await engine.async_evaluate()
+    assert [c for c in devices if c.service == "set_fan_mode"] == []
+    hass.states.async_set("climate.ac", "heat", {"temperature": 24, "fan_mode": "auto"})
+    hass.states.async_set("input_boolean.c_owner", "off")
+    clock.t += 700
+    d = await engine.async_evaluate()
+    assert "climate_fan_high" in d.advice  # advice only
+    assert [c for c in devices if c.service == "set_fan_mode"] == []
