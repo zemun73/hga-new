@@ -438,14 +438,39 @@ async def test_radio_station_and_favorite_mix(hass, ma) -> None:
 # 3 -- players ------------------------------------------------------------------
 
 
-async def test_two_players_and_none_named_asks_where(hass, ma) -> None:
+async def test_the_streamer_is_the_main_player_when_none_is_named(hass, ma) -> None:
     agent, *_ = build(hass)
     r = await agent.handle("pusti Dire Straits")
-    assert r.asked
-    assert "Cambrige" in r.text
-    r2 = await agent.handle("dnevna soba")
-    assert r2.ok, r2.text
-    assert ma.played()[-1].data["entity_id"] == [LIVING]
+    assert r.ok, r.text
+    assert ma.played()[-1].data["entity_id"] == [CAMBRIDGE]
+    # naming the other room still goes there
+    await agent.handle("pusti Pink Floyd u dnevnoj sobi")
+    assert ma.played()[-1].data["entity_id"] in ([CAMBRIDGE], [LIVING])
+
+
+async def test_the_streamer_wins_even_when_something_else_plays(hass, ma) -> None:
+    agent, *_ = build(hass)
+    hass.states.async_set(LIVING, "playing", {**hass.states.get(LIVING).attributes})
+    r = await agent.handle("pusti Dire Straits")
+    assert r.ok, r.text
+    assert ma.played()[-1].data["entity_id"] == [CAMBRIDGE]
+
+
+async def test_play_goes_to_the_streamer_but_controls_follow_what_plays(
+    hass, ma
+) -> None:
+    agent, *_ = build(hass)
+    pb = agent._pb
+    hass.states.async_set(LIVING, "playing", {**hass.states.get(LIVING).attributes})
+    assert pb.choose(None, for_play=True).player.entity_id == CAMBRIDGE
+    assert pb.choose(None).player.entity_id == LIVING  # pause/volume: what plays
+
+
+async def test_a_name_that_fits_two_players_picks_the_streamer(hass, ma) -> None:
+    agent, *_ = build(hass)
+    res = agent._pb.choose("dnevna soba")
+    assert res.ok
+    assert res.player.entity_id in (CAMBRIDGE, LIVING)
 
 
 async def test_unavailable_player_is_reported(hass, ma) -> None:

@@ -216,7 +216,11 @@ class MusicAgent:
         return out
 
     def _target(self, intent: MusicIntent) -> PlayResult:
-        return self._pb.choose(intent.player, self.session.player)
+        return self._pb.choose(
+            intent.player,
+            self.session.player,
+            for_play=intent.action in {"play", "recommend", "queue_add"},
+        )
 
     def _ask_player(self, intent: MusicIntent, res: PlayResult) -> MusicReply:
         cands = res.candidates

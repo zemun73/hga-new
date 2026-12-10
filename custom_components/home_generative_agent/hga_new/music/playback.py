@@ -46,6 +46,7 @@ if TYPE_CHECKING:
 LOGGER = logging.getLogger(__name__)
 AGENT = AgentIdentity("music", PermissionLevel.CONTROLLED_EXECUTION)
 VERIFY_WAIT = 12.0
+DEFAULT_PLAYER = "media_player.cambrige_strimer"  # the Cambridge streamer
 VERIFY_STEP = 0.5
 _PLAYING = {"playing", "buffering"}
 _ENQUEUE = {"next": "next", "add": "add", "replace": "replace", "play": "play"}
@@ -80,7 +81,9 @@ class PlaybackOrchestrator:
         self._gw = gateway
         self._a = adapter
         self._wait = verify_wait
-        self.default_player: str | None = None  # entity_id, optional preference
+        # The main music device: wins when no player is named and when a room
+        # or name fits several players.
+        self.default_player: str | None = DEFAULT_PLAYER
         # Called with the players about to be changed by us, so the monitor
         # does not read our own pause / next / new song as the user's skip.
         self.on_command: Callable[[list[str]], None] | None = None
@@ -91,18 +94,29 @@ class PlaybackOrchestrator:
         """Return the Music Assistant players with their real states."""
         return self._a.players()
 
-    def choose(self, words: str | None, last: str | None = None) -> PlayResult:
+    def choose(
+        self,
+        words: str | None,
+        last: str | None = None,
+        *,
+        for_play: bool = False,
+    ) -> PlayResult:
         """
         Pick the target player.
 
-        Order: the player the words name, the one already playing, the last
-        one used, the configured default, the only available one. Anything
+        Order: the player the words name (the default one if the words fit
+        several), for something to play the default player, then the one
+        already playing, the last one used, the only available one. Anything
         else is a real ambiguity and returns the candidates to ask about.
         """
         players = self.players()
         usable = [p for p in players if self._a.can_play(p)]
         if words:
             hit, cands = match_player(words, players)
+            if hit is None and len(cands) > 1:
+                hit = next(
+                    (c for c in cands if c.entity_id == self.default_player), None
+                )
             if hit is None:
                 msg = "ne postoji" if not cands else "nije jednoznačno"
                 return PlayResult(
@@ -120,10 +134,12 @@ class PlaybackOrchestrator:
                 )
             return PlayResult(True, "chosen", player=hit)
         playing = [p for p in usable if p.playing]
+        main = [p for p in usable if p.entity_id == self.default_player]
         for pool in (
+            main if for_play else [],
             playing,
             [p for p in usable if p.entity_id == last],
-            [p for p in usable if p.entity_id == self.default_player],
+            main,
         ):
             if len(pool) == 1:
                 return PlayResult(True, "chosen", player=pool[0])
