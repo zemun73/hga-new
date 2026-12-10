@@ -662,12 +662,13 @@ def _start_planning(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
     )
     runtime.planner = planner
 
-    last = {"at": 0.0}
+    last: dict[str, float | None] = {"at": None}
 
     def sample() -> None:
         """Take a reading of each sensor, at most every four minutes."""
         now = time.monotonic()
-        if now - last["at"] < MIN_SAMPLE_GAP_S:
+        prev = last["at"]
+        if prev is not None and now - prev < MIN_SAMPLE_GAP_S:
             return
         last["at"] = now
         for key, eid in sources.items():

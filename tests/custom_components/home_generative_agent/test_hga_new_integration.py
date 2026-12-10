@@ -538,6 +538,7 @@ async def test_environment_service_and_sensor(hass: HomeAssistant, opencode) -> 
         DOMAIN, "hga_status", {}, blocking=True, return_response=True
     )
     assert status["environment"]["purifier_target"] == 75
+    assert status["planning"]["samples"].get("pm25") == 1  # sampled on the round
     rt.environment.async_stop()
 
 
