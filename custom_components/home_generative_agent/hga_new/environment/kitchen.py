@@ -8,14 +8,15 @@ Gateway (agent ``lights``); the Gateway has a narrow, explicit exception for
 exactly these bulbs because the user asked for it, and every other check
 (kill switch, permission, budget, verification, audit) still runs.
 
-What decides:
+What decides (as the user set it, 2026-12-10):
 
-* presence in the kitchen and the light level at the sensor (the light level
-  is only used to switch ON: the bulbs raise it themselves, so it never
-  switches them off);
-* time of day: bright and cool by day, warmer in the evening, dim and warm at
-  night, with the user's last manual choice per band learned inside bounds;
-* nobody there for a while: dim to a soft level, later off;
+* the light level at the sensor switches the lights ON, even with nobody
+  there, at a soft look (30 %, 3200 K). The bulbs raise the reading
+  themselves, so it never switches them off;
+* somebody comes in: the same lights go to the bright look (60 %, 5600 K);
+  when they leave, back to the soft look;
+* the brain never switches the lights off. The user does, by voice or by hand
+  before sleep; a switch-off from 21:00 on stays off until 06:00;
 * absence mode, sleep mode and cinema mode keep the brain out;
 * a change by hand or voice (anything we did not command) is respected for 30
   minutes, longer when the user keeps switching the lights off after we
@@ -92,7 +93,6 @@ class KitchenPolicy:
 
     on_below_lux: float = 150.0
     dim_after_s: float = 120.0
-    off_after_s: float = 900.0
     manual_hold_s: float = 1800.0
     rejected_hold_s: float = 7200.0
     rejected_window_s: float = 600.0
@@ -100,7 +100,10 @@ class KitchenPolicy:
     day: Look = Look(60, 5600)
     evening: Look = Look(50, 4000)
     night: Look = Look(30, 3200)
+    ambient: Look = Look(30, 3200)  # dark and nobody there, and after leaving
+    active: Look = Look(60, 5600)  # somebody is in the kitchen
     away: Look = Look(30, 3200)  # the soft level after leaving
+    sleep_from: dt.time = dt.time(21, 0)  # a switch-off from here stays off
     evening_start: dt.time = dt.time(18, 0)
     night_start: dt.time = dt.time(22, 0)
     day_start: dt.time = dt.time(6, 0)
@@ -140,84 +143,86 @@ class KitchenContext:
     since_brain_on_s: float | None = None
     rejections: int = 0
     learned: dict[str, Look] = field(default_factory=dict)
+    morning_hold: bool = False  # switched off by hand for the night
 
 
 @dataclass
 class KitchenPlan:
     """What to do: nothing, switch on/off or set a look."""
 
-    action: str  # none | on | off | dim
+    action: str  # none | on | brighten | dim (never off)
     look: Look | None = None
     reasons: list[str] = field(default_factory=list)
 
 
-def decide(ctx: KitchenContext, policy: KitchenPolicy) -> KitchenPlan:  # noqa: PLR0911, PLR0912
-    """Pure decision with reasons; no side effects."""
+def decide(ctx: KitchenContext, policy: KitchenPolicy) -> KitchenPlan:  # noqa: PLR0911
+    """Pure decision with reasons; no side effects. Never switches off."""
     if ctx.available == 0:
         return KitchenPlan("none", reasons=["sve četiri WiZ sijalice su nedostupne"])
     if ctx.guards_on:
         return KitchenPlan(
             "none", reasons=[f"ne diram svetlo: uključeno {', '.join(ctx.guards_on)}"]
         )
-    if ctx.present is None:
-        return KitchenPlan("none", reasons=["senzor prisustva nedostupan"])
+    if ctx.morning_hold:
+        return KitchenPlan(
+            "none",
+            reasons=[
+                f"ugašeno ručno za noć: ostaje ugašeno do {policy.day_start:%H:%M}"
+            ],
+        )
     hold = policy.manual_hold_s
     if ctx.rejections >= _REJECT_REPEAT:
         hold = policy.rejected_hold_s
     if ctx.since_manual_s is not None and ctx.since_manual_s < hold:
         left = int((hold - ctx.since_manual_s) // 60) + 1
         return KitchenPlan("none", reasons=[f"ručna izmena: čekam još oko {left} min"])
-    name = band(ctx.now, policy)
-    look = look_for(name, policy, ctx.learned)
-    if ctx.present:
-        if not ctx.lights_on:
-            if ctx.lux is None:
-                return KitchenPlan("none", reasons=["nema očitavanja svetla"])
-            if ctx.lux >= policy.on_below_lux:
-                return KitchenPlan(
-                    "none",
-                    reasons=[
-                        (
-                            "ima prisustva, ali je dovoljno svetlo "
-                            f"({ctx.lux:g} lx, prag {policy.on_below_lux:g})"
-                        )
-                    ],
-                )
-            return KitchenPlan(
-                "on",
-                look,
-                [
-                    f"prisustvo u kuhinji, mrak ({ctx.lux:g} lx), doba: {name}",
-                    f"{look.brightness}% / {look.kelvin} K",
-                ],
-            )
-        return KitchenPlan(
-            "none", reasons=[f"prisustvo i svetlo već gori (doba: {name})"]
-        )
+    present = bool(ctx.present)  # a missing presence sensor means: nobody
+    want = policy.active if present else policy.ambient
     if not ctx.lights_on:
-        return KitchenPlan("none", reasons=["niko nije u kuhinji, svetlo je ugašeno"])
-    if ctx.absent_for_s >= policy.off_after_s:
-        return KitchenPlan(
-            "off", reasons=[f"niko u kuhinji {int(ctx.absent_for_s // 60)} min: gasim"]
-        )
-    if ctx.absent_for_s >= policy.dim_after_s:
-        soft = policy.away
-        if (ctx.brightness_pct or 0) > soft.brightness + 3:
+        if ctx.lux is None:
+            return KitchenPlan("none", reasons=["nema očitavanja svetla"])
+        if ctx.lux >= policy.on_below_lux:
             return KitchenPlan(
-                "dim",
-                soft,
-                [
-                    (
-                        f"niko u kuhinji {int(ctx.absent_for_s // 60)} min: "
-                        f"spuštam na {soft.brightness}%, kasnije gasim"
-                    )
+                "none",
+                reasons=[
+                    f"dovoljno svetlo ({ctx.lux:g} lx, prag {policy.on_below_lux:g})"
                 ],
             )
-        return KitchenPlan("none", reasons=["niko u kuhinji, svetlo je već prigušeno"])
-    return KitchenPlan(
-        "none",
-        reasons=[f"niko u kuhinji {int(ctx.absent_for_s)} s, čekam pre prigušenja"],
-    )
+        who = "prisustvo u kuhinji" if present else "niko u kuhinji"
+        return KitchenPlan(
+            "on",
+            want,
+            [
+                f"mrak ({ctx.lux:g} lx), {who}",
+                f"{want.brightness}% / {want.kelvin} K",
+            ],
+        )
+    if present:
+        if (ctx.brightness_pct or 0) < want.brightness - 3:
+            return KitchenPlan(
+                "brighten",
+                want,
+                [f"neko je u kuhinji: {want.brightness}% / {want.kelvin} K"],
+            )
+        return KitchenPlan("none", reasons=["prisustvo i svetlo već gori"])
+    soft = policy.ambient
+    if ctx.absent_for_s < policy.dim_after_s:
+        return KitchenPlan(
+            "none",
+            reasons=[f"niko u kuhinji {int(ctx.absent_for_s)} s, čekam pre prigušenja"],
+        )
+    if (ctx.brightness_pct or 0) > soft.brightness + 3:
+        return KitchenPlan(
+            "dim",
+            soft,
+            [
+                (
+                    f"niko u kuhinji {int(ctx.absent_for_s // 60)} min: "
+                    f"vraćam na {soft.brightness}% / {soft.kelvin} K, ne gasim"
+                )
+            ],
+        )
+    return KitchenPlan("none", reasons=["niko u kuhinji, svetlo je već prigušeno"])
 
 
 @dataclass
@@ -296,6 +301,7 @@ class KitchenLightEngine:
         self._last_action: dict[str, float] = {}
         self._acted_at: float | None = None
         self._manual_at: float | None = None
+        self._manual_off_at: float | None = None
         self._brain_on_at: float | None = None
         self._rejections: list[float] = []
         self._manual_looks: list[tuple[float, str, int, int | None]] = []
@@ -407,6 +413,8 @@ class KitchenLightEngine:
         if self._acted_at is not None and 0 <= now - self._acted_at < _SELF_WINDOW_S:
             return
         same = new.state == old.state
+        if new.state == "off" and not same:
+            self._manual_off_at = now
         if self._manual_at is not None and now - self._manual_at < _EVENT_GAP_S:
             self._manual_at = now  # the other bulbs of the same gesture
         else:
@@ -415,6 +423,7 @@ class KitchenLightEngine:
                 "manual_change",
                 "ručna izmena kuhinjskog svetla "
                 + ("(" + new.state + ")" if not same else "(jačina/boja)"),
+                state=new.state,
             )
             if (
                 new.state == "off"
@@ -451,6 +460,21 @@ class KitchenLightEngine:
             )
         return out
 
+    def _morning_hold(self) -> bool:
+        """Return whether a hand switch-off for the night still holds."""
+        ts = self._manual_off_at
+        if ts is None:
+            return False
+        off = dt_util.as_local(dt_util.utc_from_timestamp(ts))
+        if off.time() >= self.policy.sleep_from:
+            day = off.date() + timedelta(days=1)
+        elif off.time() < self.policy.day_start:
+            day = off.date()
+        else:
+            return False
+        end = dt.datetime.combine(day, self.policy.day_start, tzinfo=off.tzinfo)
+        return self._wall() < end.timestamp()
+
     def _rejection_count(self) -> int:
         cutoff = self._wall() - _REJECT_DAYS * 86400
         return sum(1 for t in self._rejections if t >= cutoff)
@@ -465,6 +489,12 @@ class KitchenLightEngine:
             ts = _num(item.data.get("ts"))
             if ts and now - ts < _REJECT_DAYS * 86400:
                 self._rejections.append(ts)
+        for item in self.memory.recall(
+            tags=["kitchen", "kitchen:manual_change"], limit=50
+        ):
+            ts = _num(item.data.get("ts"))
+            if ts and item.data.get("state") == "off":
+                self._manual_off_at = max(self._manual_off_at or 0.0, ts)
         for item in self.memory.recall(tags=["kitchen", "kitchen:look"], limit=100):
             ts = _num(item.data.get("ts"))
             pct = _num(item.data.get("brightness"))
@@ -479,10 +509,12 @@ class KitchenLightEngine:
                     )
                 )
 
-    def _note(self, kind: str, text: str) -> None:
+    def _note(self, kind: str, text: str, state: str | None = None) -> None:
         if self.memory is None:
             return
         data: dict[str, Any] = {"ts": self._wall()}
+        if state:
+            data["state"] = state
         tags = ["kitchen", f"kitchen:{kind}"]
         if kind == "manual_change":
             tags.append("kitchen:look")
@@ -540,6 +572,7 @@ class KitchenLightEngine:
             since_brain_on_s=wall - self._brain_on_at if self._brain_on_at else None,
             rejections=self._rejection_count(),
             learned=learned,
+            morning_hold=self._morning_hold(),
         )
         plan = decide(ctx, self.policy)
         name = band(ctx.now, self.policy)

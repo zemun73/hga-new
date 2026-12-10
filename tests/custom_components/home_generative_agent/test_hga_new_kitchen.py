@@ -10,6 +10,7 @@ from unittest.mock import MagicMock
 import pytest
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CoreState, HomeAssistant, ServiceCall
+from homeassistant.util import dt as dt_util
 
 from custom_components.home_generative_agent.hga_new.environment.kitchen import (
     DEFAULT_BULBS,
@@ -55,14 +56,16 @@ def ctx(**kw: Any) -> KitchenContext:
 # -- the reasoning, with no Home Assistant ---------------------------------
 
 
-def test_presence_and_dark_turn_on_with_the_look_of_the_time_of_day() -> None:
-    plan = decide(ctx(), P)
-    assert plan.action == "on"
-    assert plan.look == Look(60, 5600)
-    assert "prisustvo" in plan.reasons[0]
-    assert decide(ctx(now=dt.time(19, 0)), P).look == Look(50, 4000)
-    assert decide(ctx(now=dt.time(23, 0)), P).look == Look(30, 3200)
-    assert decide(ctx(now=dt.time(3, 0)), P).look == Look(30, 3200)
+def test_dark_with_nobody_switches_on_soft_and_with_somebody_bright() -> None:
+    soft = decide(ctx(present=False), P)
+    assert soft.action == "on"
+    assert soft.look == Look(30, 3200)
+    bright = decide(ctx(present=True), P)
+    assert bright.action == "on"
+    assert bright.look == Look(60, 5600)
+    assert "prisustvo" in bright.reasons[0] or "prisustvo" in bright.reasons[0]
+    for t in (dt.time(19, 0), dt.time(23, 0), dt.time(3, 0)):  # same at any hour
+        assert decide(ctx(now=t), P).look == Look(60, 5600)
 
 
 def test_bands() -> None:
@@ -78,12 +81,11 @@ def test_bands() -> None:
     [
         ({"lux": 300.0}, "dovoljno svetlo"),
         ({"lux": None}, "očitavanja"),
-        ({"present": None}, "nedostupan"),
         ({"available": 0}, "nedostupne"),
         ({"guards_on": ["input_boolean.sleep_mode"]}, "sleep_mode"),
         ({"since_manual_s": 300.0}, "ručna izmena"),
         ({"lights_on": True, "brightness_pct": 60}, "već gori"),
-        ({"present": False}, "ugašeno"),
+        ({"morning_hold": True}, "do 06:00"),
     ],
 )
 def test_nothing_happens_and_the_reason_is_given(kw, word) -> None:
@@ -98,28 +100,34 @@ def test_lux_never_switches_the_lights_off() -> None:
     assert plan.action == "none"
 
 
-def test_leaving_dims_then_switches_off() -> None:
+def test_somebody_coming_in_brightens_and_leaving_goes_back_but_never_off() -> None:
+    soft_on = {"lights_on": True, "brightness_pct": 30}
+    up = decide(ctx(**soft_on), P)
+    assert up.action == "brighten"
+    assert up.look == Look(60, 5600)
     gone = {"present": False, "lights_on": True, "brightness_pct": 60}
     assert decide(ctx(**gone, absent_for_s=60.0), P).action == "none"
     dim = decide(ctx(**gone, absent_for_s=130.0), P)
     assert dim.action == "dim"
-    assert dim.look == P.away
-    assert decide(ctx(**gone, absent_for_s=950.0), P).action == "off"
+    assert dim.look == Look(30, 3200)
+    for gap in (950.0, 20000.0):  # however long: it never switches off
+        assert decide(ctx(**gone, absent_for_s=gap), P).action == "dim"
     already = decide(
-        ctx(present=False, lights_on=True, brightness_pct=30, absent_for_s=300.0), P
+        ctx(present=False, lights_on=True, brightness_pct=30, absent_for_s=9999.0), P
     )
     assert already.action == "none"
+
+
+def test_a_missing_presence_sensor_means_nobody_but_the_light_still_works() -> None:
+    plan = decide(ctx(present=None), P)
+    assert plan.action == "on"
+    assert plan.look == Look(30, 3200)
 
 
 def test_manual_hold_is_longer_after_repeated_rejections() -> None:
     assert decide(ctx(since_manual_s=2000.0), P).action == "on"
     assert decide(ctx(since_manual_s=2000.0, rejections=3), P).action == "none"
     assert decide(ctx(since_manual_s=8000.0, rejections=3), P).action == "on"
-
-
-def test_learned_look_replaces_the_default_for_that_band() -> None:
-    plan = decide(ctx(learned={"day": Look(80, 4500)}), P)
-    assert plan.look == Look(80, 4500)
 
 
 # -- the engine on a test Home Assistant -------------------------------------
@@ -195,8 +203,8 @@ async def test_presence_in_the_dark_switches_all_four_bulbs_as_one(
     assert d.action == "on"
     assert len(kitchen) == 1  # one command for the whole group
     assert set(kitchen[0].data["entity_id"]) == set(DEFAULT_BULBS)
-    assert kitchen[0].data["brightness_pct"] in (60, 50, 30)
-    assert kitchen[0].data["color_temp_kelvin"] in (5600, 4000, 3200)
+    assert kitchen[0].data["brightness_pct"] == 60
+    assert kitchen[0].data["color_temp_kelvin"] == 5600
     assert all(hass.states.get(b).state == "on" for b in DEFAULT_BULBS)
 
 
@@ -238,10 +246,10 @@ async def test_not_owned_only_recommends(hass, kitchen) -> None:
     assert d.owned is False
 
 
-async def test_an_absent_kitchen_dims_then_switches_off(hass, kitchen) -> None:
+async def test_an_absent_kitchen_goes_soft_and_stays_on(hass, kitchen) -> None:
     engine, _, clock, _ = make(hass)
-    await engine.async_evaluate()  # on
-    for b in DEFAULT_BULBS:  # bright, whatever the time of day the test runs at
+    await engine.async_evaluate()  # on, bright
+    for b in DEFAULT_BULBS:
         hass.states.async_set(b, "on", {"brightness": 255})
     hass.states.async_set("binary_sensor.k_presence", "off")
     await hass.async_block_till_done()
@@ -250,10 +258,56 @@ async def test_an_absent_kitchen_dims_then_switches_off(hass, kitchen) -> None:
     d = await engine.async_evaluate()
     assert d.action == "dim"
     assert kitchen[-1].data["brightness_pct"] == 30
-    clock.t += 900
+    assert kitchen[-1].data["color_temp_kelvin"] == 3200
+    clock.t += 5000
+    await engine.async_evaluate()
+    assert all(c.service == "turn_on" for c in kitchen)  # never turned off
+
+
+async def test_a_dark_empty_kitchen_is_lit_soft_and_brightens_when_somebody_enters(
+    hass, kitchen
+) -> None:
+    hass.states.async_set("binary_sensor.k_presence", "off")
+    hass.states.async_set("sensor.k_lux", "40")
+    engine, _, clock, _ = make(hass)
     d = await engine.async_evaluate()
-    assert d.action == "off"
-    assert kitchen[-1].service == "turn_off"
+    assert d.action == "on"
+    assert (
+        kitchen[-1].data["brightness_pct"],
+        kitchen[-1].data["color_temp_kelvin"],
+    ) == (30, 3200)
+    hass.states.async_set("binary_sensor.k_presence", "on")
+    clock.t += 120
+    d = await engine.async_evaluate()
+    assert d.action == "brighten"
+    assert (
+        kitchen[-1].data["brightness_pct"],
+        kitchen[-1].data["color_temp_kelvin"],
+    ) == (60, 5600)
+
+
+async def test_switched_off_by_hand_for_the_night_stays_off_until_morning(
+    hass, kitchen
+) -> None:
+    engine, _, clock, wall = make(hass)
+    engine.async_start()
+    await hass.async_block_till_done()
+    local_23 = dt_util.now().replace(hour=23, minute=0, second=0, microsecond=0)
+    wall[0] = local_23.timestamp()
+    for b in DEFAULT_BULBS:
+        hass.states.async_set(b, "off")
+    await hass.async_block_till_done()
+    n = len(kitchen)
+    wall[0] += 3 * 3600  # 02:00, long after the 30 minute hold
+    clock.t += 3 * 3600
+    d = await engine.async_evaluate()
+    assert d.action == "none"
+    assert "do 06:00" in d.reasons[0]
+    assert len(kitchen) == n
+    wall[0] += 5 * 3600  # 07:00
+    d = await engine.async_evaluate()
+    assert d.action == "on"
+    engine.async_stop()
 
 
 async def test_a_change_by_hand_is_respected_and_our_own_is_not_the_user(
