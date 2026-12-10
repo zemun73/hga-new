@@ -790,6 +790,27 @@ hga_plan:
     prepared as advice from short-term trends. It lists what each proposal
     rests on, what is missing and what approval it would need. It never acts.
 
+hga_quality:
+  name: HGA NEW - quality scorecard
+  description: >-
+    Seven questions about the brain (decisions, learning, memory, understanding,
+    prediction, problem solving, efficiency) answered with counted facts from the
+    last hours. What cannot be measured yet is shown as null, never guessed.
+    Only reads. With history it also lists the daily summaries kept so far.
+  fields:
+    hours:
+      name: Hours back
+      default: 24
+      selector:
+        number:
+          min: 1
+          max: 168
+    history:
+      name: Include the daily history
+      default: false
+      selector:
+        boolean:
+
 hga_health:
   name: HGA NEW - health
   description: >-

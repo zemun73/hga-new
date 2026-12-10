@@ -84,6 +84,7 @@ class MemoryStore:
         )
         self.max_items = max_items
         self.episodic_days = episodic_days
+        self.stats = {"recalls": 0, "hits": 0}  # since restart
 
     # -- persistence -------------------------------------------------------
 
@@ -218,6 +219,8 @@ class MemoryStore:
             scored.append((score, item))
         scored.sort(key=lambda p: (p[0], p[1].created), reverse=True)
         out = [item for _, item in scored[:limit]]
+        self.stats["recalls"] += 1
+        self.stats["hits"] += bool(out)
         now = utcnow().isoformat()
         for item in out:
             item.last_used = now
@@ -225,6 +228,11 @@ class MemoryStore:
         if out:
             self._save()
         return out
+
+    def peek(self, tags: list[str] | None = None) -> list[MemoryItem]:
+        """Return the memories that carry every tag, without counting a use."""
+        need = {t.lower() for t in (tags or [])}
+        return [i for i in self._items.values() if need <= set(i.tags)]
 
     def similar(
         self,

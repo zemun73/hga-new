@@ -100,6 +100,7 @@ class AgentOrchestrator:
         self._agents: list[AgentSpec] = []
         self.routes: dict[str, int] = {}
         self.outcomes: dict[str, deque[bool]] = {}
+        self.unrouted = 0
         self._last: tuple[str, float] | None = None  # (request, when)
 
     def register(self, spec: AgentSpec) -> None:
@@ -161,6 +162,7 @@ class AgentOrchestrator:
             if reply.handled and reply.ok and not reply.asked:
                 self._remember(text, agent.name)
             return reply
+        self.unrouted += 1
         self._audit.record("orchestrator_unrouted", source=source, text=text[:120])
         return BrainReply(handled=False)
 

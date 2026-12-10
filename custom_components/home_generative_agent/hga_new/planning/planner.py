@@ -78,6 +78,7 @@ class Planner:
         self._clock = clock
         self.proposals: dict[str, PlanProposal] = {}
         self.listeners: list[Callable[[PlanProposal], None]] = []
+        self.stats = {"proposed": 0, "retired": 0}  # since restart
 
     # -- helpers -----------------------------------------------------------
 
@@ -98,6 +99,7 @@ class Planner:
             p.created = old.created
         else:
             p.created = self._clock()
+            self.stats["proposed"] += 1
             for cb in self.listeners:
                 cb(p)
         self.proposals[p.id] = p
@@ -107,6 +109,7 @@ class Planner:
         if p is not None and p.state == "open":
             p.state = "retired"
             p.retired_reason = why
+            self.stats["retired"] += 1
 
     # -- evaluation --------------------------------------------------------
 

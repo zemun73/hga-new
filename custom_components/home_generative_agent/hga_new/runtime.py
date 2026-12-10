@@ -26,6 +26,7 @@ from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 
+from . import quality
 from . import shadow as shadow_mod
 from .config import (
     CONF_FALLBACK_MODEL,
@@ -52,6 +53,7 @@ from .config import (
     SERVICE_OPENCODE_MODELS,
     SERVICE_OPENCODE_PROBE,
     SERVICE_PLAN,
+    SERVICE_QUALITY,
     SERVICE_REJECT,
     SERVICE_RULES,
     SERVICE_SET_MODE,
@@ -110,7 +112,7 @@ from .music.taste import MusicMemory
 from .orchestrator import AgentOrchestrator, AgentSpec, BrainReply, is_air_question
 from .planning import Planner, TrendTracker
 from .tasks import Incident, IncidentManager, Task, TaskEngine
-from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id
+from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id, utcnow
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -1021,11 +1023,42 @@ async def _self_tests(runtime: HgaNewRuntime) -> None:
         )
     except Exception as err:  # noqa: BLE001 - a broken gateway is the finding
         runtime.canary.update(ok=False, detail=f"gateway raised {err!r}"[:200])
+    _daily_scorecard(runtime)
     if runtime.mcp is not None:
         try:
             await runtime.mcp.servers()
         except Exception:
             LOGGER.exception("MCP listing failed")
+
+
+def _daily_scorecard(runtime: HgaNewRuntime) -> None:
+    """Keep one short scorecard per day, so the trend can be read later."""
+    if getattr(runtime, "memory", None) is None:
+        return
+    day = utcnow().date().isoformat()
+    key = quality.daily_key(day)
+    if any(f"key:{key}" in i.tags for i in runtime.memory.peek(["quality"])):
+        return
+    rep = quality.build_report(runtime, 24.0)
+    summary = {
+        "success_rate": rep["1_decisions"]["success_rate"],
+        "learned_facts": rep["2_learning"]["learned_facts"],
+        "memory_hit_rate": rep["3_memory"]["hit_rate"],
+        "understood_share": rep["4_context"]["understood_share"],
+        "proposals": rep["5_prediction"].get("proposed"),
+        "incidents": rep["6_problem_solving"]["incidents_opened"],
+        "model_requests": rep["7_efficiency"]["model_requests_since_restart"],
+        "repeats_suppressed": rep["7_efficiency"]["repeated_decisions_suppressed"],
+    }
+    runtime.memory.remember(
+        "semantic",
+        f"Ocena kvaliteta mozga za {day}",
+        source="quality",
+        tags=["quality"],
+        data={"day": day, "summary": summary},
+        confidence=1.0,
+        key=key,
+    )
 
 
 def _sensor_ids(runtime: HgaNewRuntime) -> list[str]:
@@ -1320,6 +1353,19 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
             raise HomeAssistantError(msg)
         rt.planner.evaluate()
         return {**rt.planner.status(), "advisory_only": True}
+
+    async def quality_service(call: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        hours = float(call.data.get("hours", 24))
+        report = quality.build_report(rt, hours)
+        if call.data.get("history"):
+            report["history"] = [
+                {"day": i.data.get("day"), **i.data.get("summary", {})}
+                for i in sorted(
+                    rt.memory.peek(["quality"]), key=lambda x: str(x.data.get("day"))
+                )
+            ]
+        return report
 
     async def mcp_service(call: ServiceCall) -> ServiceResponse:
         rt = runtime()
@@ -1683,6 +1729,19 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
         SupportsResponse.ONLY,
     )
     reg(SERVICE_PLAN, plan_service, vol.Schema({}), SupportsResponse.ONLY)
+    reg(
+        SERVICE_QUALITY,
+        quality_service,
+        vol.Schema(
+            {
+                vol.Optional("hours", default=24): vol.All(
+                    vol.Coerce(float), vol.Range(min=1, max=168)
+                ),
+                vol.Optional("history", default=False): bool,
+            }
+        ),
+        SupportsResponse.ONLY,
+    )
     reg(
         SERVICE_HEALTH,
         health_service,
