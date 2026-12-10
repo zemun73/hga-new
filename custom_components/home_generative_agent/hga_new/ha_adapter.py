@@ -74,13 +74,22 @@ class HomeAssistantAdapter:
             area_registry as ar,
         )
         from homeassistant.helpers import (  # noqa: PLC0415
+            device_registry as dr,
+        )
+        from homeassistant.helpers import (  # noqa: PLC0415
             entity_registry as er,
         )
 
         ents = er.async_get(self._hass)
+        devs = dr.async_get(self._hass)
         out = []
         for area in ar.async_get(self._hass).async_list_areas():
-            ids = [e.entity_id for e in er.async_entries_for_area(ents, area.id)]
+            ids = {e.entity_id for e in er.async_entries_for_area(ents, area.id)}
+            # An entity with no room of its own is in the room of its device.
+            for device in dr.async_entries_for_area(devs, area.id):
+                for entry in er.async_entries_for_device(ents, device.id):
+                    if entry.area_id in (None, area.id):
+                        ids.add(entry.entity_id)
             out.append({"area_id": area.id, "name": area.name, "entities": sorted(ids)})
         return sorted(out, key=lambda a: a["name"])
 
