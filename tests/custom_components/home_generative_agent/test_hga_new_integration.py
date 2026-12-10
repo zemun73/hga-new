@@ -1016,3 +1016,61 @@ async def test_lg_climate_shadow_starts_only_with_the_ac_and_sends_nothing(
     finally:
         await rt.tasks.stop()
         rt.climate_logic.async_stop()
+
+
+async def test_daily_report_is_scheduled_for_20_and_sent_once(
+    hass: HomeAssistant, opencode, freezer
+) -> None:
+    from datetime import timedelta  # noqa: PLC0415
+
+    from homeassistant.helpers import entity_registry as er  # noqa: PLC0415
+    from pytest_homeassistant.common import (  # noqa: PLC0415
+        async_fire_time_changed,
+        async_mock_service,
+    )
+
+    await hass.config.async_set_time_zone("Europe/Belgrade")
+    tg = MockConfigEntry(domain="telegram_bot")
+    tg.add_to_hass(hass)
+    er.async_get(hass).async_get_or_create(
+        "notify", "telegram_bot", "u1", suggested_object_id="dusan", config_entry=tg
+    )
+    hass.states.async_set("notify.dusan", "unknown")
+    sent = async_mock_service(hass, "notify", "send_message")
+    freezer.move_to("2026-12-11 18:30:00+00:00")  # 19:30 in Belgrade
+    entry = make_entry(hass, opencode["url"])
+    rt = await async_setup_hga_new(hass, entry)
+    assert rt is not None
+    assert rt.reporter is not None
+    assert rt.reporter.status()["at"] == "20:00 Europe/Belgrade"
+    rt.gateway.set_execute(True)  # in observe mode nothing is sent, and it says so
+
+    freezer.move_to("2026-12-11 18:59:59+00:00")  # 19:59:59 - not yet
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert sent == []
+
+    freezer.move_to("2026-12-11 19:00:00.5+00:00")  # 20:00:00 in Belgrade
+    async_fire_time_changed(hass)
+    await hass.async_block_till_done()
+    assert len(sent) == 1, rt.reporter.state
+    assert sent[0].data["entity_id"] == ["notify.dusan"]
+    assert "Dnevni izveštaj" in sent[0].data["title"]
+    assert "Brain" in sent[0].data["message"]
+    assert rt.reporter.status()["last_sent"] == "2026-12-11"
+
+    freezer.move_to("2026-12-11 19:30:00+00:00")  # still the same evening
+    async_fire_time_changed(hass, dt_util_now() + timedelta(seconds=1))
+    await hass.async_block_till_done()
+    assert len(sent) == 1  # never a second message today
+    out = await hass.services.async_call(
+        DOMAIN, "hga_report_preview", {}, blocking=True, return_response=True
+    )
+    assert out["sends_nothing"] is True
+    assert len(sent) == 1
+
+
+def dt_util_now():
+    from homeassistant.util import dt as dt_util  # noqa: PLC0415
+
+    return dt_util.utcnow()

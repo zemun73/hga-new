@@ -934,3 +934,9 @@ hga_news:
     The newest headlines of the news portals set up with the news_card
     integration (RTS, N1), written in Latin letters. Stories that several
     portals report come first. It only reads and never speaks by itself.
+
+hga_report_preview:
+  name: HGA NEW - daily report preview
+  description: >-
+    The text the 20:00 Telegram report would have right now, and when the last
+    one was really sent. It sends nothing.

@@ -19,11 +19,16 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_STATE_CHANGED
+from homeassistant.const import (
+    EVENT_HOMEASSISTANT_STARTED,
+    EVENT_HOMEASSISTANT_STOP,
+    EVENT_STATE_CHANGED,
+)
 from homeassistant.core import CoreState, Event, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.event import async_call_later, async_track_time_change
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
@@ -58,6 +63,7 @@ from .config import (
     SERVICE_PLAN,
     SERVICE_QUALITY,
     SERVICE_REJECT,
+    SERVICE_REPORT_PREVIEW,
     SERVICE_RULES,
     SERVICE_SET_MODE,
     SERVICE_SHADOW,
@@ -125,6 +131,7 @@ from .orchestrator import (
     is_light_question,
 )
 from .planning import Planner, TrendTracker
+from .report import REPORT_HOUR, RETRY_S, DailyReporter
 from .tasks import Incident, IncidentManager, Task, TaskEngine
 from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id, utcnow
 
@@ -159,6 +166,7 @@ class HgaNewRuntime:
     picture_light: PictureLightEngine | None = None
     hallway: HallwayLightEngine | None = None
     news: NewsAgent | None = None
+    reporter: DailyReporter | None = None
     logic: LogicEngine | None = None
     climate_logic: ClimateShadow | None = None
     planner: Planner | None = None
@@ -262,6 +270,7 @@ class HgaNewRuntime:
                 if self.kitchen and self.kitchen.last
                 else None
             ),
+            "daily_report": self.reporter.status() if self.reporter else None,
             "hallway": (
                 self.hallway.last.as_dict()
                 if self.hallway and self.hallway.last
@@ -488,6 +497,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
     await _start_tasks(hass, entry, runtime)
     _start_health(hass, entry, runtime, saved.get("grace_mode"))
     _start_shadow(hass, entry, runtime, saved.get("shadow_modes"))
+    await _start_report(hass, entry, runtime)
     holder["rt"] = runtime
     LOGGER.info(
         "HGA NEW started (%s mode, models: %s)",
@@ -708,6 +718,55 @@ def _start_backup(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
         )
 
     runtime.backup = backup
+
+
+async def _start_report(
+    hass: HomeAssistant, entry: ConfigEntry, runtime: HgaNewRuntime
+) -> None:
+    """Send the one daily report at 20:00 local time (Europe/Belgrade)."""
+    reporter = DailyReporter(hass, runtime)
+    await reporter.async_load()
+    runtime.reporter = reporter
+    retried: dict[str, bool] = {}
+    timers: list[Callable[[], None]] = []
+
+    def cancel_all(*_: Any) -> None:
+        while timers:
+            timers.pop()()
+
+    # Unload, and the shutdown of Home Assistant itself, both stop the timers.
+    entry.async_on_unload(cancel_all)
+    entry.async_on_unload(
+        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, cancel_all)
+    )
+
+    async def attempt(*_: Any) -> None:
+        now = dt_util.now()
+        if not reporter.due(now):
+            return
+        result = await reporter.send(now)
+        runtime.notify()
+        day = now.date().isoformat()
+        if not result["sent"] and not retried.get(day):
+            retried[day] = True  # one retry, then it waits for tomorrow
+            timers.append(async_call_later(hass, RETRY_S, attempt))
+
+    timers.append(
+        async_track_time_change(hass, attempt, hour=REPORT_HOUR, minute=0, second=0)
+    )
+
+    @callback
+    def after_start(*_: Any) -> None:
+        # a restart between 20:00 and 21:00 still sends today's (single) report
+        if reporter.due(dt_util.now()):
+            timers.append(async_call_later(hass, 60, attempt))
+
+    if hass.state is CoreState.running:
+        after_start()
+    else:
+        entry.async_on_unload(
+            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, after_start)
+        )
 
 
 def _start_feedback(
@@ -1557,6 +1616,17 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
         reply = await rt.news.headlines()
         return {"ok": reply.ok, "text": reply.text, **reply.data}
 
+    async def report_preview_service(_: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        if rt.reporter is None:
+            msg = "The daily report is not running."
+            raise HomeAssistantError(msg)
+        return {
+            "text": rt.reporter.preview(dt_util.now()),
+            **rt.reporter.status(),
+            "sends_nothing": True,
+        }
+
     async def mcp_service(call: ServiceCall) -> ServiceResponse:
         rt = runtime()
         if rt.mcp is None:
@@ -1921,6 +1991,12 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
     reg(SERVICE_PLAN, plan_service, vol.Schema({}), SupportsResponse.ONLY)
     reg(SERVICE_MEMORY_BACKUP, backup_service, vol.Schema({}), SupportsResponse.ONLY)
     reg(SERVICE_NEWS, news_service, vol.Schema({}), SupportsResponse.ONLY)
+    reg(
+        SERVICE_REPORT_PREVIEW,
+        report_preview_service,
+        vol.Schema({}),
+        SupportsResponse.ONLY,
+    )
     reg(
         SERVICE_QUALITY,
         quality_service,
