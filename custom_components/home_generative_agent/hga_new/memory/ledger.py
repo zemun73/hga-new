@@ -25,6 +25,9 @@ if TYPE_CHECKING:
 _GOOD = {ExecutionOutcome.VERIFIED.value, ExecutionOutcome.EXECUTED.value}
 _NOISE = {ExecutionOutcome.DRY_RUN.value}
 MIN_SAMPLES = 3
+RECENT = 5  # how many of the latest outcomes show a change of conditions
+STALE_DROP = 0.3  # the recent rate this far under the overall rate = it no longer holds
+STALE_BELOW = 0.5
 
 
 def _feedback_key(text: str, by: str, about: str | None) -> str:
@@ -131,29 +134,54 @@ class ExecutionLedger:
         )
 
     def consolidate(self) -> int:
-        """Rewrite per-tool success facts from the episodes; return the count."""
-        groups: dict[tuple[str, str], list[str]] = defaultdict(list)
+        """
+        Rewrite per-tool success facts from the episodes; return the count.
+
+        A learned fact is not forever. When the latest outcomes are much worse
+        than the overall record, conditions have changed: the fact is rewritten
+        as ``stale`` (low confidence, says so) so nobody relies on it. When the
+        evidence has faded away (too few episodes left), the fact is forgotten.
+        """
+        groups: dict[tuple[str, str], list[tuple[str, str]]] = defaultdict(list)
         for m in self._m.recall("", tags=["execution"], limit=1000):
             if m.kind != "episodic":
                 continue
             d: dict[str, Any] = m.data
             for eid in d.get("entities") or [""]:
-                groups[(d["tool"], eid)].append(d["outcome"])
+                groups[(d["tool"], eid)].append((m.created, d["outcome"]))
         written = 0
-        for (tool, eid), outcomes in groups.items():
-            if len(outcomes) < MIN_SAMPLES:
+        kept: set[str] = set()
+        for (tool, eid), rows in groups.items():
+            if len(rows) < MIN_SAMPLES:
                 continue
+            outcomes = [o for _, o in sorted(rows)]
             good = sum(o in _GOOD for o in outcomes)
             rate = good / len(outcomes)
+            latest = outcomes[-RECENT:]
+            recent_rate = sum(o in _GOOD for o in latest) / len(latest)
+            stale = (
+                len(outcomes) > len(latest)
+                and recent_rate < STALE_BELOW
+                and rate - recent_rate >= STALE_DROP
+            )
+            key = f"learned-{tool}-{eid}"
+            kept.add(f"key:{key}")
+            tail = (
+                f" NE VAŽI VIŠE: poslednjih {len(latest)} samo "
+                f"{sum(o in _GOOD for o in latest)} uspešno."
+                if stale
+                else ""
+            )
             self._m.remember(
                 "procedural",
                 f"{tool} na {eid or 'više entiteta'}: "
-                f"{good} od {len(outcomes)} uspešno",
+                f"{good} od {len(outcomes)} uspešno.{tail}",
                 source="učenje iz izvršavanja (consolidate)",
                 tags=[
                     "execution",
                     "learned",
                     f"tool:{tool}",
+                    *(["stale"] if stale else []),
                     *([f"entity:{eid}"] if eid else []),
                 ],
                 data={
@@ -162,9 +190,18 @@ class ExecutionLedger:
                     "good": good,
                     "total": len(outcomes),
                     "rate": round(rate, 3),
+                    "recent_rate": round(recent_rate, 3),
+                    "stale": stale,
                 },
-                confidence=round(0.4 + 0.5 * rate, 2),
-                key=f"learned-{tool}-{eid}",
+                confidence=0.2 if stale else round(0.4 + 0.5 * rate, 2),
+                key=key,
             )
             written += 1
+        for old in self._m.recall(
+            "", kind="procedural", tags=["learned", "execution"], limit=1000
+        ):
+            if not any(t.startswith("key:learned-") for t in old.tags):
+                continue
+            if not (set(old.tags) & kept):
+                self._m.forget(old.id)  # the evidence is gone
         return written

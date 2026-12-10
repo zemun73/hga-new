@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import logging
 import re
+import time
+from collections import deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -23,6 +25,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from .gateway.audit import AuditLog
+    from .memory import WorkingMemory
     from .types import PermissionLevel
 
 LOGGER = logging.getLogger(__name__)
@@ -52,14 +55,52 @@ class BrainReply:
     data: dict[str, Any] = field(default_factory=dict)
 
 
+@dataclass(slots=True)
+class PlanStep:
+    """One step of a plan: a sentence, the agent that owns it, how it ended."""
+
+    text: str
+    agent: str
+    state: str = "pending"  # pending | done | failed | asked | skipped
+    reply: str = ""
+
+    def as_dict(self) -> dict[str, Any]:
+        """Return the step as plain data."""
+        return {
+            "text": self.text,
+            "agent": self.agent,
+            "state": self.state,
+            "reply": self.reply,
+        }
+
+
+FAILURE_RUN = 3  # this many failed requests in a row is a finding
+FOLLOWUP_TTL_S = 300.0
+# "again" in plain words; only while the last request is fresh, and it is routed
+# like any other sentence (the Gateway still stops a duplicate of a recent call).
+_FOLLOWUP = re.compile(
+    r"(ponovi( to| opet)?|opet|jos jednom|isto( to)?|isto opet|repeat( that)?|again)"
+)
+
+# Words that put two requests in order ("pusti muziku pa ugasi svetlo").
+_SEQUENCE = re.compile(
+    r"\s*(?:,|;|\.)?\s+(?:pa|zatim|onda|posle toga|nakon toga|a zatim|then|and then)\s+"
+    r"|\s*;\s*|\s+i\s+",
+    re.IGNORECASE,
+)
+
+
 class AgentOrchestrator:
     """Routes one sentence to the agent that owns it."""
 
-    def __init__(self, audit: AuditLog) -> None:
-        """Start with no agents."""
+    def __init__(self, audit: AuditLog, working: WorkingMemory | None = None) -> None:
+        """Start with no agents; ``working`` is the short-term context."""
         self._audit = audit
+        self._working = working
         self._agents: list[AgentSpec] = []
         self.routes: dict[str, int] = {}
+        self.outcomes: dict[str, deque[bool]] = {}
+        self._last: tuple[str, float] | None = None  # (request, when)
 
     def register(self, spec: AgentSpec) -> None:
         """Add (or replace) an agent."""
@@ -72,8 +113,24 @@ class AgentOrchestrator:
         """Return the registered agents in routing order."""
         return list(self._agents)
 
+    def _remember(self, text: str, agent: str) -> None:
+        """Keep what was asked, so "ponovi" means something and habits show."""
+        self._last = (text, time.monotonic())
+        if self._working is not None:
+            self._working.note(f"zahtev ({agent}): {text[:120]}", ["brain", agent])
+
+    def _resolve_followup(self, text: str) -> str:
+        """Turn "ponovi" / "opet" into the last request while it is fresh."""
+        if self._last is None or not _FOLLOWUP.fullmatch(fold(text).strip(" .!?")):
+            return text
+        last, at = self._last
+        if time.monotonic() - at > FOLLOWUP_TTL_S:
+            return text
+        return last
+
     async def handle(self, text: str, *, source: str = "user") -> BrainReply:
         """Route ``text``; unhandled sentences are reported, never guessed."""
+        text = self._resolve_followup(text)
         for agent in self._agents:
             try:
                 mine = agent.wants(text)
@@ -97,11 +154,119 @@ class AgentOrchestrator:
                 self._audit.record(
                     "orchestrator_failed", agent=agent.name, error=str(err)[:200]
                 )
+                self._outcome(agent.name, ok=False)
                 return BrainReply(handled=False, agent=agent.name, ok=False)
             reply.agent = agent.name
+            self._outcome(agent.name, ok=bool(reply.ok) or reply.asked)
+            if reply.handled and reply.ok and not reply.asked:
+                self._remember(text, agent.name)
             return reply
         self._audit.record("orchestrator_unrouted", source=source, text=text[:120])
         return BrainReply(handled=False)
+
+    def _outcome(self, agent: str, *, ok: bool) -> None:
+        self.outcomes.setdefault(agent, deque(maxlen=FAILURE_RUN * 2)).append(ok)
+
+    def failing_agents(self) -> dict[str, int]:
+        """Return agents whose last ``FAILURE_RUN`` requests all failed."""
+        return {
+            name: len(runs)
+            for name, runs in self.outcomes.items()
+            if len(runs) >= FAILURE_RUN and not any(list(runs)[-FAILURE_RUN:])
+        }
+
+    def _owner(self, text: str) -> AgentSpec | None:
+        for agent in self._agents:
+            try:
+                if agent.wants(text):
+                    return agent
+            except Exception:
+                LOGGER.exception("agent %s failed to judge a sentence", agent.name)
+        return None
+
+    def plan_for(self, text: str) -> list[PlanStep] | None:
+        """
+        Split one request into ordered steps, or return ``None``.
+
+        A request is a plan only when every part has an owner *and* at least
+        two different agents are involved. Anything else is one sentence for one
+        agent ("pusti Simon i Garfunkel" is not split), and a part nobody owns
+        is never guessed at: the whole request stays unsplit.
+        """
+        parts = [
+            p.strip(" ,.;") for p in _SEQUENCE.split(text) if p and p.strip(" ,.;")
+        ]
+        if len(parts) < 2:  # noqa: PLR2004
+            return None
+        steps: list[PlanStep] = []
+        for part in parts:
+            owner = self._owner(part)
+            if owner is None:
+                return None
+            steps.append(PlanStep(part, owner.name))
+        if len({s.agent for s in steps}) < 2:  # noqa: PLR2004
+            return None
+        return steps
+
+    async def run_plan(
+        self, steps: list[PlanStep], *, source: str = "user"
+    ) -> BrainReply:
+        """
+        Run the steps in order and check each result before the next.
+
+        A step that fails, is not handled, or asks the user a question stops
+        the plan; the rest are marked skipped, not run on a guess. Every step is
+        still routed through ``handle``, so each agent acts only through the
+        Tool Gateway with its own identity. This is the one orchestrator
+        sequencing work, not a second one.
+        """
+        self._audit.record(
+            "orchestrator_plan",
+            source=source,
+            steps=[{"text": s.text[:80], "agent": s.agent} for s in steps],
+        )
+        stopped = ""
+        replies: list[str] = []
+        asked = False
+        for step in steps:
+            if stopped:
+                step.state = "skipped"
+                step.reply = stopped
+                continue
+            reply = await self.handle(step.text, source=source)
+            step.reply = reply.text
+            if reply.asked:
+                step.state = "asked"
+                asked = True
+                stopped = f"waiting for an answer to: {step.text[:60]}"
+            elif not reply.handled or not reply.ok:
+                step.state = "failed"
+                stopped = f"step failed: {step.text[:60]}"
+            else:
+                step.state = "done"
+            if reply.text:
+                replies.append(reply.text)
+        ok = all(s.state == "done" for s in steps)
+        self._audit.record(
+            "orchestrator_plan_done",
+            ok=ok,
+            states=[s.state for s in steps],
+        )
+        return BrainReply(
+            handled=any(s.state == "done" for s in steps),
+            text=" ".join(replies),
+            agent="plan",
+            ok=ok,
+            asked=asked,
+            data={"steps": [s.as_dict() for s in steps]},
+        )
+
+    async def handle_request(self, text: str, *, source: str = "user") -> BrainReply:
+        """Run a request as a plan when it is one, otherwise route it as it is."""
+        steps = self.plan_for(text)
+        if steps is not None:
+            return await self.run_plan(steps, source=source)
+        return await self.handle(text, source=source)
 
     def status(self) -> dict[str, Any]:
         """Return the agents and how often each was chosen."""
@@ -116,6 +281,7 @@ class AgentOrchestrator:
                 for a in self._agents
             ],
             "routes": dict(self.routes),
+            "failing": self.failing_agents(),
         }
 
 

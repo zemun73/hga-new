@@ -11,6 +11,7 @@ it. Every attempt is written to the audit log, arguments redacted.
 from __future__ import annotations
 
 import logging
+import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -63,6 +64,8 @@ class McpManager:
         self._gw = gateway
         self._audit = audit
         self.allow: set[str] = set()  # "<api_id>:<tool>"
+        self.errors: dict[str, str] = {}  # last listing: server -> error
+        self.checked_at = 0.0  # time.time() of the last listing
 
     def _context(self) -> llm.LLMContext:
         return llm.LLMContext(
@@ -86,6 +89,8 @@ class McpManager:
             except Exception as err:  # noqa: BLE001
                 server.error = str(err)[:200]
             out.append(server)
+        self.errors = {s.api_id: s.error for s in out if s.error}
+        self.checked_at = time.time()
         return sorted(out, key=lambda s: s.api_id)
 
     def set_allowed(self, api_id: str, tool: str, *, allowed: bool) -> None:

@@ -51,6 +51,7 @@ from .config import (
     SERVICE_MUSIC_STATUS,
     SERVICE_OPENCODE_MODELS,
     SERVICE_OPENCODE_PROBE,
+    SERVICE_PLAN,
     SERVICE_REJECT,
     SERVICE_RULES,
     SERVICE_SET_MODE,
@@ -76,7 +77,9 @@ from .iceman import IcemanAgent, IcemanResult, IcemanTask, OpenCodeClient
 from .iceman.probe import PROBE_MAX_MODELS, probe_models
 from .logfilter import install_log_redaction
 from .logic import LogicEngine, automations_for
-from .logic.climate import CLIMATE, ClimateShadow, seed_climate_knowledge
+from .logic.climate import CLIMATE, INDOOR, ClimateShadow, seed_climate_knowledge
+from .logic.watch import HUMIDITY as WATCH_HUMIDITY
+from .logic.watch import sensor_watch_rules
 from .mcp_manager import McpError, McpManager
 from .memory import (
     KINDS,
@@ -105,6 +108,7 @@ from .music.recommend import Recommender
 from .music.session import MusicSession
 from .music.taste import MusicMemory
 from .orchestrator import AgentOrchestrator, AgentSpec, BrainReply, is_air_question
+from .planning import Planner, TrendTracker
 from .tasks import Incident, IncidentManager, Task, TaskEngine
 from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id
 
@@ -139,6 +143,7 @@ class HgaNewRuntime:
     picture_light: PictureLightEngine | None = None
     logic: LogicEngine | None = None
     climate_logic: ClimateShadow | None = None
+    planner: Planner | None = None
     climate_cycle: dict[str, Any] = field(default_factory=dict)  # saved state
     working: WorkingMemory = field(default_factory=WorkingMemory)
     suggestions: SuggestionTracker = field(default_factory=SuggestionTracker)
@@ -154,6 +159,7 @@ class HgaNewRuntime:
     shadow: shadow_mod.Shadow | None = None
     orchestrator: AgentOrchestrator | None = None
     mcp: McpManager | None = None
+    canary: dict[str, Any] = field(default_factory=dict)
     ha: HomeAssistantAdapter | None = None
     last_task: dict[str, Any] | None = None
     rules: dict[str, Any] = field(default_factory=dict)  # user overrides
@@ -240,6 +246,7 @@ class HgaNewRuntime:
                 else None
             ),
             "orchestrator": (self.orchestrator.status() if self.orchestrator else None),
+            "planning": self.planner.status() if self.planner else None,
             "music": (
                 {
                     "session": self.music.session.as_dict(),
@@ -444,6 +451,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
     _start_kitchen(hass, entry, runtime, data)
     _start_picture_light(hass, entry, runtime)
     _start_logic(hass, entry, runtime, saved.get("climate_cycle"))
+    _start_planning(hass, runtime)
     _start_learning(hass, runtime, env)
     _start_music(hass, entry, runtime)
     _start_orchestrator(hass, runtime)
@@ -562,7 +570,7 @@ def _start_logic(
     runtime: HgaNewRuntime,
     climate_cycle: dict[str, Any] | None = None,
 ) -> None:
-    """Start the deterministic Logic Engine: shadow only, no rules built in."""
+    """Start the deterministic Logic Engine: shadow only, observe-only sensor rules."""
     runtime.logic = LogicEngine(
         hass,
         runtime.gateway,
@@ -575,6 +583,30 @@ def _start_logic(
     runtime.logic.listeners.append(runtime.notify)
     runtime.logic.async_start()
     entry.async_on_unload(runtime.logic.async_stop)
+
+    @callback
+    def watch(*_: Any) -> None:
+        """Register the observe-only sensor rules for the sensors that exist."""
+        if runtime.logic is None or any(
+            r.id.startswith("watch-") for r in runtime.logic.rules
+        ):
+            return
+        env = runtime.environment
+        wanted = {
+            "pm25": env.entities.pm25 if env is not None else None,
+            "temperature": INDOOR,
+            "humidity": WATCH_HUMIDITY,
+        }
+        present = {k: v for k, v in wanted.items() if v and hass.states.get(v)}
+        for rule in sensor_watch_rules(**{**dict.fromkeys(wanted), **present}):
+            runtime.logic.register(rule)
+
+    if hass.state is CoreState.running:
+        watch()
+    else:
+        entry.async_on_unload(
+            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, watch)
+        )
     # The LG regulation: knowledge for Iceman, deterministic decisions in shadow.
     # Only in a home that has that air conditioner.
     runtime.climate_cycle = dict(climate_cycle or {})
@@ -603,6 +635,55 @@ def _start_logic(
     entry.async_on_unload(
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, begin)
     )
+
+
+MIN_SAMPLE_GAP_S = 240.0
+
+
+def _start_planning(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
+    """Sample trends every few minutes and keep advance proposals (advice only)."""
+    env = runtime.environment
+    sources = {
+        "indoor_temp": INDOOR,
+        "pm25": env.entities.pm25 if env is not None else None,
+    }
+    sources = {k: v for k, v in sources.items() if v}
+    trends = TrendTracker()
+
+    def owns(flag: str) -> bool | None:
+        st = hass.states.get(flag)
+        return None if st is None else st.state == "on"
+
+    planner = Planner(trends, keys=dict(sources), owns=owns)
+    planner.listeners.append(
+        lambda p: runtime.audit.record(
+            "plan_proposed", kind=p.kind, eta_min=p.eta_min, summary=p.summary[:200]
+        )
+    )
+    runtime.planner = planner
+
+    last = {"at": 0.0}
+
+    def sample() -> None:
+        """Take a reading of each sensor, at most every four minutes."""
+        now = time.monotonic()
+        if now - last["at"] < MIN_SAMPLE_GAP_S:
+            return
+        last["at"] = now
+        for key, eid in sources.items():
+            st = hass.states.get(eid)
+            if st is None:
+                continue
+            try:
+                trends.add(key, float(st.state))
+            except ValueError:
+                continue  # unavailable / unknown: no reading, not a zero
+        planner.evaluate()
+        runtime.notify()
+
+    # No timer of its own: it rides on the environment engine's rounds.
+    if env is not None:
+        env.listeners.append(sample)
 
 
 def _build_registry() -> AgentRegistry:
@@ -731,7 +812,7 @@ def _start_orchestrator(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
     """Register the agents with the orchestrator and build the adapters."""
     runtime.ha = HomeAssistantAdapter(hass)
     runtime.mcp = McpManager(hass, runtime.gateway, runtime.audit)
-    orch = AgentOrchestrator(runtime.audit)
+    orch = AgentOrchestrator(runtime.audit, runtime.working)
     runtime.orchestrator = orch
     music = runtime.music
     if music is not None:
@@ -840,7 +921,7 @@ async def _start_tasks(
         if runtime.orchestrator is None:
             msg = "orchestrator is not running"
             raise RuntimeError(msg)
-        reply = await runtime.orchestrator.handle(
+        reply = await runtime.orchestrator.handle_request(
             str(task.payload.get("text", "")), source="task"
         )
         return {"handled": reply.handled, "agent": reply.agent, "reply": reply.text}
@@ -903,12 +984,47 @@ def _start_health(
         runtime.environment.listeners.append(lambda: supervisor.beat("environment"))
 
     async def health(_: Task) -> dict[str, Any]:
+        await _self_tests(runtime)
         report = await supervisor.run_once()
         return {"status": report["status"], "score": report["score"]}
 
     engine.handlers["health"] = health
     engine.probes["health_supervisor"] = lambda: supervisor.stale(HEALTH_STALE_S)
     engine.schedule("health", HEALTH_EVERY_S, "health")
+
+
+SELF_TEST_EVERY_S = 600.0
+CANARY_ENTITY = "light.hga_canary_never_exists"
+
+
+async def _self_tests(runtime: HgaNewRuntime) -> None:
+    """
+    Every ten minutes: ask the Gateway for a call it must refuse, list MCP.
+
+    The canary only *asks* (``async_authorize`` changes nothing): a read-only
+    identity that wants to switch a light on has to be refused. If it is not,
+    the safety layer is broken and that is reported at once.
+    """
+    now = time.time()
+    if now - runtime.canary.get("at", 0.0) < SELF_TEST_EVERY_S:
+        return
+    runtime.canary = {"at": now, "ok": False, "detail": "no answer"}
+    try:
+        verdict = await runtime.gateway.async_authorize(
+            AgentIdentity("health-canary", PermissionLevel.READ_ONLY),
+            ToolCall("light", "turn_on", [CANARY_ENTITY], reason="health canary"),
+        )
+        ok = not verdict.allowed
+        runtime.canary.update(
+            ok=ok, detail="" if ok else "a read-only identity was allowed"
+        )
+    except Exception as err:  # noqa: BLE001 - a broken gateway is the finding
+        runtime.canary.update(ok=False, detail=f"gateway raised {err!r}"[:200])
+    if runtime.mcp is not None:
+        try:
+            await runtime.mcp.servers()
+        except Exception:
+            LOGGER.exception("MCP listing failed")
 
 
 def _sensor_ids(runtime: HgaNewRuntime) -> list[str]:
@@ -1185,7 +1301,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
         if rt.orchestrator is None:
             msg = "The orchestrator is not running."
             raise HomeAssistantError(msg)
-        reply = await rt.orchestrator.handle(call.data["text"])
+        reply = await rt.orchestrator.handle_request(call.data["text"])
         return {
             "handled": reply.handled,
             "agent": reply.agent,
@@ -1195,6 +1311,14 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
             "data": reply.data,
             "agents": rt.orchestrator.status()["agents"],
         }
+
+    async def plan_service(_: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        if rt.planner is None:
+            msg = "Planning is not running."
+            raise HomeAssistantError(msg)
+        rt.planner.evaluate()
+        return {**rt.planner.status(), "advisory_only": True}
 
     async def mcp_service(call: ServiceCall) -> ServiceResponse:
         rt = runtime()
@@ -1557,6 +1681,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
         ),
         SupportsResponse.ONLY,
     )
+    reg(SERVICE_PLAN, plan_service, vol.Schema({}), SupportsResponse.ONLY)
     reg(
         SERVICE_HEALTH,
         health_service,

@@ -74,7 +74,13 @@ def learned_notes(
             "", kind="procedural", tags=["learned", f"entity:{eid}"], limit=3
         ):
             d = m.data
-            if d.get("total"):
+            if d.get("stale"):
+                notes.append(
+                    f"Ranije je {d['tool']} na {eid} uspevao ({d['good']} od "
+                    f"{d['total']}), ali poslednji put nije: to više ne važi, "
+                    f"ne oslanjaj se na to. {_stamp(m)}"
+                )
+            elif d.get("total"):
                 notes.append(
                     f"Naučeno: {d['tool']} na {eid}: {d['good']} od "
                     f"{d['total']} uspešno. {_stamp(m)}"

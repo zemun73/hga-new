@@ -16,6 +16,7 @@ from custom_components.home_generative_agent.hga_new.memory import (
     MemoryStore,
     SuggestionTracker,
     WorkingMemory,
+    learned_notes,
     similarity,
 )
 from custom_components.home_generative_agent.hga_new.types import (
@@ -139,6 +140,8 @@ async def test_ledger_records_outcomes_with_expectation_and_learns(hass) -> None
         "good": 3,
         "total": 3,
         "rate": 1.0,
+        "recent_rate": 1.0,
+        "stale": False,
     }
 
 
@@ -217,3 +220,44 @@ async def test_memory_survives_a_restart(hass: HomeAssistant) -> None:
     assert got
     assert got[0].source == "korisnik"
     assert again.similar("klima ujutru")
+
+
+def _episodes(m: MemoryStore, outcomes: list[str]) -> None:
+    for o in outcomes:
+        m.remember(
+            "episodic",
+            f"lights: light.turn_on light.x -> {o}",
+            source="test",
+            tags=["execution", "tool:light.turn_on", f"outcome:{o}"],
+            data={"tool": "light.turn_on", "entities": ["light.x"], "outcome": o},
+        )
+
+
+def test_a_learned_fact_stops_holding_when_the_latest_outcomes_turn_bad() -> None:
+    m = MemoryStore(None)
+    ledger = ExecutionLedger(m)
+    _episodes(m, ["verified"] * 7)
+    ledger.consolidate()
+    fact = m.recall("", tags=["learned"])[0]
+    assert fact.data["stale"] is False
+    _episodes(m, ["denied"] * 5)  # conditions changed
+    ledger.consolidate()
+    fact = m.recall("", tags=["learned"])[0]
+    assert fact.data["stale"] is True
+    assert "stale" in fact.tags
+    assert "NE VAŽI VIŠE" in fact.text
+    assert fact.confidence <= 0.2
+    note = learned_notes(m, None, None, ["light.x"])
+    assert any("više ne važi" in n for n in note)
+
+
+def test_a_learned_fact_is_forgotten_when_its_evidence_is_gone() -> None:
+    m = MemoryStore(None)
+    ledger = ExecutionLedger(m)
+    _episodes(m, ["verified"] * 4)
+    ledger.consolidate()
+    assert m.recall("", tags=["learned"])
+    for item in m.recall("", tags=["execution"], kind="episodic", limit=100):
+        m.forget(item.id)  # the episodes aged out
+    ledger.consolidate()
+    assert not m.recall("", tags=["learned"])

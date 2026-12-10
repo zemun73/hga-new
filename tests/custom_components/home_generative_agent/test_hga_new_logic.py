@@ -29,6 +29,9 @@ from custom_components.home_generative_agent.hga_new.logic import (
     Validity,
     read,
 )
+from custom_components.home_generative_agent.hga_new.logic.watch import (
+    sensor_watch_rules,
+)
 from custom_components.home_generative_agent.hga_new.memory import MemoryStore
 from custom_components.home_generative_agent.hga_new.memory.suggestions import (
     SuggestionTracker,
@@ -555,3 +558,25 @@ def test_no_rule_ships_enabled_and_the_package_has_no_service_calls() -> None:
         src = path.read_text()
         assert "services.async_call" not in src, path.name
         assert "async_call_service" not in src, path.name
+
+
+async def test_sensor_watch_rules_observe_and_say_when_a_sensor_cannot_be_trusted(
+    hass,
+) -> None:
+    audit = AuditLog(None)
+    gw = ToolGateway(hass, ToolPolicy(), audit, execute=False)
+    eng = LogicEngine(hass, gw, audit, mode="shadow", allow_enforce=False)
+    for rule in sensor_watch_rules(
+        pm25="sensor.pm", temperature="sensor.t", humidity="sensor.h"
+    ):
+        eng.register(rule)
+        assert rule.action is None  # they can only observe
+    hass.states.async_set("sensor.pm", "180")
+    hass.states.async_set("sensor.t", "21")
+    hass.states.async_set("sensor.h", "unavailable")
+    decisions = {d.rule_id: d for d in await eng.async_evaluate()}
+    assert decisions["watch-air"].outcome is Outcome.WAITING  # true, not long enough
+    assert decisions["watch-temperature"].outcome is Outcome.NO_ACTION
+    assert decisions["watch-humidity"].outcome is Outcome.UNKNOWN
+    assert "senzori nisu pouzdani" in decisions["watch-humidity"].reasons[0]
+    assert sensor_watch_rules(pm25=None, temperature=None, humidity=None) == []

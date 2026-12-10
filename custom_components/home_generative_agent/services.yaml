@@ -783,6 +783,13 @@ hga_tasks:
           min: 1
           max: 200
 
+hga_plan:
+  name: HGA NEW - plan
+  description: >-
+    What the brain expects soon (a falling indoor temperature, rising PM2.5),
+    prepared as advice from short-term trends. It lists what each proposal
+    rests on, what is missing and what approval it would need. It never acts.
+
 hga_health:
   name: HGA NEW - health
   description: >-

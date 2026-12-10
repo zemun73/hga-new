@@ -8,6 +8,13 @@ their own. See [RELEASING.md](RELEASING.md).
 ## [Unreleased]
 
 ### Added
+- HGA NEW (.54): the brain gets its missing pieces, all advisory and with no new brain or gateway.
+  - Orchestrator: a request with several parts ("pusti muziku pa ugasi svetlo") runs as an ordered plan across agents, stops at the first failed or unanswered step and marks the rest skipped; "ponovi"/"opet" repeats the last fresh request (working memory).
+  - Learning: a learned fact is marked stale when the latest outcomes turn bad (and the note says not to rely on it), and forgotten when its evidence is gone.
+  - Logic Engine: observe-only watch rules for PM2.5, temperature and humidity (a sensor that cannot be trusted is reported as unknown, never acted on).
+  - Planning: `hga_plan` and a `planning` status block. Every few minutes the brain reads trends (indoor temperature, PM2.5) and proposes an advance step ("the room will be cold in about 50 minutes") or says the data has gaps. Proposals are advice only and are retired when the trend turns.
+  - Self-monitoring: health now has `gateway` (a canary every ten minutes that asks the Gateway for a call it must refuse), `agents` (three failed requests in a row) and `mcp` (server listing errors) checks.
+  - Tests: a guard that `hga_new` calls services only through the Gateway (plus a cap on legacy direct calls), and an autonomy suite that runs ten scenarios with no language model.
 - HGA NEW (.53): the volume changes made for a phone call have a budget of their own (150 an hour) instead of sharing the Gateway's 30 an hour. Before, a few quick calls used the shared budget up and the Gateway refused the step that gives the music its volume back, leaving it quiet. The shared budget is untouched, and the pool is a tool-call field (`budget_pool`), checked after every other Gateway rule.
 - HGA NEW (.52): call ducking no longer makes the music a little quieter with every call. It remembers the volume it restored and uses it as the starting volume next time (a player that rounds its volume would otherwise drift down), checks after each restore that the volume really came back and corrects it once if not (`corrected` counter), and the whole volume change now takes exactly one second from start to last step.
 

@@ -58,6 +58,14 @@ def build_checks(
                 candidate_confirm=3,
             )
         )
+    if hasattr(rt, "canary"):
+        checks.append(Check("gateway", lambda: _gateway_probe(rt)))
+    if getattr(rt, "orchestrator", None) is not None:
+        checks.append(Check("agents", lambda: _agents_probe(rt)))
+    if getattr(rt, "mcp", None) is not None:
+        checks.append(
+            Check("mcp", lambda: _mcp_probe(rt), recover=lambda: _mcp_fix(rt))
+        )
     if rt.music_adapter is not None:
         checks.append(
             Check("music", lambda: _music_probe(rt), recover=lambda: _music_fix(rt))
@@ -194,6 +202,54 @@ def _sensors_candidate(
     if findings:
         return CheckResult(Level.DEGRADED, "; ".join(findings), urgent=urgent)
     return CheckResult()
+
+
+def _gateway_probe(rt: HgaNewRuntime) -> CheckResult:
+    """Read the canary: the Gateway must still refuse what it must refuse."""
+    canary = rt.canary
+    if not canary:
+        return CheckResult()  # not run yet
+    if canary.get("ok"):
+        return CheckResult()
+    return CheckResult(
+        Level.FAILING, f"gateway canary failed: {canary.get('detail', '')}", urgent=True
+    )
+
+
+def _agents_probe(rt: HgaNewRuntime) -> CheckResult:
+    orch = rt.orchestrator
+    failing = orch.failing_agents() if orch is not None else {}
+    if failing:
+        return CheckResult(
+            Level.DEGRADED,
+            "repeated failures: " + ", ".join(sorted(failing)),
+        )
+    return CheckResult()
+
+
+def _mcp_probe(rt: HgaNewRuntime) -> CheckResult:
+    mcp = rt.mcp
+    if mcp is None or not mcp.checked_at:
+        return CheckResult()  # not listed yet
+    if mcp.errors:
+        return CheckResult(
+            Level.DEGRADED,
+            "MCP server error: "
+            + "; ".join(f"{k}: {v}" for k, v in sorted(mcp.errors.items())),
+        )
+    return CheckResult()
+
+
+async def _mcp_fix(rt: HgaNewRuntime) -> str:
+    if rt.mcp is None:
+        msg = "no MCP manager"
+        raise RuntimeError(msg)
+    servers = await rt.mcp.servers()
+    bad = [s.api_id for s in servers if s.error]
+    if bad:
+        msg = f"still failing: {', '.join(bad)}"
+        raise RuntimeError(msg)
+    return f"{len(servers)} servers answer"
 
 
 def _music_probe(rt: HgaNewRuntime) -> CheckResult:
