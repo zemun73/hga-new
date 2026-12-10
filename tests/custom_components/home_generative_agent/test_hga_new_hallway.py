@@ -39,6 +39,7 @@ def ctx(**kw: Any) -> HallwayContext:
 def test_presence_switches_the_light_on() -> None:
     plan = decide(ctx(), P)
     assert plan.action == "on"
+    assert decide(ctx(present_for_s=300.0), P).action == "none"
     assert decide(ctx(state="on"), P).action == "none"
 
 
@@ -116,12 +117,33 @@ async def test_without_ownership_it_only_recommends(hass, calls) -> None:
     assert d.results[LIGHT] == "recommended"
 
 
-async def test_a_manual_lease_holds_the_brain_off(hass, calls) -> None:
+async def test_the_lease_flag_does_not_hold_the_brain_off(hass, calls) -> None:
     hass.states.async_set("input_boolean.hga_manual_lease_hodnik_svetlo", "on")
     engine, _ = make(hass)
     d = await engine.async_evaluate()
+    assert d.action == "on"
+    assert calls[-1].service == "turn_on"
+
+
+async def test_it_can_switch_off_although_its_own_switch_on_set_the_lease(
+    hass, calls
+) -> None:
+    engine, clock = make(hass)
+    await engine.async_evaluate()  # on
+    hass.states.async_set("input_boolean.hga_manual_lease_hodnik_svetlo", "on")
+    hass.states.async_set(SENSOR, "off")
+    clock["now"] = dt_util.utcnow() + timedelta(seconds=130)
+    d = await engine.async_evaluate()
+    assert d.action == "off"
+    assert calls[-1].service == "turn_off"
+
+
+async def test_a_light_switched_off_by_hand_is_not_forced_on_again(hass, calls) -> None:
+    engine, clock = make(hass)  # presence has been on for a while
+    clock["now"] = dt_util.utcnow() + timedelta(seconds=300)
+    d = await engine.async_evaluate()
+    assert d.action == "none"
     assert calls == []
-    assert d.results[LIGHT] == "held"
 
 
 async def test_it_starts_on_a_real_home_assistant_and_reacts_to_the_sensor(

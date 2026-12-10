@@ -7,8 +7,13 @@ the one the user chose (2026-12-10): the light goes on only when the presence
 sensor sees somebody, and off two minutes after it stops seeing anybody. There
 is no light-level, time-of-day or dimming condition.
 
-The ownership flag, the manual lease and the Gateway are checked every time:
-without the flag the brain only recommends, and the old automation keeps working.
+The ownership flag and the Gateway are checked every time: without the flag
+the brain only recommends, and the old automation keeps working. The manual
+lease is deliberately NOT used here: the lease automation fires on every change
+of this light, the brain's own included, so it would hold the brain off for half
+an hour after each of its own switch-ons and the light would never go off. A
+light switched off by hand while somebody stays in the hallway is left off: it
+is only switched on when the presence has just begun.
 """
 
 from __future__ import annotations
@@ -39,7 +44,6 @@ SOURCE = "hallway light"
 DEFAULT_LIGHT = "light.hodnik_svetlo"
 DEFAULT_PRESENCE = "binary_sensor.senzor_prisutnosti_occupancy"
 OWNER_FLAG = "input_boolean.hga_preuzima_light_hodnik_svetlo"
-LEASE_FLAG = "input_boolean.hga_manual_lease_hodnik_svetlo"
 _BAD = {"unknown", "unavailable", "none", ""}
 _MIN_ACTION_GAP_S = 20.0
 
@@ -49,6 +53,7 @@ class HallwayPolicy:
     """The fixed number."""
 
     off_after_s: float = 120.0  # two minutes without presence
+    on_within_s: float = 90.0  # switched on only for a presence this fresh
 
 
 @dataclass
@@ -58,6 +63,7 @@ class HallwayContext:
     state: str | None  # the light: on | off | None
     presence: str | None  # the sensor: on | off | None
     absent_for_s: float = 0.0  # how long the sensor has said "off"
+    present_for_s: float = 0.0  # how long the sensor has said "on"
 
 
 @dataclass
@@ -76,6 +82,10 @@ def decide(ctx: HallwayContext, policy: HallwayPolicy) -> HallwayPlan:  # noqa: 
         return HallwayPlan("none", ["senzor prisutnosti nije dostupan: ne diram"])
     if ctx.presence == "on":
         if ctx.state == "off":
+            if ctx.present_for_s > policy.on_within_s:
+                return HallwayPlan(
+                    "none", ["svetlo je ugašeno ručno dok neko stoji u hodniku"]
+                )
             return HallwayPlan("on", ["prisustvo u hodniku"])
         return HallwayPlan("none", ["prisustvo u hodniku, svetlo već gori"])
     if ctx.state == "off":
@@ -188,13 +198,11 @@ class HallwayLightEngine:
     def _control(self) -> str:
         if self._state(OWNER_FLAG) != "on":
             return "recommend"
-        if self._state(LEASE_FLAG) == "on":
-            return "held"
         return "control"
 
-    def _absent_for(self) -> float:
+    def _since(self, wanted: str) -> float:
         st = self._hass.states.get(self.presence)
-        if st is None or st.state != "off":
+        if st is None or st.state != wanted:
             return 0.0
         return max(0.0, (self._utcnow() - st.last_changed).total_seconds())
 
@@ -205,7 +213,8 @@ class HallwayLightEngine:
         ctx = HallwayContext(
             state=self._state(self.light),
             presence=self._state(self.presence),
-            absent_for_s=self._absent_for(),
+            absent_for_s=self._since("off"),
+            present_for_s=self._since("on"),
         )
         plan = decide(ctx, self.policy)
         control = self._control()
