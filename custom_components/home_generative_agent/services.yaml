@@ -805,7 +805,7 @@ hga_health:
       name: Start-up grace mode (grace action)
       selector:
         select:
-          options: [off, shadow, enforce]
+          options: ["off", shadow, enforce]
     component:
       name: Component
       selector:
@@ -841,4 +841,4 @@ hga_shadow:
       name: Mode (mode action)
       selector:
         select:
-          options: [off, shadow]
+          options: ["off", shadow]
