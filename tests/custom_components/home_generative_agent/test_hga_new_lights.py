@@ -10,6 +10,7 @@ import pytest
 from homeassistant.core import HomeAssistant, ServiceCall
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 
 from custom_components.home_generative_agent.hga_new.environment.lights import (
     Lamp,
@@ -420,3 +421,52 @@ async def test_a_second_command_is_not_sent_too_soon(hass, room) -> None:
     clock.t += 30
     d = await engine.async_evaluate()
     assert d.results.get(room["lamp1"]) == "waiting"
+
+
+# -- brightness ---------------------------------------------------------------
+
+
+def test_default_brightness_by_time_of_day() -> None:
+    assert decide(ctx(now=dt.time(12, 0)), P).brightness == 70
+    assert decide(ctx(now=dt.time(22, 0)), P).brightness == 40
+    assert decide(ctx(now=dt.time(8, 0)), P).brightness == 70
+    assert "70%" in decide(ctx(), P).reasons[0]
+
+
+def test_learned_brightness_is_used_and_bounded() -> None:
+    assert decide(ctx(learned_brightness={"day": 55}), P).brightness == 55
+    assert decide(ctx(learned_brightness={"night": 25}), P).brightness == 70
+    assert decide(ctx(learned_brightness={"day": 2}), P).brightness == 10
+    assert decide(ctx(learned_brightness={"day": 400}), P).brightness == 100
+
+
+async def test_switch_on_sends_the_brightness(hass, room) -> None:
+    engine, clock, _ = make(hass)
+    await engine.async_evaluate()
+    clock.t += 130
+    d = await engine.async_evaluate()
+    assert d.action == "on"
+    assert d.brightness in (40, 70)
+    assert all(c.data.get("brightness_pct") == d.brightness for c in room["calls"])
+
+
+async def test_learns_the_brightness_the_user_sets(hass, room) -> None:
+    memory = MemoryStore(None)
+    engine, _, wall = make(hass, memory)
+    engine.async_start()
+    await settle(hass)
+    hass.states.async_set(room["lamp1"], "on", {"brightness": 76})
+    await settle(hass)
+    wall[0] += 120
+    hass.states.async_set(room["lamp1"], "on", {"brightness": 179})  # 70 %
+    await settle(hass)
+    stored = memory.recall(tags=["light", "light:brightness"], limit=10)
+    assert stored
+    assert all("ručna promena jačine" in m.source for m in stored)
+    assert (
+        engine._learned_brightness()[
+            "night" if dt_util.now().hour >= 21 or dt_util.now().hour < 7 else "day"
+        ]
+        == 70
+    )
+    engine.async_stop()

@@ -92,6 +92,10 @@ class LightPolicy:
     max_threshold: float = 25.0
     min_samples: int = 3
     off_margin: float = 20.0  # "bright" stays this far above "dark"
+    day_brightness: int = 70  # percent when switching on, 07:00-21:00
+    night_brightness: int = 40  # percent when switching on, 21:00-07:00
+    night_start: dt.time = dt.time(21, 0)
+    min_brightness: int = 10
 
 
 @dataclass(slots=True)
@@ -118,6 +122,7 @@ class LightContext:
     off_above: float
     since_manual_off_s: float | None = None
     rejections: int = 0
+    learned_brightness: dict[str, int] = field(default_factory=dict)
 
 
 @dataclass(slots=True)
@@ -127,6 +132,24 @@ class LightPlan:
     action: str = "none"  # on | off | none
     targets: list[str] = field(default_factory=list)
     reasons: list[str] = field(default_factory=list)
+    brightness: int | None = None
+
+
+def band(now: dt.time, policy: LightPolicy) -> str:
+    """Return "night" or "day" (brightness is learned separately for each)."""
+    return (
+        "night" if (now >= policy.night_start or now < policy.window_start) else "day"
+    )
+
+
+def target_brightness(
+    now: dt.time, policy: LightPolicy, learned: dict[str, int]
+) -> int:
+    """Return the percent to switch on at: the user's last choice, else a default."""
+    b = band(now, policy)
+    if b in learned:
+        return max(policy.min_brightness, min(100, learned[b]))
+    return policy.night_brightness if b == "night" else policy.day_brightness
 
 
 def in_window(now: dt.time, policy: LightPolicy) -> bool:
@@ -181,7 +204,10 @@ def decide(ctx: LightContext, policy: LightPolicy) -> LightPlan:  # noqa: PLR091
             return plan
         plan.action = "on"
         plan.targets = [lamp.entity_id for lamp in off_lamps]
-        plan.reasons.append(f"{dark} {ctx.dark_for_s:.0f} s, kod kuće sam")
+        plan.brightness = target_brightness(ctx.now, policy, ctx.learned_brightness)
+        plan.reasons.append(
+            f"{dark} {ctx.dark_for_s:.0f} s, kod kuće sam, jačina {plan.brightness}%"
+        )
         return plan
     if ctx.lux > ctx.off_above:
         bright = f"svetlo: {ctx.lux:g} lx > {ctx.off_above:g} lx"
@@ -215,6 +241,7 @@ class LightDecision:
     on_below: float | None = None
     off_above: float | None = None
     learned: str | None = None
+    brightness: int | None = None
 
     def as_dict(self) -> dict[str, Any]:
         """Return a JSON-safe dict."""
@@ -228,6 +255,7 @@ class LightDecision:
             "on_below": self.on_below,
             "off_above": self.off_above,
             "learned": self.learned,
+            "brightness": self.brightness,
         }
 
 
@@ -456,15 +484,18 @@ class LightEngine:
             return
         if new.state not in ("on", "off") or old.state not in ("on", "off"):
             return  # a lamp that came back from "unavailable" is not the user
-        if new.state == old.state:
-            return
         now = self._wall()
         acted = self._acted.get(eid)
         if acted is not None and 0 <= now - acted < _SELF_WINDOW_S:
             return
         lux = self.last.lux if self.last else None
+        if new.state == old.state:
+            if new.state == "on":
+                self._note_brightness(eid, old, new, lux)
+            return
         if new.state == "on":
             self._note("manual_on", eid, lux, text="ručno upaljena")
+            self._note_brightness(eid, None, new, lux)
             return
         self._manual_off.append(now)
         self._note("manual_off", eid, lux, text="ručno ugašena")
@@ -474,6 +505,54 @@ class LightEngine:
             self._note(
                 "rejected", eid, lux, text="odbijeno: ugašena posle mog paljenja"
             )
+
+    def _note_brightness(self, eid: str, old: Any, new: Any, lux: float | None) -> None:
+        """Remember the brightness the user chose (the last choice wins)."""
+        raw = new.attributes.get("brightness")
+        if raw is None or self.memory is None:
+            return
+        if old is not None and old.attributes.get("brightness") == raw:
+            return
+        pct = max(1, min(100, round(float(raw) / 2.55)))
+        now = self._wall()
+        last = self._recorded.get((eid, "brightness"))
+        if last is not None and now - last < _DEDUPE_S:
+            return
+        self._recorded[(eid, "brightness")] = now
+        hour = dt_util.now()
+        b = band(hour.time(), self.policy)
+        self.memory.remember(
+            "preference",
+            f"{eid}: korisnik je ručno podesio jačinu na {pct}% u {hour:%H:%M} ({b})",
+            source=f"{SOURCE} (posmatrano: ručna promena jačine)",
+            tags=["light", "light:brightness", f"band:{b}", f"entity:{eid}"],
+            data={"ts": now, "pct": pct, "band": b, "lux": lux},
+            confidence=0.7,
+        )
+
+    def _learned_brightness(self) -> dict[str, int]:
+        """Return the user's latest chosen percent per band (day, night)."""
+        out: dict[str, int] = {}
+        if self.memory is None:
+            return out
+        now = self._wall()
+        items = sorted(
+            (
+                (ts, item)
+                for item in self.memory.recall(
+                    tags=["light", "light:brightness"], limit=50
+                )
+                if (ts := _num(item.data.get("ts"))) is not None
+                and now - ts < _LEARN_DAYS * _DAY_S
+            ),
+            key=lambda x: x[0],
+        )
+        for _, item in items:  # oldest first, so the latest choice overwrites
+            pct = _num(item.data.get("pct"))
+            b = item.data.get("band")
+            if pct is not None and b in ("day", "night"):
+                out[b] = int(pct)
+        return out
 
     # -- deciding ----------------------------------------------------------
 
@@ -522,12 +601,14 @@ class LightEngine:
             off_above=bright,
             since_manual_off_s=self._since_manual_off(),
             rejections=self._rejection_count(),
+            learned_brightness=self._learned_brightness(),
         )
         plan = decide(ctx, self.policy)
         d = LightDecision(
             area=self.area,
             lux=lux,
             action=plan.action,
+            brightness=plan.brightness,
             reasons=list(plan.reasons),
             lamps=[
                 {"entity": x.entity_id, "state": x.state, "control": x.control}
@@ -576,6 +657,7 @@ class LightEngine:
             return
         self._last_action[plan.action] = now
         service = "turn_on" if plan.action == "on" else "turn_off"
+        data = {"brightness_pct": plan.brightness} if plan.brightness else {}
         task = new_task_id()
         reason = "; ".join(plan.reasons)
         for eid in plan.targets:
@@ -588,7 +670,14 @@ class LightEngine:
                 self._brain_on_at[eid] = self._acted[eid]
             res = await self._gw.async_execute(
                 AGENT,
-                ToolCall("light", service, [eid], task_id=task, reason=reason),
+                ToolCall(
+                    "light",
+                    service,
+                    [eid],
+                    data=dict(data),
+                    task_id=task,
+                    reason=reason,
+                ),
             )
             d.results[eid] = res.outcome.value
             self._learn_from_outcome(plan.action, eid, res.outcome, lux)
@@ -630,7 +719,9 @@ __all__ = [
     "LightEngine",
     "LightPlan",
     "LightPolicy",
+    "band",
     "decide",
     "effective_thresholds",
     "in_window",
+    "target_brightness",
 ]
