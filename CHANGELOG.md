@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- HGA NEW music: when the phone rings (or a call is in progress) every player that is playing drops to half of its volume over about a second, and goes back to its own volume when the call ends. A volume you set yourself during the call is left alone. Uses the phone's call-state sensor and goes through the Tool Gateway (kill switch, audit, budget: about 6 volume steps per call).
+
 - HGA NEW music understands what the music is for: "pusti muziku za slavu" (also svadba, ples, večera, spavanje, trčanje, rođendan...) used to be heard as "resume" and the occasion ignored. It now searches matching playlists (for slava: slavske pesme, narodna muzika, starogradske pesme) and plays them on the streamer.
 
 - HGA NEW music: the Cambridge streamer is the main music player. Anything to play goes there unless another player is named, and a name or room that fits several players picks the streamer; pause, volume and skip still follow whatever is playing.

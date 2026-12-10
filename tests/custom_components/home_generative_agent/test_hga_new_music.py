@@ -1063,3 +1063,102 @@ def test_plain_play_music_still_resumes_and_an_artist_is_still_an_artist() -> No
     assert parse("pusti muziku", PLAYER_NAMES).action == "resume"
     assert parse("pusti parni valjak", PLAYER_NAMES).artist == "parni valjak"
     assert parse("pusti Dire Straits za mene", PLAYER_NAMES).occasion is None
+
+
+# -- the music goes to half while the phone rings ---------------------------------
+
+PHONE = "sensor.24_ultra_phone_state"
+
+
+def duck_setup(hass, ma, *, volume=0.6, state="playing"):
+    from custom_components.home_generative_agent.hga_new.music.ducking import (
+        CallDucker,
+    )
+
+    ma.set_player(CAMBRIDGE, state, "Cambrige strimer", volume=volume)
+    hass.states.async_set(PHONE, "idle")
+    agent, _, _, gw, _ = build(hass)
+    return CallDucker(hass, gw, agent._a, seconds=0.03, steps=3), gw
+
+
+def volumes(ma):
+    return [
+        c.data["volume_level"]
+        for c in ma.calls
+        if c.service == "volume_set" and c.data["entity_id"] in (CAMBRIDGE, [CAMBRIDGE])
+    ]
+
+
+async def test_music_drops_to_half_when_the_phone_rings_and_returns_after(
+    hass, ma
+) -> None:
+    duck, _ = duck_setup(hass, ma, volume=0.6)
+    duck.async_start()
+    hass.states.async_set(PHONE, "ringing")
+    await hass.async_block_till_done()
+    vols = volumes(ma)
+    assert vols[-1] == pytest.approx(0.3)  # half of 0.6
+    assert len(vols) == 3  # a short ramp, not one jump
+    assert vols == sorted(vols, reverse=True)
+    assert CAMBRIDGE in duck.status()["lowered"]
+    # answered: still lowered, nothing more sent
+    hass.states.async_set(PHONE, "offhook")
+    await hass.async_block_till_done()
+    assert len(volumes(ma)) == 3
+    hass.states.async_set(PHONE, "idle")
+    await hass.async_block_till_done()
+    assert volumes(ma)[-1] == pytest.approx(0.6)
+    assert duck.status()["lowered"] == {}
+    assert duck.counters["lowered"] == 1
+    assert duck.counters["restored"] == 1
+    duck.async_stop()
+
+
+async def test_a_volume_you_set_during_the_call_is_left_alone(hass, ma) -> None:
+    duck, _ = duck_setup(hass, ma, volume=0.6)
+    duck.async_start()
+    hass.states.async_set(PHONE, "ringing")
+    await hass.async_block_till_done()
+    ma.set_player(CAMBRIDGE, "playing", "Cambrige strimer", volume=0.9)
+    before = len(volumes(ma))
+    hass.states.async_set(PHONE, "idle")
+    await hass.async_block_till_done()
+    assert len(volumes(ma)) == before  # nothing sent: 0.9 is yours
+    assert duck.counters["left_alone"] == 1
+    duck.async_stop()
+
+
+async def test_only_players_that_are_playing_are_lowered(hass, ma) -> None:
+    duck, _ = duck_setup(hass, ma, volume=0.6, state="paused")
+    duck.async_start()
+    hass.states.async_set(PHONE, "ringing")
+    await hass.async_block_till_done()
+    assert volumes(ma) == []
+    assert duck.status()["lowered"] == {}
+    hass.states.async_set(PHONE, "idle")
+    await hass.async_block_till_done()
+    assert volumes(ma) == []
+    duck.async_stop()
+
+
+async def test_ringing_twice_or_a_missed_call_does_not_stack(hass, ma) -> None:
+    duck, _ = duck_setup(hass, ma, volume=0.8)
+    duck.async_start()
+    for state in ("ringing", "idle", "ringing", "idle"):
+        hass.states.async_set(PHONE, state)
+        await hass.async_block_till_done()
+    assert volumes(ma)[-1] == pytest.approx(0.8)  # back where it was, not 0.2
+    assert duck.counters["lowered"] == 2
+    assert duck.counters["restored"] == 2
+    duck.async_stop()
+
+
+async def test_the_kill_switch_stops_the_volume_changes_too(hass, ma) -> None:
+    duck, gw = duck_setup(hass, ma, volume=0.6)
+    gw.set_kill_switch(True)
+    duck.async_start()
+    hass.states.async_set(PHONE, "ringing")
+    await hass.async_block_till_done()
+    assert volumes(ma) == []
+    assert duck.status()["lowered"] == {}
+    duck.async_stop()

@@ -90,6 +90,7 @@ from .model_router.defaults import build_specs
 from .model_router.router import ModelSpec, TaskProfile
 from .music.adapter import MusicAssistantAdapter, MusicAssistantError
 from .music.agent import MusicAgent
+from .music.ducking import PHONE_SENSOR, CallDucker
 from .music.monitor import MusicMonitor
 from .music.playback import PlaybackOrchestrator
 from .music.recommend import Recommender
@@ -137,6 +138,7 @@ class HgaNewRuntime:
     music: MusicAgent | None = None
     music_monitor: MusicMonitor | None = None
     music_adapter: MusicAssistantAdapter | None = None
+    call_ducker: CallDucker | None = None
     tasks: TaskEngine | None = None
     health: HealthSupervisor | None = None
     grace_mode: str = "shadow"
@@ -228,6 +230,9 @@ class HgaNewRuntime:
                 {
                     "session": self.music.session.as_dict(),
                     "counters": dict(self.music_monitor.counters),
+                    "call_ducking": (
+                        self.call_ducker.status() if self.call_ducker else None
+                    ),
                 }
                 if self.music and self.music_monitor
                 else None
@@ -627,6 +632,24 @@ def _start_music(
             )
 
     entry.async_on_unload(hass.bus.async_listen("state_changed", changed))
+
+    # Music goes to half while the phone rings or is in a call, then comes back.
+    @callback
+    def start_ducking(*_: Any) -> None:
+        if runtime.call_ducker is not None or hass.states.get(PHONE_SENSOR) is None:
+            return
+        ducker = CallDucker(hass, runtime.gateway, adapter)
+        runtime.call_ducker = ducker
+        ducker.listeners.append(runtime.notify)
+        ducker.async_start()
+        entry.async_on_unload(ducker.async_stop)
+
+    if hass.states.get(PHONE_SENSOR) is not None or hass.state is CoreState.running:
+        start_ducking()
+    else:
+        entry.async_on_unload(
+            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, start_ducking)
+        )
 
 
 def _start_learning(
