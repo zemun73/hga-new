@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import re
 from collections import deque
 from typing import TYPE_CHECKING, Any
@@ -10,7 +11,11 @@ from homeassistant.helpers.storage import Store
 
 from ..types import utcnow  # noqa: TID252
 
+_LOGGER = logging.getLogger(__name__)
+
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from homeassistant.core import HomeAssistant
 
 STORAGE_KEY = "home_generative_agent.hga_new_audit"
@@ -81,6 +86,7 @@ class AuditLog:
     def __init__(self, hass: HomeAssistant | None, max_records: int = 2000) -> None:
         """``hass=None`` keeps records in memory only (tests, dry use)."""
         self._records: deque[dict[str, Any]] = deque(maxlen=max_records)
+        self.listeners: list[Callable[[dict[str, Any]], None]] = []
         self._store: Store | None = (
             Store(hass, STORAGE_VERSION, STORAGE_KEY) if hass is not None else None
         )
@@ -100,6 +106,11 @@ class AuditLog:
         self._records.append(rec)
         if self._store is not None:
             self._store.async_delay_save(lambda: {"records": list(self._records)}, 10)
+        for listener in list(self.listeners):
+            try:
+                listener(rec)
+            except Exception:
+                _LOGGER.debug("audit listener failed", exc_info=True)
         return rec
 
     def records(

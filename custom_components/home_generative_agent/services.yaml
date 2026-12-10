@@ -920,3 +920,10 @@ hga_opencode_probe:
       required: false
       selector:
         object:
+
+hga_memory_backup:
+  name: HGA NEW - memory backup
+  description: >-
+    Writes a copy of everything the brain remembers to a new file in the
+    hga_backups folder of the HA config directory. It never removes or overwrites
+    an older copy. A copy is also written once a day by itself.

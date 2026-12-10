@@ -301,3 +301,24 @@ def is_air_question(text: str) -> bool:
             r"\b(kolik\w*|kak\w*|stanje|status|sta|how|what|is|da li|koliko)\b", f
         )
     )
+
+
+_LIGHT_WORDS = re.compile(r"\b(svetl\w*|lamp\w*|osvetljen\w*|lux|lx|light\w*)\b")
+_COMMAND_WORDS = re.compile(
+    r"^\s*(molim\s+te\s+)?(upali|ugasi|pali|gasi|zatamni|zapali|pojacaj|smanji|"
+    r"ukljuci|iskljuci|podesi|promeni|turn|switch|set|dim)\b"
+)
+
+
+def is_light_question(text: str) -> bool:
+    """Return whether a sentence asks about the lights (never a command)."""
+    f = fold(text)
+    if _COMMAND_WORDS.search(f) or not _LIGHT_WORDS.search(f):
+        return False
+    return bool(
+        re.search(
+            r"\b(kolik\w*|kak\w*|stanje|status|sta|zasto|kako|da li|koje|koja|"
+            r"which|what|why|is|are)\b|\?",
+            f,
+        )
+    )

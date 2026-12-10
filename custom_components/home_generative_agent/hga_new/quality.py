@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 GOOD = {"executed", "verified"}
 BAD = {"failed", "verification_failed"}
+MIN_ACTIONS_FOR_AGREEMENT = 10
 
 
 def _rate(part: int, whole: int) -> float | None:
@@ -36,6 +37,18 @@ def _since(rows: list[dict[str, Any]], hours: float) -> list[dict[str, Any]]:
         except ValueError:
             continue
     return out
+
+
+def agreement(rows: list[dict[str, Any]], acted: int) -> dict[str, Any] | None:
+    """Share of the brain's actions the user did not change back soon after."""
+    corrections = sum(1 for r in rows if r.get("event") == "user_correction")
+    if acted < MIN_ACTIONS_FOR_AGREEMENT:
+        return None  # too few actions for a share to mean anything
+    return {
+        "actions": acted,
+        "corrected_by_user": corrections,
+        "share": round(1 - min(corrections, acted) / acted, 3),
+    }
 
 
 def decisions(rows: list[dict[str, Any]], rt: HgaNewRuntime) -> dict[str, Any]:
@@ -60,7 +73,7 @@ def decisions(rows: list[dict[str, Any]], rt: HgaNewRuntime) -> dict[str, Any]:
         "dry_run": ev["dry_run"],
         "denied_share": _rate(ev["denied"], ok + bad + ev["denied"]),
         "logic": logic,
-        "agreement_with_the_user": None,  # needs the shadow report (Sunday)
+        "agreement_with_the_user": agreement(rows, ok),
     }
 
 
@@ -113,6 +126,7 @@ def prediction(rt: HgaNewRuntime) -> dict[str, Any]:
     if pl is None:
         return {"available": False}
     return {
+        "routines_known": len(rt.memory.peek(["routine"])),
         "proposed": pl.stats["proposed"],
         "retired": pl.stats["retired"],
         "open_now": sum(p.state == "open" for p in pl.proposals.values()),

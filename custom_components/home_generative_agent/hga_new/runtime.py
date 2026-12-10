@@ -19,12 +19,13 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
-from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
+from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, EVENT_STATE_CHANGED
 from homeassistant.core import CoreState, Event, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 
 from . import quality
 from . import shadow as shadow_mod
@@ -47,6 +48,7 @@ from .config import (
     SERVICE_LOGIC,
     SERVICE_MCP,
     SERVICE_MEMORY,
+    SERVICE_MEMORY_BACKUP,
     SERVICE_MUSIC,
     SERVICE_MUSIC_SEARCH,
     SERVICE_MUSIC_STATUS,
@@ -86,12 +88,15 @@ from .mcp_manager import McpError, McpManager
 from .memory import (
     KINDS,
     ExecutionLedger,
+    FeedbackWatcher,
     HouseKnowledge,
     MemoryStore,
     SuggestionTracker,
     WorkingMemory,
     learned_notes,
+    mine_routines,
     suggestion_key,
+    write_backup,
 )
 from .model_router import AiohttpTransport, ModelRouter, ProviderError, QuotaTracker
 from .model_router.defaults import build_specs
@@ -109,13 +114,19 @@ from .music.playback import PlaybackOrchestrator
 from .music.recommend import Recommender
 from .music.session import MusicSession
 from .music.taste import MusicMemory
-from .orchestrator import AgentOrchestrator, AgentSpec, BrainReply, is_air_question
+from .orchestrator import (
+    AgentOrchestrator,
+    AgentSpec,
+    BrainReply,
+    is_air_question,
+    is_light_question,
+)
 from .planning import Planner, TrendTracker
 from .tasks import Incident, IncidentManager, Task, TaskEngine
 from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id, utcnow
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
 
     from homeassistant.config_entries import ConfigEntry, ConfigSubentry
     from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse
@@ -151,6 +162,10 @@ class HgaNewRuntime:
     suggestions: SuggestionTracker = field(default_factory=SuggestionTracker)
     ledger: ExecutionLedger | None = None
     knowledge: HouseKnowledge | None = None
+    feedback: FeedbackWatcher | None = None
+    routines_day: str | None = None
+    backup_day: str | None = None
+    backup: Callable[[], Awaitable[dict[str, Any]]] | None = None
     music: MusicAgent | None = None
     music_monitor: MusicMonitor | None = None
     music_adapter: MusicAssistantAdapter | None = None
@@ -454,6 +469,8 @@ async def async_setup_hga_new(  # noqa: PLR0915
     _start_picture_light(hass, entry, runtime)
     _start_logic(hass, entry, runtime, saved.get("climate_cycle"))
     _start_planning(hass, runtime)
+    _start_feedback(hass, entry, runtime)
+    _start_backup(hass, runtime)
     _start_learning(hass, runtime, env)
     _start_music(hass, entry, runtime)
     _start_orchestrator(hass, runtime)
@@ -640,6 +657,40 @@ def _start_logic(
 
 
 MIN_SAMPLE_GAP_S = 240.0
+
+
+def _start_backup(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
+    """Prepare the memory backup (the service and the daily copy use it)."""
+
+    async def backup() -> dict[str, Any]:
+        stamp = dt_util.now().strftime("%Y%m%d-%H%M")
+        items = runtime.memory.export()
+        return await hass.async_add_executor_job(
+            write_backup, hass.config.config_dir, items, stamp
+        )
+
+    runtime.backup = backup
+
+
+def _start_feedback(
+    hass: HomeAssistant, entry: ConfigEntry, runtime: HgaNewRuntime
+) -> None:
+    """Note when the user changes what the brain just changed (observe only)."""
+    watcher = FeedbackWatcher(runtime.memory, runtime.audit.record)
+    runtime.feedback = watcher
+    runtime.audit.listeners.append(watcher.on_audit)
+
+    @callback
+    def _changed(event: Event) -> None:
+        old, new = event.data.get("old_state"), event.data.get("new_state")
+        if watcher.on_state(
+            event.data.get("entity_id", ""),
+            old.state if old else None,
+            new.state if new else None,
+        ):
+            runtime.notify()
+
+    entry.async_on_unload(hass.bus.async_listen(EVENT_STATE_CHANGED, _changed))
 
 
 def _start_planning(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
@@ -873,6 +924,33 @@ def _start_orchestrator(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
         )
     )
 
+    async def run_lights(_: str) -> BrainReply:
+        d = runtime.lights.last if runtime.lights else None
+        if d is None:
+            return BrainReply(
+                handled=True, text="Još nemam očitavanje svetla.", ok=False
+            )
+        names = {"on": "upaljena", "off": "ugašena"}
+        lamps = ", ".join(
+            f"{x['entity'].split('.', 1)[-1]} {names.get(x['state'], x['state'])}"
+            for x in d.lamps
+        )
+        lux = f"{d.lux:g} lx" if d.lux is not None else "osvetljenost nepoznata"
+        why = f" Razlog: {d.reasons[0]}." if d.reasons else ""
+        text = f"{d.area}: {lux}. Lampe: {lamps or 'nema podataka'}.{why}"
+        return BrainReply(handled=True, text=text, data=d.as_dict())
+
+    orch.register(
+        AgentSpec(
+            "lights",
+            PermissionLevel.READ_ONLY,
+            "Lights: what the lamps do and why (answers only, never commands).",
+            lambda t: runtime.lights is not None and is_light_question(t),
+            run_lights,
+            priority=30,
+        )
+    )
+
 
 def _remember_decision(
     rt: HgaNewRuntime, call_id: str, *, approved: bool, by: str
@@ -1024,11 +1102,43 @@ async def _self_tests(runtime: HgaNewRuntime) -> None:
     except Exception as err:  # noqa: BLE001 - a broken gateway is the finding
         runtime.canary.update(ok=False, detail=f"gateway raised {err!r}"[:200])
     _daily_scorecard(runtime)
+    _daily_routines(runtime)
+    await _daily_backup(runtime)
     if runtime.mcp is not None:
         try:
             await runtime.mcp.servers()
         except Exception:
             LOGGER.exception("MCP listing failed")
+
+
+async def _daily_backup(runtime: HgaNewRuntime) -> None:
+    """Once a day, write a copy of the memory (a new file, nothing is removed)."""
+    if getattr(runtime, "backup", None) is None:
+        return
+    day = utcnow().date().isoformat()
+    if runtime.backup_day == day:
+        return
+    runtime.backup_day = day
+    try:
+        result = await runtime.backup()
+    except OSError:
+        LOGGER.exception("Memory backup failed")
+        runtime.audit.record("memory_backup_failed")
+        return
+    runtime.audit.record("memory_backup", items=result["items"], file=result["file"])
+
+
+def _daily_routines(runtime: HgaNewRuntime) -> None:
+    """Once a day, read the habits out of what was observed (knowledge only)."""
+    if getattr(runtime, "memory", None) is None:
+        return
+    day = utcnow().date().isoformat()
+    if runtime.routines_day == day:
+        return
+    runtime.routines_day = day
+    found = mine_routines(runtime.memory)
+    if found:
+        runtime.audit.record("routines_mined", routines=found)
 
 
 def _daily_scorecard(runtime: HgaNewRuntime) -> None:
@@ -1366,6 +1476,22 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
                 )
             ]
         return report
+
+    async def backup_service(call: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        who = await _require_admin(hass, call, SERVICE_MEMORY_BACKUP)
+        if rt.backup is None:
+            msg = "The memory backup is not running."
+            raise HomeAssistantError(msg)
+        try:
+            result = await rt.backup()
+        except OSError as err:
+            msg = f"The backup could not be written: {err}"
+            raise HomeAssistantError(msg) from err
+        rt.audit.record(
+            "memory_backup", by=who, items=result["items"], file=result["file"]
+        )
+        return result
 
     async def mcp_service(call: ServiceCall) -> ServiceResponse:
         rt = runtime()
@@ -1729,6 +1855,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
         SupportsResponse.ONLY,
     )
     reg(SERVICE_PLAN, plan_service, vol.Schema({}), SupportsResponse.ONLY)
+    reg(SERVICE_MEMORY_BACKUP, backup_service, vol.Schema({}), SupportsResponse.ONLY)
     reg(
         SERVICE_QUALITY,
         quality_service,

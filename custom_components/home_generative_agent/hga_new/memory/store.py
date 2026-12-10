@@ -258,6 +258,10 @@ class MemoryStore:
         scored.sort(key=lambda p: (p[0], p[1].confidence), reverse=True)
         return scored[:limit]
 
+    def export(self) -> list[dict[str, Any]]:
+        """Return every memory as a plain dict (for a backup file)."""
+        return [i.as_dict() for i in self._items.values()]
+
     def counts(self) -> dict[str, int]:
         """Return how many memories of each kind there are."""
         out = dict.fromkeys(KINDS, 0)
