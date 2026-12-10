@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import pytest
@@ -1078,7 +1079,7 @@ def duck_setup(hass, ma, *, volume=0.6, state="playing"):
     ma.set_player(CAMBRIDGE, state, "Cambrige strimer", volume=volume)
     hass.states.async_set(PHONE, "idle")
     agent, _, _, gw, _ = build(hass)
-    return CallDucker(hass, gw, agent._a, seconds=0.03, steps=3), gw
+    return CallDucker(hass, gw, agent._a, seconds=0.03, steps=3, verify_wait=0.0), gw
 
 
 def volumes(ma):
@@ -1162,3 +1163,87 @@ async def test_the_kill_switch_stops_the_volume_changes_too(hass, ma) -> None:
     assert volumes(ma) == []
     assert duck.status()["lowered"] == {}
     duck.async_stop()
+
+
+def reregister_volume_set(hass, ma, model) -> None:
+    """Make the fake player round or lose volume changes like a real one."""
+
+    async def volume_set(call) -> None:
+        ma.calls.append(call)
+        for eid in call.data["entity_id"]:
+            level = model(call.data["volume_level"])
+            ma.set_player(eid, hass.states.get(eid).state, volume=level)
+
+    hass.services.async_register("media_player", "volume_set", volume_set)
+
+
+async def test_a_player_that_rounds_down_does_not_creep_lower_with_every_call(
+    hass, ma
+) -> None:
+    duck, _ = duck_setup(hass, ma, volume=0.17)
+    reregister_volume_set(hass, ma, lambda v: round(v - 0.01, 2) if v >= 0.1 else v)
+    duck.async_start()
+    for _ in range(4):
+        for state in ("offhook", "idle"):
+            hass.states.async_set(PHONE, state)
+            await hass.async_block_till_done()
+    # every restore asked for the real 0.17, never a reading that had drifted
+    assert volumes(ma)[-1] == pytest.approx(0.17)
+    assert hass.states.get(CAMBRIDGE).attributes["volume_level"] >= 0.16
+    assert duck.counters["restored"] == 4
+    duck.async_stop()
+
+
+async def test_a_restore_that_falls_short_is_set_once_more(hass, ma) -> None:
+    duck, _ = duck_setup(hass, ma, volume=0.6)
+    lost = {"done": False}
+
+    def model(level: float) -> float:
+        if abs(level - 0.6) < 1e-6 and not lost["done"]:
+            lost["done"] = True
+            return 0.5  # the last step did not land
+        return level
+
+    reregister_volume_set(hass, ma, model)
+    duck.async_start()
+    for state in ("ringing", "idle"):
+        hass.states.async_set(PHONE, state)
+        await hass.async_block_till_done()
+    assert hass.states.get(CAMBRIDGE).attributes["volume_level"] == pytest.approx(0.6)
+    assert duck.counters["corrected"] == 1
+    duck.async_stop()
+
+
+async def test_a_volume_you_set_by_hand_between_calls_is_taken_as_the_new_one(
+    hass, ma
+) -> None:
+    duck, _ = duck_setup(hass, ma, volume=0.6)
+    duck.async_start()
+    for state in ("ringing", "idle"):
+        hass.states.async_set(PHONE, state)
+        await hass.async_block_till_done()
+    duck._restored_to[CAMBRIDGE] = (0.6, time.monotonic() - 7 * 3600)  # long ago
+    ma.set_player(CAMBRIDGE, "playing", "Cambrige strimer", volume=0.3)
+    hass.states.async_set(PHONE, "ringing")
+    await hass.async_block_till_done()
+    assert volumes(ma)[-1] == pytest.approx(0.15)  # half of the 0.3 you chose
+    hass.states.async_set(PHONE, "idle")
+    await hass.async_block_till_done()
+    assert volumes(ma)[-1] == pytest.approx(0.3)
+    duck.async_stop()
+
+
+async def test_the_change_takes_one_second_from_start_to_last_step(hass, ma) -> None:
+    from custom_components.home_generative_agent.hga_new.music.ducking import (
+        CallDucker,
+    )
+
+    ma.set_player(CAMBRIDGE, "playing", "Cambrige strimer", volume=0.6)
+    hass.states.async_set(PHONE, "idle")
+    agent, _, _, gw, _ = build(hass)
+    duck = CallDucker(hass, gw, agent._a, seconds=1.0, steps=3, verify_wait=0.0)
+    started = time.monotonic()
+    await duck.async_lower()
+    took = time.monotonic() - started
+    assert 0.95 <= took <= 1.6
+    assert volumes(ma)[-1] == pytest.approx(0.3)
