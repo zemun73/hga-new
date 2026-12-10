@@ -69,6 +69,8 @@ LOGGER = logging.getLogger(__name__)
 AGENT = AgentIdentity("environment", PermissionLevel.CONTROLLED_EXECUTION)
 INTERVAL = timedelta(seconds=60)
 _MIN_ACTION_GAP_S = 120.0
+_MANUAL_HOLD_S = 1800.0  # hands off a device the user just touched
+_SELF_WINDOW_S = 15.0  # a change this soon after our own command is ours
 _BAD = {"unknown", "unavailable", "none", ""}
 
 
@@ -177,6 +179,7 @@ class EnvironmentEngine:
         policy: AirPolicy | None = None,
         memory: MemoryStore | None = None,
         clock: Callable[[], float] = time.monotonic,
+        wall: Callable[[], float] = time.time,
     ) -> None:
         """Nothing runs until ``async_start``."""
         self._hass = hass
@@ -186,6 +189,9 @@ class EnvironmentEngine:
         self.policy = policy or AirPolicy()
         self.memory = memory
         self._clock = clock
+        self._wall = wall
+        self._manual_at: dict[str, float] = {}  # device -> when the user touched it
+        self._acted: dict[str, float] = {}  # device -> when we last commanded it
         self._history = PmHistory()
         self._last_action_at: float | None = None
         self._last_device_action: dict[str, float] = {}
@@ -208,6 +214,19 @@ class EnvironmentEngine:
             await self.async_evaluate()
 
         self._unsubs.append(async_track_time_interval(self._hass, _tick, INTERVAL))
+        devices = [
+            e
+            for e in (
+                self.entities.purifier,
+                self.entities.humidifier,
+                self.entities.climate,
+            )
+            if e
+        ]
+        if devices:
+            self._unsubs.append(
+                async_track_state_change_event(self._hass, devices, self._touched)
+            )
         if self.entities.pm25:
 
             @callback
@@ -224,6 +243,27 @@ class EnvironmentEngine:
         """Stop the timers."""
         while self._unsubs:
             self._unsubs.pop()()
+
+    @callback
+    def _touched(self, event: Event) -> None:
+        """Note when the user (not this engine, not the device) changed a device."""
+        eid = event.data.get("entity_id", "")
+        old, new = event.data.get("old_state"), event.data.get("new_state")
+        if old is None or new is None or old.state in _BAD or new.state in _BAD:
+            return  # coming back from "unavailable" is not the user
+        keys = ("percentage", "preset_mode", "hvac_mode", "temperature", "mode")
+        same = old.state == new.state and all(
+            old.attributes.get(k) == new.attributes.get(k) for k in keys
+        )
+        now = self._wall()
+        acted = self._acted.get(eid)
+        if same or (acted is not None and 0 <= now - acted < _SELF_WINDOW_S):
+            return
+        self._manual_at[eid] = now
+
+    def _mark(self, call: ToolCall) -> None:
+        for eid in call.entity_ids:
+            self._acted[eid] = self._wall()
 
     # -- reading ---------------------------------------------------------
 
@@ -401,7 +441,7 @@ class EnvironmentEngine:
         if d.purifier_pct is None:
             d.control = "no_data"
             return
-        d.control = self._gate(e.purifier_owner, e.purifier_lease)
+        d.control = self._gate(e.purifier_owner, e.purifier_lease, e.purifier)
         if d.away:
             d.control = "away"
             return
@@ -471,14 +511,20 @@ class EnvironmentEngine:
             task_id=new_task_id(),
             reason=f"PM2.5 {d.pm25:g} > {p.pm_alert_above:g}",
         )
+        self._mark(call)
         res = await self._gw.async_execute(AGENT, call)
         return res.outcome.value
 
-    def _gate(self, owner: str | None, lease: str | None) -> str:
+    def _gate(
+        self, owner: str | None, lease: str | None, device: str | None = None
+    ) -> str:
         if not owner or not self._is_on(owner):
             return "recommend"
         if self._is_on(lease):
             return "held"
+        touched = self._manual_at.get(device or "")
+        if touched is not None and 0 <= self._wall() - touched < _MANUAL_HOLD_S:
+            return "held"  # the engine keeps its own lease; no automation needed
         return "control"
 
     async def _run(self, key: str, now: float, calls: list[ToolCall]) -> str:
@@ -488,6 +534,7 @@ class EnvironmentEngine:
         self._last_device_action[key] = now
         outcome = ExecutionOutcome.VERIFIED
         for call in calls:
+            self._mark(call)
             res = await self._gw.async_execute(AGENT, call)
             outcome = res.outcome
             if not res.ok:
@@ -505,7 +552,7 @@ class EnvironmentEngine:
         if st.state in _BAD:
             return DeviceDecision()
         is_on = st.state == "on"
-        out.control = self._gate(e.humidifier_owner, e.humidifier_lease)
+        out.control = self._gate(e.humidifier_owner, e.humidifier_lease, e.humidifier)
         if d.away:
             out.control = "away"
             return out
@@ -575,7 +622,7 @@ class EnvironmentEngine:
         indoor = d.temperature
         if indoor is None and not e.temperature:  # the sensor is the only source
             indoor = _num(st.attributes.get("current_temperature"))
-        out.control = self._gate(e.climate_owner, e.climate_lease)
+        out.control = self._gate(e.climate_owner, e.climate_lease, e.climate)
         if st.state in _BAD or indoor is None or d.outdoor_temperature is None:
             out.control = "no_data"
             return out
@@ -716,6 +763,7 @@ class EnvironmentEngine:
             )
         outcome = ExecutionOutcome.VERIFIED
         for call in calls:
+            self._mark(call)
             res = await self._gw.async_execute(AGENT, call)
             outcome = res.outcome
             if not res.ok:

@@ -635,3 +635,50 @@ async def test_outcomes_are_remembered_and_repeated_failures_flagged(
     engine._last_action_at = None
     d = await engine.async_evaluate()
     assert "purifier_75_failed_before" in d.advice
+
+
+async def test_engine_keeps_its_own_hold_on_a_device_the_user_touched(
+    hass, house
+) -> None:
+    """No lease automation is needed: a hand change holds the purifier 30 min."""
+    hass.states.async_set("sensor.pm25", "30")
+    hass.states.async_set("input_boolean.owner", "on")
+    engine, _ = make(hass)
+    engine.async_start()
+    await hass.async_block_till_done()
+    hass.states.async_set(
+        "fan.air_purifier",
+        "on",
+        {"percentage": 20, "preset_mode": "Manual", "preset_modes": ["Auto", "Manual"]},
+    )  # the user turns it down by hand
+    await hass.async_block_till_done()
+    d = await engine.async_evaluate()
+    assert d.control == "held"
+    assert d.result == "recommended"
+    assert [s for s in services(house) if s != "persistent_notification.create"] == []
+    engine._manual_at["fan.air_purifier"] -= 1900  # half an hour has passed
+    assert (await engine.async_evaluate()).control == "control"
+    engine.async_stop()
+
+
+async def test_our_own_command_and_a_device_coming_back_are_not_the_user(
+    hass, house
+) -> None:
+    hass.states.async_set("sensor.pm25", "30")
+    hass.states.async_set("input_boolean.owner", "on")
+    hass.states.async_set(
+        "fan.air_purifier",
+        "on",
+        {"percentage": 75, "preset_mode": "Auto", "preset_modes": ["Auto", "Manual"]},
+    )
+    engine, _ = make(hass)
+    engine.async_start()
+    await hass.async_block_till_done()
+    await engine.async_evaluate()  # the engine itself changes the purifier
+    await hass.async_block_till_done()
+    assert engine._manual_at == {}
+    hass.states.async_set("fan.air_purifier", "unavailable")
+    hass.states.async_set("fan.air_purifier", "on", {"percentage": 40})
+    await hass.async_block_till_done()
+    assert engine._manual_at == {}  # back from unavailable is not a hand
+    engine.async_stop()
