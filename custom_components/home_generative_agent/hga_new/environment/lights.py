@@ -96,6 +96,7 @@ class LightPolicy:
     night_brightness: int = 40  # percent when switching on, 21:00-07:00
     night_start: dt.time = dt.time(21, 0)
     min_brightness: int = 10
+    manual_hold_s: float = 1800.0  # hands off a lamp the user just touched
     evening_start: dt.time = dt.time(18, 0)  # a manual "off" after this stays off
 
 
@@ -308,6 +309,7 @@ class LightEngine:
         self._bright_since: float | None = None
         self._last_action: dict[str, float] = {}
         self._acted: dict[str, float] = {}  # lamp -> wall time of our command
+        self._manual_at: dict[str, float] = {}  # lamp -> wall time the user touched it
         self._brain_on_at: dict[str, float] = {}
         self._manual_off: list[float] = []  # wall times, this and earlier runs
         self._rejections: list[float] = []
@@ -429,6 +431,12 @@ class LightEngine:
             return "recommend"
         if self._lease_held(eid, f"input_boolean.hga_manual_lease_{obj}"):
             return "held"
+        touched = self._manual_at.get(eid)
+        if (
+            touched is not None
+            and 0 <= self._wall() - touched < self.policy.manual_hold_s
+        ):
+            return "held"  # the brain keeps its own lease; it needs no automation
         return "control"
 
     # -- memory --------------------------------------------------------------
@@ -497,6 +505,7 @@ class LightEngine:
         if acted is not None and 0 <= now - acted < _SELF_WINDOW_S:
             return
         lux = self.last.lux if self.last else None
+        self._manual_at[eid] = now
         if new.state == old.state:
             if new.state == "on":
                 self._note_brightness(eid, old, new, lux)

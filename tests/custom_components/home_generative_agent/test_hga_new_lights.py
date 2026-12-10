@@ -508,3 +508,39 @@ async def test_daytime_manual_off_is_not_an_evening_hold(hass, room) -> None:
     engine._manual_off = [late.timestamp()]
     wall[0] = late.timestamp() + 600
     assert engine._evening_hold() is True
+
+
+# -- the brain keeps its own lease ------------------------------------------------
+
+
+async def test_a_lamp_the_user_touched_is_left_alone_for_half_an_hour(
+    hass, room
+) -> None:
+    engine, clock, wall = make(hass)
+    engine.async_start()
+    await settle(hass)
+    hass.states.async_set(room["lux"], "80", {"device_class": "illuminance"})
+    hass.states.async_set(room["lamp1"], "on")  # the user switches it on by hand
+    await settle(hass)
+    await engine.async_evaluate()
+    clock.t += 400  # bright for longer than the 5 minute wait
+    d = await engine.async_evaluate()
+    assert {x["entity"]: x["control"] for x in d.lamps}[room["lamp1"]] == "held"
+    assert hass.states.get(room["lamp1"]).state == "on"
+    wall[0] += 1900  # the hold ends; the brain may decide again
+    clock.t += 400
+    d = await engine.async_evaluate()
+    assert {x["entity"]: x["control"] for x in d.lamps}[room["lamp1"]] == "control"
+    assert d.action == "off"
+    engine.async_stop()
+
+
+async def test_our_own_command_does_not_start_the_hold(hass, room) -> None:
+    engine, clock, _ = make(hass)
+    engine.async_start()
+    await settle(hass)
+    clock.t += 130
+    await engine.async_evaluate()
+    await settle(hass)
+    assert engine._manual_at == {}
+    engine.async_stop()
