@@ -50,6 +50,7 @@ from .config import (
     SERVICE_MUSIC_SEARCH,
     SERVICE_MUSIC_STATUS,
     SERVICE_OPENCODE_MODELS,
+    SERVICE_OPENCODE_PROBE,
     SERVICE_REJECT,
     SERVICE_RULES,
     SERVICE_SET_MODE,
@@ -72,6 +73,7 @@ from .ha_adapter import HomeAssistantAdapter
 from .health import HealthSupervisor, Readiness
 from .health.components import build_checks
 from .iceman import IcemanAgent, IcemanResult, IcemanTask, OpenCodeClient
+from .iceman.probe import PROBE_MAX_MODELS, probe_models
 from .logfilter import install_log_redaction
 from .logic import LogicEngine, automations_for
 from .logic.climate import CLIMATE, ClimateShadow, seed_climate_knowledge
@@ -1566,9 +1568,38 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
         ),
         SupportsResponse.ONLY,
     )
+
+    async def opencode_probe(call: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        models = list(call.data.get("models") or [])
+        if not models:
+            try:
+                listed = await rt.client.list_models()
+            except ProviderError as err:
+                msg = f"OpenCode did not list its models: {err}"
+                raise HomeAssistantError(msg) from err
+            models = [
+                m["model"]
+                for m in listed
+                if m.get("free") and m.get("enabled") and "/" in str(m.get("model"))
+            ]
+        return {"results": await probe_models(rt.client, models[:PROBE_MAX_MODELS])}
+
     reg(
         SERVICE_OPENCODE_MODELS,
         opencode_models,
         vol.Schema({}),
+        SupportsResponse.ONLY,
+    )
+    reg(
+        SERVICE_OPENCODE_PROBE,
+        opencode_probe,
+        vol.Schema(
+            {
+                vol.Optional("models", default=[]): vol.All(
+                    cv.ensure_list, [cv.string], vol.Length(max=PROBE_MAX_MODELS)
+                ),
+            }
+        ),
         SupportsResponse.ONLY,
     )

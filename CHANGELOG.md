@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- HGA NEW: `hga_opencode_probe` action tries OpenCode models one by one in throw-away, tool-less sessions (tiny JSON question) and reports which answer correctly, how fast, and which are rate limited, without touching devices or the configured primary/fallback models.
+
 - HGA NEW picture light (living room): the brain switches it on one hour before sunset, or earlier when the Echo Show 5 light sensor reads under 10 lx for two minutes, if somebody is home, and off at midnight. A switch-off by hand or voice in the evening stays off until morning. Replaces the old automation, which skipped the light whenever the brain owned it.
 
 - HGA NEW kitchen light: the brain now reacts the moment the presence sensor changes instead of waiting for its 30 second look, so the light goes to the bright look as soon as somebody walks in.

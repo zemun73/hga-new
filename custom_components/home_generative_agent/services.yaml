@@ -877,3 +877,18 @@ hga_logic:
       selector:
         select:
           options: ["off", shadow]
+
+hga_opencode_probe:
+  name: HGA NEW - probe OpenCode models
+  description: >-
+    Try OpenCode models one by one in throw-away, tool-less sessions with a tiny
+    question and report which ones answer correctly, how fast, and which are
+    rate limited. Touches no device and does not change the configured models.
+    Without a list it probes every free model the app offers.
+  fields:
+    models:
+      name: Models
+      description: Models to probe (provider/model). Empty means all free ones.
+      required: false
+      selector:
+        object:

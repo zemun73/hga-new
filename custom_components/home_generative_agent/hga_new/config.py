@@ -26,6 +26,7 @@ SERVICE_KILL_SWITCH = "hga_kill_switch"
 SERVICE_SET_MODE = "hga_set_mode"
 SERVICE_STATUS = "hga_status"
 SERVICE_OPENCODE_MODELS = "hga_opencode_models"
+SERVICE_OPENCODE_PROBE = "hga_opencode_probe"
 
 # Environmental Intelligence (all optional entity ids)
 CONF_ENV_PM25 = "env_pm25"
