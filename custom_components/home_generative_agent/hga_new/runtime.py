@@ -137,6 +137,8 @@ from .orchestrator import (
 from .planning import Planner, TrendTracker
 from .report import REPORT_HOUR, RETRY_S, DailyReporter
 from .tasks import Incident, IncidentManager, Task, TaskEngine
+from .telegram import EVENTS as TELEGRAM_EVENTS
+from .telegram import TelegramChat
 from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id, utcnow
 
 if TYPE_CHECKING:
@@ -172,6 +174,7 @@ class HgaNewRuntime:
     news: NewsAgent | None = None
     reporter: DailyReporter | None = None
     night: NightMode | None = None
+    telegram: TelegramChat | None = None
     logic: LogicEngine | None = None
     climate_logic: ClimateShadow | None = None
     planner: Planner | None = None
@@ -277,6 +280,7 @@ class HgaNewRuntime:
             ),
             "daily_report": self.reporter.status() if self.reporter else None,
             "night": self.night.status() if self.night else None,
+            "telegram": self.telegram.status() if self.telegram else None,
             "hallway": (
                 self.hallway.last.as_dict()
                 if self.hallway and self.hallway.last
@@ -505,6 +509,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
     _start_shadow(hass, entry, runtime, saved.get("shadow_modes"))
     await _start_report(hass, entry, runtime)
     await _start_night(hass, entry, runtime)
+    _start_telegram(hass, entry, runtime)
     holder["rt"] = runtime
     LOGGER.info(
         "HGA NEW started (%s mode, models: %s)",
@@ -726,6 +731,20 @@ def _start_backup(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
         )
 
     runtime.backup = backup
+
+
+def _start_telegram(
+    hass: HomeAssistant, entry: ConfigEntry, runtime: HgaNewRuntime
+) -> None:
+    """Answer the one allowed Telegram chat (two-way chat with the house)."""
+    chat = TelegramChat(hass, runtime)
+    runtime.telegram = chat
+
+    async def on_event(event: Event) -> None:
+        await chat.on_event(event)
+
+    for name in TELEGRAM_EVENTS:
+        entry.async_on_unload(hass.bus.async_listen(name, on_event))
 
 
 async def _start_night(
