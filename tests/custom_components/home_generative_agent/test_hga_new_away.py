@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
 import pytest
@@ -83,5 +84,69 @@ async def test_lamps_already_off_cost_no_command(
         res = await rt.away.run()
         assert res["asked"] == []
         assert not [c for c in house if c.service == "turn_off"]
+    finally:
+        rt.kitchen.async_stop()
+
+
+class FakeEngine:
+    """An engine that only records that it was asked to decide."""
+
+    def __init__(self, action: str = "none") -> None:
+        self.action = action
+        self.asked = 0
+        self.released = 0
+
+    async def async_evaluate(self) -> SimpleNamespace:
+        self.asked += 1
+        return SimpleNamespace(action=self.action)
+
+    def release_holds(self) -> None:
+        self.released += 1
+
+
+@pytest.mark.usefixtures("house")
+async def test_coming_back_releases_the_holds_and_wakes_every_engine(
+    hass: HomeAssistant, opencode, freezer, monkeypatch
+) -> None:
+    monkeypatch.setattr(away_mod, "DELAY_S", 0.0)
+    _, rt, _ = await boot(hass, opencode, freezer)
+    try:
+        env = FakeEngine("purifier_75")
+        rt.environment = env
+        rt.lights = FakeEngine()
+        rt.hallway = FakeEngine()
+        rt.picture_light = None  # an engine that is not set up is skipped
+        hass.states.async_set(AWAY_SWITCH, "on")
+        await hass.async_block_till_done()
+        hass.states.async_set(AWAY_SWITCH, "off")
+        await hass.async_block_till_done()
+        await hass.async_block_till_done()
+        assert rt.away.status()["returns"] == 1
+        assert env.released == 1
+        assert env.asked == 1
+        assert rt.lights.asked == 1
+        assert rt.hallway.asked == 1
+        assert rt.away.last_back["environment"] == "purifier_75"
+        assert "kitchen" in rt.away.last_back
+        assert "picture_light" not in rt.away.last_back
+    finally:
+        rt.kitchen.async_stop()
+
+
+@pytest.mark.usefixtures("house")
+async def test_switching_on_then_off_quickly_only_counts_the_last(
+    hass: HomeAssistant, opencode, freezer, monkeypatch
+) -> None:
+    monkeypatch.setattr(away_mod, "DELAY_S", 0.0)
+    _, rt, _ = await boot(hass, opencode, freezer)
+    try:
+        hass.states.async_set(AWAY_SWITCH, "off")
+        await hass.async_block_till_done()
+        # a restore (no earlier state) never counts as coming back
+        hass.states.async_remove(AWAY_SWITCH)
+        await hass.async_block_till_done()
+        hass.states.async_set(AWAY_SWITCH, "off")
+        await hass.async_block_till_done()
+        assert rt.away.status()["returns"] == 0
     finally:
         rt.kitchen.async_stop()

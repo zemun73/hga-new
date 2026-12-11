@@ -268,6 +268,11 @@ class EnvironmentEngine:
             return
         self._manual_at[eid] = now
 
+    def release_holds(self) -> None:
+        """Forget the "user touched it" holds (the old absence automations did)."""
+        self._manual_at.clear()
+        self._last_device_action.clear()
+
     def _mark(self, call: ToolCall) -> None:
         for eid in call.entity_ids:
             self._acted[eid] = self._wall()
