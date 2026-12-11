@@ -184,3 +184,60 @@ async def test_control_characters_and_secrets_do_not_get_through(hass) -> None:
     long: Any = ev("a" * 1000, mid=10)
     await chat.on_event(long)
     assert len(rt.orchestrator.asked[1][0]) == 300
+
+
+class FakeRouter:
+    """A model router that answers with a fixed text or fails."""
+
+    def __init__(self, text="", *, boom=False) -> None:
+        self.text, self.boom = text, boom
+        self.seen: list[Any] = []
+
+    async def complete(self, profile, messages, **_: Any):
+        self.seen.append((profile, messages))
+        if self.boom:
+            msg = "no model"
+            raise RuntimeError(msg)
+        return SimpleNamespace(result=SimpleNamespace(text=self.text))
+
+
+async def test_the_answer_is_said_like_a_person_when_a_model_is_there(hass) -> None:
+    add_bot(hass)
+    chat, rt = make(hass, orch=FakeOrchestrator(text="Pustio sam Dire Straits."))
+    rt.router = FakeRouter("Evo, pustio sam ti Dire Straits. Uživaj!")
+    await chat.on_event(ev())
+    assert rt.gateway.calls[0][1].data["message"].startswith("Evo, pustio sam ti")
+    assert chat.status()["humanized"] == 1
+    # what the model gets: the question and the plain answer, nothing else
+    assert "Dire Straits" in rt.router.seen[0][1][1]["content"]
+
+
+async def test_a_rewrite_that_changes_a_number_is_thrown_away(hass) -> None:
+    add_bot(hass)
+    chat, rt = make(hass, orch=FakeOrchestrator(text="Glasnoća je 30."))
+    rt.router = FakeRouter("Glasnoća je sada 40, taman.")
+    await chat.on_event(ev("glasnoća na 30"))
+    assert rt.gateway.calls[0][1].data["message"] == "Glasnoća je 30."
+    assert chat.status()["humanized"] == 0
+
+
+async def test_without_a_model_or_when_it_fails_the_plain_answer_goes_out(
+    hass,
+) -> None:
+    add_bot(hass)
+    chat, rt = make(hass)
+    rt.router = FakeRouter(boom=True)
+    await chat.on_event(ev())
+    assert rt.gateway.calls[0][1].data["message"] == "Pustio sam Dire Straits."
+    chat2, rt2 = make(hass)
+    await chat2.on_event(ev(mid=5))
+    assert rt2.gateway.calls[0][1].data["message"] == "Pustio sam Dire Straits."
+
+
+async def test_an_empty_or_far_too_long_rewrite_is_not_used(hass) -> None:
+    add_bot(hass)
+    for bad in ("", "x" * 900):
+        chat, rt = make(hass)
+        rt.router = FakeRouter(bad)
+        await chat.on_event(ev(mid=hash(bad) % 1000))
+        assert rt.gateway.calls[0][1].data["message"] == "Pustio sam Dire Straits."

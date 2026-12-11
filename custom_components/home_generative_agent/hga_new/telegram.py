@@ -15,6 +15,7 @@ only commands (status, izvestaj, veze).
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 import time
@@ -25,6 +26,7 @@ from homeassistant.util import dt as dt_util
 
 from . import refs
 from .gateway.audit import redact_text
+from .model_router import TaskProfile
 from .music.models import fold
 from .report import telegram_notifier
 from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id
@@ -42,6 +44,17 @@ MAX_IN = 300
 MAX_OUT = 480  # the Tool Gateway refuses a text field over 500 characters
 MAX_PER_MINUTE = 10
 WINDOW_S = 60
+HUMAN_TIMEOUT_S = 15.0
+_NUMBERS = re.compile(r"\d+")
+PERSONA = (
+    "Ti si kućni asistent koji ćaska sa vlasnikom kuće preko Telegrama. "
+    "Prepiši dati odgovor tako da zvuči kao topao, prirodan čovek: kratko (do "
+    "tri rečenice), na srpskom (ekavica, latinica), bez nabrajanja i bez "
+    "emotikona osim ako je baš prirodno. NE dodaj nijednu činjenicu, broj, "
+    "ime uređaja, obećanje ni radnju koje nema u datom odgovoru, i ne izostavi "
+    "nijedan broj ni upozorenje. Ako je odgovor već prirodan, samo ga malo "
+    "ulepšaj. Vrati samo prepisani tekst."
+)
 _CTRL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
 _STRIP = str.maketrans({"_": " ", "*": "", "`": "", "[": "(", "]": ")"})
 HELP = (
@@ -53,6 +66,11 @@ HELP = (
 def _out(text: str) -> str:
     text = redact_text(text).translate(_STRIP).strip()
     return text if len(text) <= MAX_OUT else text[: MAX_OUT - 1] + "…"
+
+
+def faithful(original: str, rewritten: str) -> bool:
+    """Return whether a rewrite kept every number and added none."""
+    return set(_NUMBERS.findall(original)) == set(_NUMBERS.findall(rewritten))
 
 
 def allowed_chats(hass: HomeAssistant) -> set[int]:
@@ -80,6 +98,8 @@ class TelegramChat:
         self.refused = 0
         self.last_at: str | None = None
         self.last_error: str | None = None
+        self.humanize = True
+        self.humanized = 0
 
     def why_not(self) -> str | None:
         """Return why the chat is not answering, or None when it is."""
@@ -101,6 +121,7 @@ class TelegramChat:
             "handled": self.handled,
             "refused": self.refused,
             "last_at": self.last_at,
+            "humanized": self.humanized,
             "last_error": self.last_error,
         }
 
@@ -181,6 +202,35 @@ class TelegramChat:
         )
         return ". ".join(parts) + "."
 
+    async def _human(self, asked: str, answer: str) -> str:
+        """Say the answer like a person; the plain answer when that fails."""
+        router = getattr(self._rt, "router", None)
+        if not self.humanize or router is None or not answer:
+            return answer
+        messages = [
+            {"role": "system", "content": PERSONA},
+            {
+                "role": "user",
+                "content": f"Vlasnik je napisao: {redact_text(asked)}\n"
+                f"Odgovor sistema: {redact_text(answer)}",
+            },
+        ]
+        try:
+            routed = await asyncio.wait_for(
+                router.complete(
+                    TaskProfile.FAST, messages, max_tokens=220, temperature=0.5
+                ),
+                HUMAN_TIMEOUT_S,
+            )
+        except Exception:  # any failure: the plain answer goes out
+            LOGGER.debug("Telegram answer not humanized", exc_info=True)
+            return answer
+        text = (getattr(routed.result, "text", "") or "").strip()
+        if not text or len(text) > MAX_OUT or not faithful(answer, text):
+            return answer  # empty, too long, or it changed a number
+        self.humanized += 1
+        return text
+
     async def on_event(self, event: Event) -> None:
         """Handle one Telegram event."""
         text = self.accepts(dict(event.data))
@@ -189,7 +239,7 @@ class TelegramChat:
         self.last_at = time.strftime("%Y-%m-%dT%H:%M:%S")
         self._rt.audit.record("telegram_in", chars=len(text))
         try:
-            answer = _out(await self.answer(text))
+            answer = _out(await self._human(text, await self.answer(text)))
         except Exception:
             LOGGER.exception("Telegram answer failed")
             self.last_error = "odgovor nije mogao da se napravi"
