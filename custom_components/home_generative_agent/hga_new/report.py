@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.storage import Store
 
+from . import refs
 from .gateway.audit import redact_text
 from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id, utcnow
 
@@ -87,6 +88,7 @@ class Facts:
     incidents_opened: list[str] = field(default_factory=list)
     incidents_open_now: int = 0
     unhealthy: list[str] = field(default_factory=list)
+    broken_refs: list[str] = field(default_factory=list)
     next_step: str | None = None
     sources_missing: list[str] = field(default_factory=list)
 
@@ -100,6 +102,7 @@ def collect(  # noqa: PLR0912, PLR0913, PLR0915
     now: datetime,
     day: str,
     all_rows: list[dict[str, Any]] | None = None,
+    broken_refs: list[dict[str, Any]] | None = None,
 ) -> Facts:
     """Count the last 24 h out of the audit rows, the memory and the health report."""
     cutoff = now - timedelta(hours=WINDOW_H)
@@ -179,9 +182,19 @@ def collect(  # noqa: PLR0912, PLR0913, PLR0915
         facts.unhealthy = [n for n, lvl in health["components"].items() if lvl != "ok"]
         facts.incidents_open_now = int(health.get("open_incidents") or 0)
 
+    facts.broken_refs = [
+        f"{_clean(b['name'], 40)} → {_clean(b['missing'][0], 50)}"
+        + (f" (+{len(b['missing']) - 1})" if len(b["missing"]) > 1 else "")
+        for b in broken_refs or []
+    ]
+
     open_props = [p for p in proposals or [] if getattr(p, "state", "") == "open"]
     if open_props:
         facts.next_step = _clean(open_props[0].summary, 140)
+    elif facts.broken_refs:
+        facts.next_step = (
+            f"popraviti pokvarene veze u automatizacijama: {len(facts.broken_refs)}"
+        )
     elif facts.unhealthy:
         facts.next_step = "proveriti komponente: " + ", ".join(facts.unhealthy)
     elif facts.incidents_open_now:
@@ -240,6 +253,9 @@ def compose(f: Facts, listed: int = _MAX_LISTED) -> str:  # noqa: PLR0912
     prob.extend(f"• incident: {x}" for x in f.incidents_opened[:listed])
     if f.unhealthy:
         prob.append("• komponente van reda: " + ", ".join(f.unhealthy))
+    if f.broken_refs:
+        prob.append(f"• pokvarene veze (entitet ne postoji): {len(f.broken_refs)}")
+        prob.extend(f"  – {x}" for x in f.broken_refs[: max(listed - 1, 0)])
     prob.extend(f"• izvor nedostupan: {s}" for s in f.sources_missing)
 
     def block(lines: list[str], empty: str) -> str:
@@ -318,6 +334,7 @@ class DailyReporter:
             now=utcnow(),
             day=now.strftime("%d.%m.%Y."),
             all_rows=everything,
+            broken_refs=refs.scan(self._hass),
         )
 
     def preview(self, now: datetime) -> str:

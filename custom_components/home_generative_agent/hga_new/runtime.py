@@ -33,6 +33,7 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import quality
+from . import refs as broken_refs
 from . import shadow as shadow_mod
 from .config import (
     CONF_FALLBACK_MODEL,
@@ -63,6 +64,7 @@ from .config import (
     SERVICE_OPENCODE_PROBE,
     SERVICE_PLAN,
     SERVICE_QUALITY,
+    SERVICE_REFS,
     SERVICE_REJECT,
     SERVICE_REPORT_PREVIEW,
     SERVICE_RULES,
@@ -1684,6 +1686,10 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
             "sends_nothing": True,
         }
 
+    async def refs_service(_: ServiceCall) -> ServiceResponse:
+        found = broken_refs.scan(hass)
+        return {"broken": len(found), "items": found, "reads_only": True}
+
     async def night_service(call: ServiceCall) -> ServiceResponse:
         rt = runtime()
         if rt.night is None:
@@ -2063,6 +2069,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
     reg(SERVICE_PLAN, plan_service, vol.Schema({}), SupportsResponse.ONLY)
     reg(SERVICE_MEMORY_BACKUP, backup_service, vol.Schema({}), SupportsResponse.ONLY)
     reg(SERVICE_NEWS, news_service, vol.Schema({}), SupportsResponse.ONLY)
+    reg(SERVICE_REFS, refs_service, vol.Schema({}), SupportsResponse.ONLY)
     reg(
         SERVICE_NIGHT,
         night_service,

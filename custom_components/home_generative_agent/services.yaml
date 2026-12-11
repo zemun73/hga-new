@@ -958,3 +958,9 @@ hga_night:
             - status
             - start
             - end
+
+hga_refs:
+  name: HGA NEW - Broken references
+  description: >-
+    Lists the automations and scripts that refer to an entity that no longer
+    exists (for example after a rename). Only reads; changes nothing.
