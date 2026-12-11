@@ -499,6 +499,26 @@ async def test_away_pauses_humidifier_and_holds_20_degrees(hass, devices) -> Non
     assert hass.states.get("climate.ac").attributes["temperature"] == 20
 
 
+async def test_after_away_the_setpoint_goes_back_to_24(hass, devices) -> None:
+    clock = Clock()
+    hass.states.async_set("input_boolean.away", "on")
+    hass.states.async_set("sensor.temp", "22.2")
+    engine, _ = make_devices(hass, clock, humidifier=None)
+    await engine.async_evaluate()
+    assert hass.states.get("climate.ac").attributes["temperature"] == 20
+    # coming back: the unit is still "heat", only the setpoint is the away one
+    hass.states.async_set(
+        "climate.ac", "heat", hass.states.get("climate.ac").attributes
+    )
+    hass.states.async_set("input_boolean.away", "off")
+    engine.release_holds()
+    clock.t += 200
+    d = await engine.async_evaluate()
+    assert d.climate.action == "climate_heat"
+    assert hass.states.get("climate.ac").attributes["temperature"] == 24
+    assert engine._away_seen is False  # once is enough
+
+
 async def test_brain_heats_by_outdoor_threshold_and_stops_at_24(hass, devices) -> None:
     clock = Clock()
     hass.states.async_set("sensor.temp", "22.4")  # outdoor 5 -> threshold 22.5

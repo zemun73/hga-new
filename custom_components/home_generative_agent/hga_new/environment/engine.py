@@ -200,6 +200,7 @@ class EnvironmentEngine:
         self._history = PmHistory()
         self._last_action_at: float | None = None
         self._last_device_action: dict[str, float] = {}
+        self._away_seen = False  # the away switch was on: restore the setpoint after
         self._last_probe_at: float | None = None
         self._last_running_at: float | None = None
         # (time, indoor °C, how many times) "heat" was sent to an IR-driven AC
@@ -636,7 +637,7 @@ class EnvironmentEngine:
         out.result = await self._run("humidifier", now, calls)
         return out
 
-    async def _climate(self, d: EnvDecision, now: float) -> DeviceDecision:
+    async def _climate(self, d: EnvDecision, now: float) -> DeviceDecision:  # noqa: PLR0912
         e = self.entities
         out = DeviceDecision(control="none")
         st = self._state(e.climate)
@@ -659,10 +660,11 @@ class EnvironmentEngine:
             policy=self.policy,
         )
         p = self.policy
-        if want == "away" and _num(st.attributes.get("temperature")) == (
-            p.away_temperature
-        ):
+        set_t = _num(st.attributes.get("temperature"))
+        if want == "away" and set_t == p.away_temperature:
             want = None
+        if self._back_from_away(d, st, set_t):
+            want = "heat"
         blind = bool(st.attributes.get("assumed_state"))
         self._heat_resend = False
         if want is None and blind and st.state == "heat":
@@ -715,6 +717,18 @@ class EnvironmentEngine:
             )
             self._heat_sent = (now, indoor, times)
         return out
+
+    def _back_from_away(self, d: EnvDecision, st: Any, set_t: float | None) -> bool:
+        """Return True once: the away switch is off, the setpoint still the away one."""
+        if d.away:
+            self._away_seen = True
+            return False
+        if not self._away_seen or st.state != "heat":
+            return False
+        # The old absence automation lowered the setpoint and the unit is still
+        # "heat": nothing else would raise it again.
+        self._away_seen = False
+        return set_t == self.policy.away_temperature
 
     def _fan(self, d: EnvDecision, st: Any, indoor: float, out: DeviceDecision) -> None:
         """Pick the fan speed while heating (medium, high or auto only)."""
