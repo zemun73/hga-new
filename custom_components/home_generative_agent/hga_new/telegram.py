@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.util import dt as dt_util
 
 from . import refs
+from .chat import ChatAgent
 from .gateway.audit import redact_text
 from .model_router import TaskProfile
 from .music.models import fold
@@ -99,6 +100,7 @@ class TelegramChat:
         self.last_at: str | None = None
         self.last_error: str | None = None
         self.humanize = True
+        self.chat = ChatAgent(runtime)
         self.humanized = 0
 
     def why_not(self) -> str | None:
@@ -122,6 +124,8 @@ class TelegramChat:
             "refused": self.refused,
             "last_at": self.last_at,
             "humanized": self.humanized,
+            "chat_answered": self.chat.answered,
+            "chat_rejected": self.chat.rejected,
             "last_error": self.last_error,
         }
 
@@ -168,18 +172,18 @@ class TelegramChat:
             )
         return None
 
-    async def answer(self, text: str) -> str:
-        """Return the answer to one sentence (read-only commands first)."""
+    async def answer(self, text: str) -> tuple[str, bool]:
+        """Return (answer, already_in_a_human_voice) for one sentence."""
         done = self._command(fold(text).split(" ")[0])
         if done is not None:
-            return done
+            return done, False
         orch = self._rt.orchestrator
-        if orch is None:
-            return "Orchestrator nije aktivan."
-        reply = await orch.handle_request(text, source="telegram")
-        if not reply.handled:
-            return "Nisam razumeo. " + HELP
-        return reply.text or "Gotovo."
+        if orch is not None:
+            reply = await orch.handle_request(text, source="telegram")
+            if reply.handled:
+                return reply.text or "Gotovo.", False
+        # no agent owns it: talk, from the brain's own facts (never acting)
+        return await self.chat.reply(text), True
 
     def _status_text(self) -> str:
         rt = self._rt
@@ -239,7 +243,8 @@ class TelegramChat:
         self.last_at = time.strftime("%Y-%m-%dT%H:%M:%S")
         self._rt.audit.record("telegram_in", chars=len(text))
         try:
-            answer = _out(await self._human(text, await self.answer(text)))
+            plain, spoken = await self.answer(text)
+            answer = _out(plain if spoken else await self._human(text, plain))
         except Exception:
             LOGGER.exception("Telegram answer failed")
             self.last_error = "odgovor nije mogao da se napravi"

@@ -133,11 +133,13 @@ async def test_a_flood_is_cut_off(hass) -> None:
     assert any(r["event"] == "telegram_rate_limited" for r in rt.audit.rows)
 
 
-async def test_a_sentence_nobody_understands_gets_an_honest_answer(hass) -> None:
+async def test_a_sentence_nobody_owns_without_a_model_gets_an_honest_answer(
+    hass,
+) -> None:
     add_bot(hass)
     chat, rt = make(hass, orch=FakeOrchestrator(handled=False))
     await chat.on_event(ev("blablabla"))
-    assert rt.gateway.calls[0][1].data["message"].startswith("Nisam razumeo")
+    assert "ne mogu da razgovaram" in rt.gateway.calls[0][1].data["message"]
 
 
 async def test_commands_are_answered_without_the_agents(hass) -> None:
@@ -241,3 +243,80 @@ async def test_an_empty_or_far_too_long_rewrite_is_not_used(hass) -> None:
         rt.router = FakeRouter(bad)
         await chat.on_event(ev(mid=hash(bad) % 1000))
         assert rt.gateway.calls[0][1].data["message"] == "Pustio sam Dire Straits."
+
+
+def _talk(hass, answer, *, status=None, boom=False) -> tuple[Any, Any]:
+    add_bot(hass)
+    chat, rt = make(hass, orch=FakeOrchestrator(handled=False))
+    rt.router = FakeRouter(answer, boom=boom)
+    rt.status = lambda: (
+        status
+        or {
+            "environment": {
+                "pm25": 148,
+                "outdoor_pm25": 41.2,
+                "temperature": 22.5,
+                "humidity": 40,
+                "air": "hazardous",
+                "purifier_pct": 75,
+                "advice": ["keep_windows_closed"],
+            },
+            "kitchen": {"lights_on": True, "brightness_pct": 30, "present": False},
+            "night": {"active": False},
+            "health": {"components": {"music": "ok", "mcp": "degraded"}},
+        }
+    )
+    rt.memory = SimpleNamespace(
+        recall=lambda *_, **__: [SimpleNamespace(text="Voli Pink Floyd uvece")]
+    )
+    return chat, rt
+
+
+async def test_a_free_question_is_answered_from_the_brains_facts(hass) -> None:
+    chat, rt = _talk(hass, "Vazduh je loš, PM2.5 je 148, drži prozore zatvorene.")
+    await chat.on_event(ev("kako je vazduh kod nas", mid=21))
+    sent = rt.gateway.calls[0][1].data["message"]
+    assert sent.startswith("Vazduh je loš")
+    system = rt.router.seen[0][1][0]["content"]
+    assert "PM2.5 unutra 148" in system
+    assert "van reda: mcp" in system
+    assert "Pink Floyd" in system  # a matching memory
+    assert chat.status()["chat_answered"] == 1
+    # said by the model already: it is not rewritten a second time
+    assert len(rt.router.seen) == 1
+
+
+async def test_a_made_up_number_is_not_sent(hass) -> None:
+    chat, rt = _talk(hass, "PM2.5 je 999, užas.")
+    await chat.on_event(ev("kako je vazduh", mid=22))
+    assert rt.gateway.calls[0][1].data["message"].startswith("Tu nisam siguran")
+    assert chat.status()["chat_rejected"] == 1
+
+
+async def test_the_chat_never_claims_to_have_done_something(hass) -> None:
+    chat, rt = _talk(hass, "Naravno, ugasio sam svetlo u kuhinji.")
+    await chat.on_event(ev("ugasi mi svetlo", mid=23))
+    assert "ugasio sam" not in rt.gateway.calls[0][1].data["message"]
+    assert rt.gateway.calls[0][1].data["message"].startswith("Tu nisam siguran")
+
+
+async def test_the_chat_remembers_the_last_turns(hass) -> None:
+    chat, rt = _talk(hass, "Ćao! Sve je u redu.")
+    await chat.on_event(ev("ćao", mid=24))
+    await chat.on_event(ev("kako si", mid=25))
+    roles = [m["role"] for m in rt.router.seen[1][1]]
+    assert roles == ["system", "user", "assistant", "user"]
+
+
+async def test_a_broken_status_does_not_break_the_chat(hass) -> None:
+    add_bot(hass)
+    chat, rt = make(hass, orch=FakeOrchestrator(handled=False))
+    rt.router = FakeRouter("Ćao!")
+
+    def boom() -> dict:
+        msg = "no status"
+        raise RuntimeError(msg)
+
+    rt.status = boom
+    await chat.on_event(ev("ćao", mid=26))
+    assert rt.gateway.calls[0][1].data["message"].startswith("Tu nisam siguran")

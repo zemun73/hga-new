@@ -1,0 +1,203 @@
+"""
+A conversation with the brain: it answers from what the brain really knows.
+
+When no agent owns a sentence (a greeting, a free question about the house),
+the fast model answers it, but only from a short list of facts taken live from
+the brain: the air, the lights, the kitchen, the night mode, the music, the
+health of the components, the latest things the engines did and the memories
+that match the question. It cannot act: nothing here calls a service, and the
+reply is thrown away (a plain, honest sentence goes out instead) if it claims
+to have done something, or mentions a number that is not in the facts.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+from collections import deque
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.util import dt as dt_util
+
+from .gateway.audit import redact_text
+from .model_router import TaskProfile
+
+if TYPE_CHECKING:
+    from .runtime import HgaNewRuntime
+
+LOGGER = logging.getLogger(__name__)
+
+TIMEOUT_S = 25.0
+MAX_CHARS = 480
+_NUMBERS = re.compile(r"\d+")
+# "ugasio sam", "pustila sam", "podesio sam"...: the chat never does anything
+_CLAIM = re.compile(
+    r"\b(upali|ugasi|pusti|ukljuci|iskljuci|promeni|podesi|posla|obrisa|"
+    r"zapamti|postavi|pokren|zaustav|prebaci|odobri|restartova)\w*\s+sam\b",
+    re.IGNORECASE,
+)
+PERSONA = (
+    "Ti si mozak ove kuće (HGA) i ćaskaš sa vlasnikom preko Telegrama. Govori "
+    "toplo i prirodno, kao čovek, na srpskom (ekavica, latinica), kratko (do "
+    "tri rečenice). Odgovaraj ISKLJUČIVO na osnovu priloženih činjenica o kući. "
+    "Ako činjenice ne sadrže odgovor, reci iskreno da to ne znaš. Ne izmišljaj "
+    "brojeve, uređaje ni događaje. Nikad ne tvrdi da si nešto uradio (upalio, "
+    "ugasio, pustio, promenio): ti ovde samo razgovaraš i ne izvršavaš ništa. "
+    "Ako vlasnik traži radnju, reci mu kojom rečenicom to da zatraži (na "
+    "primer 'pusti Dire Straits' ili 'laku noć')."
+)
+FALLBACK = (
+    "Tu nisam siguran, pa ne bih nagađao. Pitaj me o vazduhu, svetlima, "
+    "kuhinji, muzici ili statusu, ili mi reci šta da pustim."
+)
+NO_MODEL = "Trenutno ne mogu da razgovaram (model nije dostupan), ali komande rade."
+
+
+def _nums(text: str) -> set[str]:
+    return set(_NUMBERS.findall(text))
+
+
+class ChatAgent:
+    """Answer a free sentence from the brain's own facts, never acting."""
+
+    def __init__(self, runtime: HgaNewRuntime) -> None:
+        """Bind to the runtime."""
+        self._rt = runtime
+        self._history: deque[tuple[str, str]] = deque(maxlen=6)
+        self.answered = 0
+        self.rejected = 0
+
+    # -- the facts ---------------------------------------------------------
+
+    def facts(self, question: str) -> str:
+        """Return what the brain knows right now, as short lines."""
+        rt = self._rt
+        st = rt.status()
+        lines = [f"Sada je {dt_util.now().strftime('%d.%m.%Y. %H:%M')}."]
+        env = st.get("environment") or {}
+        if env:
+            lines.append(
+                "Vazduh: PM2.5 unutra {pm25}, napolju {out}, temperatura {t}, "
+                "vlažnost {h}, ocena vazduha {air}, prečišćivač {pur}%.".format(
+                    pm25=env.get("pm25"),
+                    out=_round(env.get("outdoor_pm25")),
+                    t=env.get("temperature"),
+                    h=env.get("humidity"),
+                    air=env.get("air"),
+                    pur=env.get("purifier_pct"),
+                )
+            )
+            if env.get("advice"):
+                lines.append("Saveti: " + ", ".join(map(str, env["advice"])) + ".")
+        lights = st.get("lights") or {}
+        if lights.get("lamps"):
+            on = [lp["entity"] for lp in lights["lamps"] if lp.get("state") == "on"]
+            lines.append(
+                f"Lampe u dnevnoj sobi: {len(on)} od {len(lights['lamps'])} gori."
+            )
+        kit = st.get("kitchen") or {}
+        if kit:
+            lines.append(
+                "Kuhinja: svetlo {s}{b}, prisustvo {p}.".format(
+                    s="gori" if kit.get("lights_on") else "ne gori",
+                    b=f" na {kit.get('brightness_pct')}%"
+                    if kit.get("brightness_pct") is not None
+                    else "",
+                    p="da" if kit.get("present") else "ne",
+                )
+            )
+        night = st.get("night") or {}
+        lines.append(
+            "Noćni režim je aktivan do " + str(night.get("until"))
+            if night.get("active")
+            else "Noćni režim nije aktivan."
+        )
+        sess = (st.get("music") or {}).get("session") or {}
+        if sess.get("current"):
+            lines.append(
+                f"Muzika: {sess.get('current')} ({sess.get('artist')}) "
+                f"na {sess.get('player')}."
+            )
+        health = st.get("health") or {}
+        bad = [n for n, lvl in (health.get("components") or {}).items() if lvl != "ok"]
+        lines.append(
+            "Zdravlje sistema: "
+            + ("sve u redu." if not bad else "van reda: " + ", ".join(bad) + ".")
+        )
+        lines.extend(self._recent())
+        lines.extend(self._memories(question))
+        return "\n".join(lines)
+
+    def _recent(self) -> list[str]:
+        engines = {"lights", "kitchen", "hallway_light", "picture_light", "environment"}
+        rows = [
+            r
+            for r in self._rt.audit.records(limit=400)
+            if r.get("event") in engines and r.get("action") not in (None, "", "none")
+        ][-5:]
+        out = []
+        for r in rows:
+            ts = str(r.get("ts", ""))[11:16]
+            out.append(f"Događaj {ts}: {r.get('event')} {r.get('action')}.")
+        return out
+
+    def _memories(self, question: str) -> list[str]:
+        mem = self._rt.memory
+        if mem is None or not question.strip():
+            return []
+        try:
+            items = mem.recall(question, limit=4)
+        except Exception:
+            LOGGER.debug("memory recall failed", exc_info=True)
+            return []
+        return [f"Sećanje: {redact_text(i.text)[:140]}" for i in items]
+
+    # -- the answer --------------------------------------------------------
+
+    async def reply(self, text: str) -> str:
+        """Return the model's answer, or a plain honest sentence."""
+        router = getattr(self._rt, "router", None)
+        if router is None:
+            return NO_MODEL
+        try:
+            facts = self.facts(text)
+        except Exception:  # a broken status must not break the chat
+            LOGGER.debug("chat facts failed", exc_info=True)
+            return FALLBACK
+        messages: list[dict[str, Any]] = [
+            {"role": "system", "content": PERSONA + "\n\nČinjenice:\n" + facts}
+        ]
+        for asked, said in self._history:
+            messages.append({"role": "user", "content": asked})
+            messages.append({"role": "assistant", "content": said})
+        messages.append({"role": "user", "content": redact_text(text)})
+        try:
+            routed = await asyncio.wait_for(
+                router.complete(
+                    TaskProfile.FAST, messages, max_tokens=260, temperature=0.4
+                ),
+                TIMEOUT_S,
+            )
+        except Exception:
+            LOGGER.debug("chat model failed", exc_info=True)
+            return NO_MODEL
+        answer = (getattr(routed.result, "text", "") or "").strip()
+        if not self._acceptable(answer, facts, text):
+            self.rejected += 1
+            return FALLBACK
+        self.answered += 1
+        self._history.append((text, answer))
+        return answer
+
+    @staticmethod
+    def _acceptable(answer: str, facts: str, question: str) -> bool:
+        if not answer or len(answer) > MAX_CHARS:
+            return False
+        if _CLAIM.search(answer):
+            return False  # "ugasio sam": it did nothing
+        return _nums(answer) <= _nums(facts) | _nums(question)
+
+
+def _round(value: Any) -> Any:
+    return round(value) if isinstance(value, (int, float)) else value
