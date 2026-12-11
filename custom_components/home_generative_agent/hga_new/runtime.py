@@ -516,7 +516,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
     _start_shadow(hass, entry, runtime, saved.get("shadow_modes"))
     await _start_report(hass, entry, runtime)
     await _start_night(hass, entry, runtime)
-    _start_away(hass, entry, runtime)
+    await _start_away(hass, entry, runtime)
     _start_telegram(hass, entry, runtime)
     holder["rt"] = runtime
     LOGGER.info(
@@ -755,11 +755,12 @@ def _start_telegram(
         entry.async_on_unload(hass.bus.async_listen(name, on_event))
 
 
-def _start_away(
+async def _start_away(
     hass: HomeAssistant, entry: ConfigEntry, runtime: HgaNewRuntime
 ) -> None:
     """Switch the owned lamps off when the away switch goes on."""
     away = AwayLights(hass, runtime)
+    await away.async_load()
     runtime.away = away
 
     async def on_change(event: Event) -> None:

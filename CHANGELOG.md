@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- HGA NEW `3.46.1-hganew.74`: the brain has its own away mode (`hga_new/away.py`), replacing the two old absence automations. On `input_boolean.rezim_odsustva` off to on, at once and through the Tool Gateway: it remembers which lights are on (brightness and colour, stored so a restart does not lose it), switches them all off except the picture light and the kitchen's main light, switches the humidifier off and the purifier too unless PM2.5 is 35 or more, and lets the environment engine hold the 20 °C away temperature immediately. On on to off it puts back the lights that no engine of the brain runs (the lamps and kitchen bulbs come back by their own rules), then releases the holds and lets every engine decide at once. A restore after a restart is not a decision. The old automations are not touched by this release.
+
 - HGA NEW `3.46.1-hganew.73`: after the away switch goes off the air conditioner goes back to its heating setpoint (24 °C). The old absence automation lowers it to 20 °C and the unit stays in "heat", so the engine (which only sends a setpoint when it switches heating on) left it at 20. The engine now remembers that the away switch was on and, once, restores the setpoint if it is still the away value; a later hand setting is left alone.
 
 - HGA NEW `3.46.1-hganew.72`: coming back from away also makes the environment engine probe an off purifier at once. An off purifier does not refresh its own PM2.5 sensor, so the engine used to look at it only every 30 minutes; `release_holds()` now also forgets the last probe, so the purifier is switched on for a fresh reading right after the away switch goes off.
