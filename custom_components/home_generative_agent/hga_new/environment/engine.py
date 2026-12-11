@@ -272,6 +272,10 @@ class EnvironmentEngine:
         """Forget the "user touched it" holds (the old absence automations did)."""
         self._manual_at.clear()
         self._last_device_action.clear()
+        # An off purifier does not refresh its own PM sensor, so the engine only
+        # probes it every 30 minutes. Coming back is a reason to look right now.
+        self._last_probe_at = None
+        self._last_running_at = None
 
     def _mark(self, call: ToolCall) -> None:
         for eid in call.entity_ids:

@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- HGA NEW `3.46.1-hganew.72`: coming back from away also makes the environment engine probe an off purifier at once. An off purifier does not refresh its own PM2.5 sensor, so the engine used to look at it only every 30 minutes; `release_holds()` now also forgets the last probe, so the purifier is switched on for a fresh reading right after the away switch goes off.
+
 - HGA NEW `3.46.1-hganew.71`: coming back from away is immediate. When the away switch goes from on to off, eight seconds later (the old automations have finished) the environment engine forgets the "somebody touched it" holds (`release_holds()`, the old absence automation switching the purifier off looked like a hand and kept the brain out for 30 minutes) and the environment, living room, kitchen, hallway and picture light engines all decide at once instead of at their next minute. Audited as `away_back`; status `away_lights.returns` and `last_back`.
 
 - HGA NEW `3.46.1-hganew.70`: when the away switch (`input_boolean.rezim_odsustva`) goes from off to on, the brain switches off living room lamps 1 and 2 and the four kitchen bulbs that are on (`hga_new/away.py`), eight seconds later so the two old absence automations have finished and taken their snapshot. The old automations leave every light the brain owns alone, so these stayed on. It goes through the Tool Gateway as the `lights` agent, touches nothing else, restores nothing, and ignores a restore after a restart or switching the away switch off. Status key `away_lights`.

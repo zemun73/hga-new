@@ -317,6 +317,27 @@ async def test_off_purifier_is_probed_every_half_hour(hass, house) -> None:
     assert d.result == "verified"
 
 
+async def test_releasing_the_holds_probes_an_off_purifier_at_once(hass, house) -> None:
+    clock = Clock()
+    hass.states.async_set("input_boolean.owner", "on")
+    hass.states.async_set("sensor.pm25", "8")
+    hass.states.async_set(
+        "fan.air_purifier",
+        "on",
+        {"percentage": 33.333, "preset_mode": "Manual", "preset_modes": ["Manual"]},
+    )
+    engine, _ = make(hass, clock)
+    assert (await engine.async_evaluate()).action == "purifier_off"
+    hass.states.async_set("sensor.pm25", "60")
+    clock.t += 60
+    assert (await engine.async_evaluate()).action == "none"  # stale, not due
+    engine.release_holds()  # coming back from away: look now, not in 30 minutes
+    clock.t += 5
+    d = await engine.async_evaluate()
+    assert d.action == "purifier_probe"
+    assert hass.states.get("fan.air_purifier").state == "on"
+
+
 async def test_probe_waits_for_a_fresh_reading_before_turning_off(hass, house) -> None:
     clock = Clock()
     hass.states.async_set("input_boolean.owner", "on")
