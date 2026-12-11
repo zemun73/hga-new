@@ -28,13 +28,18 @@ from homeassistant.core import CoreState, Event, SupportsResponse, callback
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
-from homeassistant.helpers.event import async_call_later, async_track_time_change
+from homeassistant.helpers.event import (
+    async_call_later,
+    async_track_state_change_event,
+    async_track_time_change,
+)
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from . import quality
 from . import refs as broken_refs
 from . import shadow as shadow_mod
+from .away import AWAY_SWITCH, AwayLights
 from .config import (
     CONF_FALLBACK_MODEL,
     CONF_MAX_ACTIONS_PER_HOUR,
@@ -174,6 +179,7 @@ class HgaNewRuntime:
     news: NewsAgent | None = None
     reporter: DailyReporter | None = None
     night: NightMode | None = None
+    away: AwayLights | None = None
     telegram: TelegramChat | None = None
     logic: LogicEngine | None = None
     climate_logic: ClimateShadow | None = None
@@ -280,6 +286,7 @@ class HgaNewRuntime:
             ),
             "daily_report": self.reporter.status() if self.reporter else None,
             "night": self.night.status() if self.night else None,
+            "away_lights": self.away.status() if self.away else None,
             "telegram": self.telegram.status() if self.telegram else None,
             "hallway": (
                 self.hallway.last.as_dict()
@@ -509,6 +516,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
     _start_shadow(hass, entry, runtime, saved.get("shadow_modes"))
     await _start_report(hass, entry, runtime)
     await _start_night(hass, entry, runtime)
+    _start_away(hass, entry, runtime)
     _start_telegram(hass, entry, runtime)
     holder["rt"] = runtime
     LOGGER.info(
@@ -745,6 +753,21 @@ def _start_telegram(
 
     for name in TELEGRAM_EVENTS:
         entry.async_on_unload(hass.bus.async_listen(name, on_event))
+
+
+def _start_away(
+    hass: HomeAssistant, entry: ConfigEntry, runtime: HgaNewRuntime
+) -> None:
+    """Switch the owned lamps off when the away switch goes on."""
+    away = AwayLights(hass, runtime)
+    runtime.away = away
+
+    async def on_change(event: Event) -> None:
+        await away.on_event(event)
+
+    entry.async_on_unload(
+        async_track_state_change_event(hass, [AWAY_SWITCH], on_change)
+    )
 
 
 async def _start_night(
