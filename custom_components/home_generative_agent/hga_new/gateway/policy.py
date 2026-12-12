@@ -46,6 +46,8 @@ DEFAULT_RULES: dict[str, ToolRule] = {
     "media_player.*": _CONTROL,
     "music_assistant.*": _CONTROL,
     "notify.*": ToolRule(P.RECOMMENDATION, Risk.LOW),
+    # the da/ne buttons under a Telegram proposal (a message, nothing else)
+    "telegram_bot.send_message": ToolRule(P.RECOMMENDATION, Risk.LOW),
     "persistent_notification.create": ToolRule(P.RECOMMENDATION, Risk.LOW),
     "scene.turn_on": _CONTROL_MED,
     "select.select_option": _CONTROL_MED,

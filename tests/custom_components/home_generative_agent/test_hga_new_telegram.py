@@ -320,3 +320,83 @@ async def test_a_broken_status_does_not_break_the_chat(hass) -> None:
     rt.status = boom
     await chat.on_event(ev("ćao", mid=26))
     assert rt.gateway.calls[0][1].data["message"].startswith("Tu nisam siguran")
+
+
+PROPOSAL = {
+    "agent": "situation",
+    "domain": "light",
+    "service": "turn_off",
+    "entity_ids": ["light.a"],
+    "data": {},
+    "summary": "lampa je ugašena",
+}
+
+
+def press(data: str, mid: int = 50) -> Event:
+    return Event("telegram_callback", {"data": data, "chat_id": CHAT, "id": str(mid)})
+
+
+async def test_a_proposal_goes_out_with_da_ne_buttons(hass) -> None:
+    add_bot(hass)
+    orch = FakeOrchestrator("Jako je svetlo.")
+    orch.reply.data = {"proposal": dict(PROPOSAL)}
+    chat, rt = make(hass, orch=orch)
+    await chat.on_event(ev())
+    (_, call), *_ = rt.gateway.calls
+    assert (call.domain, call.service) == ("telegram_bot", "send_message")
+    assert call.data["inline_keyboard"] == ["Da:/hga_da", "Ne:/hga_ne"]
+    assert call.data["message"].endswith("Odgovori da ili ne.")
+    assert "target" not in call.data
+
+
+async def test_when_buttons_fail_the_plain_message_still_goes_out(hass) -> None:
+    add_bot(hass)
+    orch = FakeOrchestrator("Jako je svetlo.")
+    orch.reply.data = {"proposal": dict(PROPOSAL)}
+    gw = FakeGateway()
+    chat, _rt = make(hass, gateway=gw, orch=orch)
+    real = gw.async_execute
+
+    async def flaky(ident: Any, call: Any, **kw: Any) -> Any:
+        res = await real(ident, call, **kw)
+        if call.domain == "telegram_bot":
+            res.ok = False
+            res.detail = "refused"
+        return res
+
+    gw.async_execute = flaky  # type: ignore[method-assign]
+    await chat.on_event(ev())
+    assert [c.domain for _, c in gw.calls] == ["telegram_bot", "notify"]
+
+
+async def test_the_da_button_runs_the_step_and_the_ne_button_drops_it(hass) -> None:
+    add_bot(hass)
+    chat, rt = make(hass)
+    chat.confirm.add(dict(PROPOSAL))
+    await chat.on_event(press("/hga_da"))
+    domains = [(c.domain, c.service) for _, c in rt.gateway.calls]
+    assert domains[0] == ("light", "turn_off")
+    chat.confirm.add(dict(PROPOSAL))
+    before = len(rt.gateway.calls)
+    await chat.on_event(press("/hga_ne", mid=51))
+    assert [c.domain for _, c in rt.gateway.calls[before:]] == ["notify"]
+
+
+async def test_a_button_with_nothing_waiting_says_it_expired(hass) -> None:
+    add_bot(hass)
+    chat, rt = make(hass)
+    await chat.on_event(press("/hga_da"))
+    (_, call), *_ = rt.gateway.calls
+    assert "istekao" in call.data["message"]
+    assert [c.domain for _, c in rt.gateway.calls] == ["notify"]
+
+
+async def test_a_button_from_another_chat_is_ignored(hass) -> None:
+    add_bot(hass)
+    chat, rt = make(hass)
+    chat.confirm.add(dict(PROPOSAL))
+    await chat.on_event(
+        Event("telegram_callback", {"data": "/hga_da", "chat_id": 999, "id": "1"})
+    )
+    assert rt.gateway.calls == []
+    assert chat.confirm.waiting()

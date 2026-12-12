@@ -41,7 +41,9 @@ if TYPE_CHECKING:
 LOGGER = logging.getLogger(__name__)
 
 IDENTITY = AgentIdentity("telegram", PermissionLevel.RECOMMENDATION)
-EVENTS = ("telegram_text", "telegram_command")
+EVENTS = ("telegram_text", "telegram_command", "telegram_callback")
+BUTTON_YES = "/hga_da"
+BUTTON_NO = "/hga_ne"
 MAX_IN = 300
 ASK = "Da li da to uradim? Odgovori da ili ne."
 MAX_OUT = 480  # the Tool Gateway refuses a text field over 500 characters
@@ -148,6 +150,9 @@ class TelegramChat:
             self._rt.audit.record("telegram_rate_limited")
             return None
         self._times.append(now)
+        pressed = data.get("data")
+        if pressed in (BUTTON_YES, BUTTON_NO):
+            return pressed.lstrip("/")
         cmd = data.get("command")
         if isinstance(cmd, str) and cmd.startswith("/"):
             text: Any = cmd + " " + " ".join(str(a) for a in data.get("args") or [])
@@ -177,6 +182,10 @@ class TelegramChat:
 
     async def answer(self, text: str) -> tuple[str, bool]:
         """Return (answer, already_in_a_human_voice) for one sentence."""
+        if text in ("hga_da", "hga_ne"):  # a button, not a typed word
+            if not self.confirm.waiting():
+                return "Taj predlog je istekao ili je već obrađen.", False
+            return await self.confirm.decide("yes" if text == "hga_da" else "no"), False
         decision = self.confirm.answer_of(text)
         if decision is not None:
             return await self.confirm.decide(decision), False
@@ -264,17 +273,38 @@ class TelegramChat:
         if entity is None:
             self.last_error = why
             return
-        res = await self._rt.gateway.async_execute(
-            IDENTITY,
-            ToolCall(
-                "notify",
-                "send_message",
-                [entity],
-                {"message": answer},
-                task_id=new_task_id(),
-                reason="telegram reply",
-            ),
-        )
+        res = None
+        if self.confirm.take_fresh():
+            res = await self._rt.gateway.async_execute(
+                IDENTITY,
+                ToolCall(
+                    "telegram_bot",
+                    "send_message",
+                    [],
+                    {
+                        "message": answer,
+                        "inline_keyboard": [f"Da:{BUTTON_YES}", f"Ne:{BUTTON_NO}"],
+                    },
+                    task_id=new_task_id(),
+                    reason="telegram proposal with buttons",
+                ),
+            )
+            if not res.ok:  # buttons not possible: the typed da/ne still works
+                self._rt.audit.record(
+                    "telegram_buttons_failed", why=str(res.detail)[:100]
+                )
+        if res is None or not res.ok:
+            res = await self._rt.gateway.async_execute(
+                IDENTITY,
+                ToolCall(
+                    "notify",
+                    "send_message",
+                    [entity],
+                    {"message": answer},
+                    task_id=new_task_id(),
+                    reason="telegram reply",
+                ),
+            )
         if res.ok:
             self.handled += 1
             self.last_error = None

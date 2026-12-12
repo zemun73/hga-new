@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- HGA NEW 3.46.1-hganew.80: Da/Ne dugmad ispod predloga u Telegramu. Novo Gateway pravilo `telegram_bot.send_message` (nivo preporuke, nizak rizik; samo poruka, ništa drugo), odobreno od korisnika. Pritisak na dugme (`telegram_callback`, samo dozvoljeni chat) radi isto što i ukucano "da"/"ne". Ako dugmad ne mogu da se pošalju, ide obična poruka, a kucanje i dalje radi.
+
 - HGA NEW 3.46.1-hganew.79: da/ne u Telegramu. Kad mozak u Telegramu predloži korak (upaliti lampu, ugasiti svetla, prečišćivač, ovlaživač), pita "Da li da to uradim?" i izvršava samo na tvoje "da", kroz Gateway (identitet situation, domeni light/fan/humidifier). "Ne" ili 10 minuta tišine odbacuje predlog; jedan predlog čeka odjednom; pri uključenom odsustvu nema predloga. Grejanje/klima i prekidač odsustva se ne pokreću.
 
 - HGA NEW .78: the fault watch ignores the PC (it is switched off every night), so it is never reported as a fault.

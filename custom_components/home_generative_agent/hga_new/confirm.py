@@ -38,16 +38,23 @@ class Confirmations:
         self._pending: dict[str, Any] | None = None
         self._at = 0.0
         self.decided: dict[str, int] = {"yes": 0, "no": 0, "expired": 0}
+        self._fresh = False
 
     def add(self, proposal: dict[str, Any]) -> None:
         """Keep a proposal; it replaces an older one that nobody answered."""
         self._pending = proposal
         self._at = self._clock()
+        self._fresh = True
         self._rt.audit.record(
             "confirm_proposed",
             agent=proposal.get("agent"),
             summary=str(proposal.get("summary"))[:120],
         )
+
+    def take_fresh(self) -> bool:
+        """Return True once for a proposal just added (it gets buttons)."""
+        fresh, self._fresh = self._fresh and self._pending is not None, False
+        return fresh
 
     def waiting(self) -> bool:
         """Return whether a proposal is still waiting (and drop a stale one)."""
