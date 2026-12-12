@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+
+- HGA NEW 3.46.1-hganew.82: udaljenost od kuće. Mozak meri km do zone home iz GPS-a osobe (`insight.distance_km` u statusu), odgovara na "koliko sam daleko od kuće" i javlja jednom kad se približiš na manje od 10 km dok je odsustvo uključeno (predlog: isključi ga na tabli). Ništa ne pokreće.
 - HGA NEW 3.46.1-hganew.81: modul insight (samo čita i javlja u Telegramu, ništa ne prebacuje). 1) Niko nije kod kuće 45 min a odsustvo nije uključeno → poruka "uključi na tabli" (i obrnuto, ako je neko kod kuće a odsustvo je uključeno); mozak ne sme sam da prebaci prekidač. 2) Lampa koju sam pališ/gasiš (app, glas) u isto vreme 5 od 14 dana → jedna poruka o navici, bez pravljenja automatizacije. 3) Dnevni izveštaj dobija blok Potrošnja (kWh od prošlog izveštaja, najveći potrošači, potrošnja dok niko nije kod kuće). Situacioni agent: napomena o odsustvu i uz "mrak je"/"blešti mi", nove fraze. Status ključ `insight`.
 
 - HGA NEW 3.46.1-hganew.80: Da/Ne dugmad ispod predloga u Telegramu. Novo Gateway pravilo `telegram_bot.send_message` (nivo preporuke, nizak rizik; samo poruka, ništa drugo), odobreno od korisnika. Pritisak na dugme (`telegram_callback`, samo dozvoljeni chat) radi isto što i ukucano "da"/"ne". Ako dugmad ne mogu da se pošalju, ide obična poruka, a kucanje i dalje radi.

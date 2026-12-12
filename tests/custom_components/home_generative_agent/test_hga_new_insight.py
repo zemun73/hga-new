@@ -137,3 +137,33 @@ async def test_dark_and_bright_mention_away() -> None:
     assert "Odsustvo je uključeno" in r.text
     assert "proposal" not in r.data
     assert ExecutionOutcome.EXECUTED
+
+
+async def test_coming_within_10_km_while_away_is_told_once(hass) -> None:
+    add_bot(hass)
+    hass.config.latitude, hass.config.longitude = 44.0, 20.0
+    hass.states.async_set("zone.home", "0", {"latitude": 44.0, "longitude": 20.0})
+    hass.states.async_set("input_boolean.rezim_odsustva", "on")
+    hass.states.async_set("person.a", "not_home", {"latitude": 44.5, "longitude": 20.0})
+    ins, gw = make(hass)
+    await ins.check_approach(at(), clock=1.0)
+    assert ins.distance_km is not None
+    assert 50 < ins.distance_km < 60
+    assert gw.calls == []
+    hass.states.async_set(
+        "person.a", "not_home", {"latitude": 44.05, "longitude": 20.0}
+    )
+    await ins.check_approach(at(), clock=400.0)
+    assert "Približavaš se" in gw.calls[0][1].data["message"]
+    await ins.check_approach(at(), clock=800.0)
+    assert len(gw.calls) == 1
+
+
+async def test_the_distance_question_is_answered_without_acting(hass) -> None:
+    hass.config.latitude, hass.config.longitude = 44.0, 20.0
+    hass.states.async_set("zone.home", "0", {"latitude": 44.0, "longitude": 20.0})
+    hass.states.async_set("person.a", "not_home", {"latitude": 44.5, "longitude": 20.0})
+    ag = SituationAgent(hass, lambda: None, lambda: None)
+    r = await ag.run("koliko sam daleko od kuce")
+    assert "km od kuće" in r.text
+    assert r.data["acted"] is False

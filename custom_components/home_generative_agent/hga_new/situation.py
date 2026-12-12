@@ -15,6 +15,8 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.util.location import distance as _distance_m
+
 from .music.models import fold
 from .orchestrator import BrainReply
 
@@ -56,6 +58,10 @@ _PATTERNS: dict[str, re.Pattern[str]] = {
     "left_on": re.compile(
         r"\b(jesam li ostavio|sta je upaljeno|da li je nesto upaljeno|"
         r"ostavio sam upaljeno)\b"
+    ),
+    "distance": re.compile(
+        r"\b(koliko sam (daleko|udaljen)|koliko km (sam )?(od kuce|daleko)|"
+        r"koliko sam od kuce)\b"
     ),
     "leaving": re.compile(
         r"\b(odlazim|izlazim|krecem na posao|idem na posao|idem od kuce|"
@@ -99,6 +105,11 @@ def _step(
     }
 
 
+def _meters(hass: Any, lat: float, lon: float) -> float | None:
+    """Return the metres from the configured home to a point."""
+    return _distance_m(hass.config.latitude, hass.config.longitude, lat, lon)
+
+
 class SituationAgent:
     """Turn "mi je hladno" into a checked conclusion; read-only."""
 
@@ -130,6 +141,7 @@ class SituationAgent:
             "bright": self._bright,
             "left_on": self._left_on,
             "leaving": self._leaving,
+            "distance": self._distance,
         }
         needs_env = kind in {"cold", "hot", "stuffy", "dry"}
         if needs_env and env is None:
@@ -297,6 +309,21 @@ class SituationAgent:
             f"Upaljena svetla: {', '.join(lights)}. "
             "Predlog: ugasiti ih. Nisam ništa pokrenuo."
         )
+
+    def _distance(self, _env: Any) -> str:
+        for p in self._hass.states.async_all("person"):
+            lat, lon = p.attributes.get("latitude"), p.attributes.get("longitude")
+            if lat is None or lon is None:
+                continue
+            if p.state == "home":
+                return "Kod kuće si. Nisam ništa pokrenuo."
+            meters = _meters(self._hass, lat, lon)
+            if meters is not None:
+                return (
+                    f"Udaljen si oko {meters / 1000:.1f} km od kuće. "
+                    "Nisam ništa pokrenuo."
+                )
+        return "Nemam GPS lokaciju telefona, pa ne mogu da izmerim udaljenost."
 
     def _leaving(self, _env: Any) -> str:
         lights = self._on_now()

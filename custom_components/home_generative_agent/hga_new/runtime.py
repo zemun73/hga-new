@@ -924,6 +924,7 @@ async def _start_insight(
         try:
             now = dt_util.now()
             await insight.check_presence(now)
+            await insight.check_approach(now)
             await insight.check_habits(now)
         except Exception:
             LOGGER.exception("insight failed")

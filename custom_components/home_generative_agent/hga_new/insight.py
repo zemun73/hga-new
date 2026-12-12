@@ -22,6 +22,7 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.helpers.storage import Store
+from homeassistant.util.location import distance as _distance_m
 
 from .report import MAX_CHARS, telegram_notifier
 from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id
@@ -48,6 +49,7 @@ HABIT_SPREAD_H = 1
 KEEP_DAYS = 21
 SKIP_LIGHTS = ("wiz_", "indicator")
 STANDBY_W = 20.0
+NEAR_KM = 10.0  # coming closer than this is told once
 MAX_LISTED = 3
 
 
@@ -65,6 +67,7 @@ class Insight:
         self._last_sent: dict[str, float] = {}
         self.last_error: str | None = None
         self.sent = 0
+        self.distance_km: float | None = None
 
     async def async_load(self) -> None:
         """Load the stored habits and the energy snapshot."""
@@ -81,6 +84,7 @@ class Insight:
             "habits_tracked": len(self.state["habits"]),
             "habits_told": len(self.state["told"]),
             "energy_sensors": len(self._energy_now()),
+            "distance_km": self.distance_km,
             "messages_sent": self.sent,
             "last_error": self.last_error,
         }
@@ -119,6 +123,45 @@ class Insight:
             for p in self._hass.states.async_all("person")
             if p.state not in {"unavailable", "unknown"}
         ]
+
+    def _meters(self, lat: float, lon: float) -> float | None:
+        return _distance_m(
+            self._hass.config.latitude, self._hass.config.longitude, lat, lon
+        )
+
+    def measure_distance(self) -> float | None:
+        """Return the km from home of the nearest person (None when unknown)."""
+        best: float | None = None
+        for p in self._people():
+            lat, lon = p.attributes.get("latitude"), p.attributes.get("longitude")
+            if lat is None or lon is None:
+                continue
+            meters = self._meters(lat, lon)
+            if meters is None:
+                continue
+            km = meters / 1000.0
+            best = km if best is None else min(best, km)
+        return None if best is None else round(best, 1)
+
+    async def check_approach(self, now: datetime, clock: float | None = None) -> None:
+        """Tell once when you come closer than 10 km while away is on."""
+        t = time.monotonic() if clock is None else clock
+        before, self.distance_km = self.distance_km, self.measure_distance()
+        away = self._hass.states.get(AWAY_SWITCH)
+        if (
+            self.distance_km is not None
+            and before is not None
+            and before > NEAR_KM >= self.distance_km
+            and away is not None
+            and away.state == "on"
+            and t - self._last_sent.get("near", -COOLDOWN_S) >= COOLDOWN_S
+        ):
+            text = (
+                f"Približavaš se kući ({self.distance_km:g} km). Režim odsustva je "
+                "uključen. Predlog: isključi ga na tabli kad stigneš ili ranije."
+            )
+            if await self._tell("near", text, now):
+                self._last_sent["near"] = t
 
     async def check_presence(self, now: datetime, clock: float | None = None) -> None:
         """Suggest the away switch (or its release); runs every few minutes."""
