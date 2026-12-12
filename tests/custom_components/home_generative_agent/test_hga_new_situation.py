@@ -19,7 +19,9 @@ def make(env: Any = None, lights: Any = None, on: tuple[str, ...] = ()) -> Any:
         SimpleNamespace(state="on", attributes={"friendly_name": n}, entity_id=n)
         for n in on
     ]
-    hass = SimpleNamespace(states=SimpleNamespace(async_all=lambda _domain: states))
+    hass = SimpleNamespace(
+        states=SimpleNamespace(async_all=lambda _domain: states, get=lambda _e: None)
+    )
     return SituationAgent(hass, lambda: env, lambda: lights)  # type: ignore[arg-type]
 
 

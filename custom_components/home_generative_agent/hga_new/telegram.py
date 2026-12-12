@@ -26,6 +26,7 @@ from homeassistant.util import dt as dt_util
 
 from . import refs
 from .chat import ChatAgent
+from .confirm import Confirmations
 from .gateway.audit import redact_text
 from .model_router import TaskProfile
 from .music.models import fold
@@ -42,6 +43,7 @@ LOGGER = logging.getLogger(__name__)
 IDENTITY = AgentIdentity("telegram", PermissionLevel.RECOMMENDATION)
 EVENTS = ("telegram_text", "telegram_command")
 MAX_IN = 300
+ASK = "Da li da to uradim? Odgovori da ili ne."
 MAX_OUT = 480  # the Tool Gateway refuses a text field over 500 characters
 MAX_PER_MINUTE = 10
 WINDOW_S = 60
@@ -101,6 +103,7 @@ class TelegramChat:
         self.last_error: str | None = None
         self.humanize = True
         self.chat = ChatAgent(runtime)
+        self.confirm = Confirmations(runtime)
         self.humanized = 0
 
     def why_not(self) -> str | None:
@@ -174,6 +177,9 @@ class TelegramChat:
 
     async def answer(self, text: str) -> tuple[str, bool]:
         """Return (answer, already_in_a_human_voice) for one sentence."""
+        decision = self.confirm.answer_of(text)
+        if decision is not None:
+            return await self.confirm.decide(decision), False
         done = self._command(fold(text).split(" ")[0])
         if done is not None:
             return done, False
@@ -181,7 +187,12 @@ class TelegramChat:
         if orch is not None:
             reply = await orch.handle_request(text, source="telegram")
             if reply.handled:
-                return reply.text or "Gotovo.", False
+                out = reply.text or "Gotovo."
+                proposal = (getattr(reply, "data", None) or {}).get("proposal")
+                if proposal:
+                    self.confirm.add(proposal)
+                    out = f"{out.replace(' Nisam ništa pokrenuo.', '')} {ASK}"
+                return out, False
         # no agent owns it: talk, from the brain's own facts (never acting)
         return await self.chat.reply(text), True
 

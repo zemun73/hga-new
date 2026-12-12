@@ -72,6 +72,28 @@ def _num(value: float | None, unit: str) -> str | None:
     return f"{value:g} {unit}" if value is not None else None
 
 
+PURIFIER = "fan.zhimi_mb5_e4cb_air_purifier"
+HUMIDIFIER = "humidifier.deerma_jsq2w_fd7c_humidifier"
+
+
+def _step(
+    domain: str,
+    service: str,
+    entity_ids: list[str],
+    summary: str,
+    data: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Return one proposed Gateway call (waits for a yes in Telegram)."""
+    return {
+        "agent": "situation",
+        "domain": domain,
+        "service": service,
+        "entity_ids": entity_ids,
+        "data": data or {},
+        "summary": summary,
+    }
+
+
 class SituationAgent:
     """Turn "mi je hladno" into a checked conclusion; read-only."""
 
@@ -108,11 +130,70 @@ class SituationAgent:
         if needs_env and env is None:
             return BrainReply(handled=True, text="Još nemam očitavanje sobe.", ok=False)
         text_out = handlers[kind](env)
-        if needs_env and getattr(env, "away", False):
+        away = bool(getattr(env, "away", False))
+        if needs_env and away:
             text_out = f"{text_out} {AWAY_NOTE}"
-        return BrainReply(
-            handled=True, text=text_out, data={"situation": kind, "acted": False}
-        )
+        data: dict[str, Any] = {"situation": kind, "acted": False}
+        proposal = None if away else self._proposal(kind, env)
+        if proposal:
+            data["proposal"] = proposal
+        return BrainReply(handled=True, text=text_out, data=data)
+
+    def _proposal(self, kind: str, env: Any) -> dict[str, Any] | None:
+        """Return the one step to offer for a yes, or None (never run here)."""
+        if kind == "stuffy":
+            pm = getattr(env, "pm25", None)
+            if pm is not None and pm > BAD_AIR and self._known(PURIFIER):
+                return _step("fan", "turn_on", [PURIFIER], "prečišćivač je pokrenut")
+        elif kind == "dry":
+            h = getattr(env, "humidity", None)
+            if h is not None and h < DRY_BELOW and self._known(HUMIDIFIER):
+                return _step(
+                    "humidifier", "turn_on", [HUMIDIFIER], "ovlaživač je upaljen"
+                )
+        elif kind in {"dark", "bright"}:
+            return self._light_step(kind)
+        elif kind == "left_on":
+            on = [
+                s.entity_id
+                for s in self._hass.states.async_all("light")
+                if s.state == "on"
+            ]
+            if on:
+                return _step("light", "turn_off", on, "upaljena svetla su ugašena")
+        return None
+
+    def _light_step(self, kind: str) -> dict[str, Any] | None:
+        d = self._lights()
+        if d is None or d.lux is None:
+            return None
+        if kind == "dark" and d.lux < DARK_BELOW:
+            off = [
+                x["entity"]
+                for x in d.lamps
+                if x.get("entity") and x.get("state") == "off"
+            ]
+            if off:
+                return _step(
+                    "light",
+                    "turn_on",
+                    off[:1],
+                    "lampa je upaljena",
+                    {"brightness_pct": 40},
+                )
+        if kind == "bright" and d.lux > BRIGHT_ABOVE:
+            on = [
+                x["entity"]
+                for x in d.lamps
+                if x.get("entity") and x.get("state") == "on"
+            ]
+            if on:
+                return _step("light", "turn_off", on, "lampa je ugašena")
+        return None
+
+    def _known(self, entity_id: str) -> bool:
+        st = self._hass.states.get(entity_id)
+        return st is not None and st.state not in {"unavailable", "unknown"}
 
     @staticmethod
     def _cold(env: Any) -> str:

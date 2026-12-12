@@ -974,6 +974,12 @@ def _build_registry() -> AgentRegistry:
         description="deterministic rules over entity states (shadow, no model)",
     )
     reg.register(
+        "situation",
+        control,
+        domains={"light", "fan", "humidifier"},
+        description="one proposed step, run only after your yes in Telegram",
+    )
+    reg.register(
         "lights",
         control,
         domains={"light"},

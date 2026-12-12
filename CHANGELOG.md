@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- HGA NEW 3.46.1-hganew.79: da/ne u Telegramu. Kad mozak u Telegramu predloži korak (upaliti lampu, ugasiti svetla, prečišćivač, ovlaživač), pita "Da li da to uradim?" i izvršava samo na tvoje "da", kroz Gateway (identitet situation, domeni light/fan/humidifier). "Ne" ili 10 minuta tišine odbacuje predlog; jedan predlog čeka odjednom; pri uključenom odsustvu nema predloga. Grejanje/klima i prekidač odsustva se ne pokreću.
+
 - HGA NEW .78: the fault watch ignores the PC (it is switched off every night), so it is never reported as a fault.
 
 - HGA NEW .77: fault watch. Every 15 minutes the brain looks for devices whose entities are (nearly) all unavailable; one that stays down for an hour is reported once on Telegram and reported again when it is back. After Home Assistant itself was updated it sends one short check (version change, brain status, devices down). No messages between 23:00 and 07:00. Phones, music players and TVs are ignored; entities Home Assistant only remembers are not faults. Read-only: it only sends through the Tool Gateway. Status key `fault_watch`.
