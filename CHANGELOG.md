@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- HGA NEW 3.46.1-hganew.81: modul insight (samo čita i javlja u Telegramu, ništa ne prebacuje). 1) Niko nije kod kuće 45 min a odsustvo nije uključeno → poruka "uključi na tabli" (i obrnuto, ako je neko kod kuće a odsustvo je uključeno); mozak ne sme sam da prebaci prekidač. 2) Lampa koju sam pališ/gasiš (app, glas) u isto vreme 5 od 14 dana → jedna poruka o navici, bez pravljenja automatizacije. 3) Dnevni izveštaj dobija blok Potrošnja (kWh od prošlog izveštaja, najveći potrošači, potrošnja dok niko nije kod kuće). Situacioni agent: napomena o odsustvu i uz "mrak je"/"blešti mi", nove fraze. Status ključ `insight`.
+
 - HGA NEW 3.46.1-hganew.80: Da/Ne dugmad ispod predloga u Telegramu. Novo Gateway pravilo `telegram_bot.send_message` (nivo preporuke, nizak rizik; samo poruka, ništa drugo), odobreno od korisnika. Pritisak na dugme (`telegram_callback`, samo dozvoljeni chat) radi isto što i ukucano "da"/"ne". Ako dugmad ne mogu da se pošalju, ide obična poruka, a kucanje i dalje radi.
 
 - HGA NEW 3.46.1-hganew.79: da/ne u Telegramu. Kad mozak u Telegramu predloži korak (upaliti lampu, ugasiti svetla, prečišćivač, ovlaživač), pita "Da li da to uradim?" i izvršava samo na tvoje "da", kroz Gateway (identitet situation, domeni light/fan/humidifier). "Ne" ili 10 minuta tišine odbacuje predlog; jedan predlog čeka odjednom; pri uključenom odsustvu nema predloga. Grejanje/klima i prekidač odsustva se ne pokreću.

@@ -97,6 +97,7 @@ from .health import HealthSupervisor, Readiness
 from .health.components import build_checks
 from .iceman import IcemanAgent, IcemanResult, IcemanTask, OpenCodeClient
 from .iceman.probe import PROBE_MAX_MODELS, probe_models
+from .insight import Insight
 from .logfilter import install_log_redaction
 from .logic import LogicEngine, automations_for
 from .logic.climate import CLIMATE, INDOOR, ClimateShadow, seed_climate_knowledge
@@ -183,6 +184,7 @@ class HgaNewRuntime:
     news: NewsAgent | None = None
     reporter: DailyReporter | None = None
     watch: FaultWatch | None = None
+    insight: Insight | None = None
     night: NightMode | None = None
     away: AwayLights | None = None
     telegram: TelegramChat | None = None
@@ -291,6 +293,7 @@ class HgaNewRuntime:
             ),
             "daily_report": self.reporter.status() if self.reporter else None,
             "fault_watch": self.watch.status() if self.watch else None,
+            "insight": self.insight.status() if self.insight else None,
             "night": self.night.status() if self.night else None,
             "away_lights": self.away.status() if self.away else None,
             "telegram": self.telegram.status() if self.telegram else None,
@@ -522,6 +525,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
     _start_shadow(hass, entry, runtime, saved.get("shadow_modes"))
     await _start_report(hass, entry, runtime)
     await _start_watch(hass, entry, runtime)
+    await _start_insight(hass, entry, runtime)
     await _start_night(hass, entry, runtime)
     await _start_away(hass, entry, runtime)
     _start_telegram(hass, entry, runtime)
@@ -884,6 +888,53 @@ async def _start_watch(
         cancel.append(async_call_later(hass, START_GRACE_S, scan))
         cancel.append(
             async_track_time_interval(hass, scan, timedelta(seconds=INTERVAL_S))
+        )
+
+    if hass.state is CoreState.running:
+        begin()
+    else:
+        entry.async_on_unload(
+            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, begin)
+        )
+
+
+async def _start_insight(
+    hass: HomeAssistant, entry: ConfigEntry, runtime: HgaNewRuntime
+) -> None:
+    """Presence suggestions, habit notes and the energy summary (read-only)."""
+    insight = Insight(hass, runtime)
+    await insight.async_load()
+    runtime.insight = insight
+
+    @callback
+    def _changed(event: Event) -> None:
+        old, new = event.data.get("old_state"), event.data.get("new_state")
+        ctx = getattr(new, "context", None)
+        insight.on_light(
+            event.data.get("entity_id", ""),
+            old.state if old else None,
+            new.state if new else None,
+            by_user=bool(ctx and ctx.user_id),
+            now=dt_util.now(),
+        )
+
+    entry.async_on_unload(hass.bus.async_listen(EVENT_STATE_CHANGED, _changed))
+
+    async def tick(*_: Any) -> None:
+        try:
+            now = dt_util.now()
+            await insight.check_presence(now)
+            await insight.check_habits(now)
+        except Exception:
+            LOGGER.exception("insight failed")
+        runtime.notify()
+
+    @callback
+    def begin(*_: Any) -> None:
+        cancel = async_track_time_interval(hass, tick, timedelta(minutes=5))
+        entry.async_on_unload(cancel)
+        entry.async_on_unload(
+            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, lambda *_: cancel())
         )
 
     if hass.state is CoreState.running:

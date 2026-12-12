@@ -89,6 +89,7 @@ class Facts:
     incidents_open_now: int = 0
     unhealthy: list[str] = field(default_factory=list)
     broken_refs: list[str] = field(default_factory=list)
+    energy: list[str] = field(default_factory=list)
     next_step: str | None = None
     sources_missing: list[str] = field(default_factory=list)
 
@@ -272,6 +273,11 @@ def compose(f: Facts, listed: int = _MAX_LISTED) -> str:  # noqa: PLR0912
         "💾 Memory:\n" + block(["• " + m.removeprefix("• ") for m in mem], NOTHING),
         "⚙️ Aktivnosti:\n" + block(["• " + x for x in act], NOTHING),
         "⚠️ Problemi:\n" + block(prob, "Nema zabeleženih problema."),
+        *(
+            ["🔌 Potrošnja:\n" + "\n".join(f"• {x}" for x in f.energy)]
+            if f.energy
+            else []
+        ),
         "➡️ Sutra:\n" + (f.next_step or "Nema novog predloga."),
     ]
     return "\n\n".join(parts)
@@ -326,7 +332,7 @@ class DailyReporter:
         """Collect the facts for the last 24 h from the live components."""
         rt = self._rt
         everything = rt.audit.records(limit=5000)
-        return collect(
+        facts = collect(
             everything,
             rt.memory.peek() if rt.memory is not None else None,
             rt.health.report() if rt.health is not None else None,
@@ -336,6 +342,10 @@ class DailyReporter:
             all_rows=everything,
             broken_refs=refs.scan(self._hass),
         )
+        insight = getattr(rt, "insight", None)
+        if insight is not None:
+            facts.energy = insight.energy_lines()
+        return facts
 
     def preview(self, now: datetime) -> str:
         """Return the text the next report would have (sends nothing)."""
@@ -377,6 +387,9 @@ class DailyReporter:
                 return self._failed(now, f"{res.outcome.value}: {res.detail}"[:200])
             self.state.update(last_sent=today, last_sent_at=now.isoformat())
             self.state.pop("last_error", None)
+            insight = getattr(self._rt, "insight", None)
+            if insight is not None:
+                insight.commit_energy(today)
             self._save()
             self._rt.audit.record("daily_report_sent", day=today, chars=len(text))
             return {"sent": True, "chars": len(text)}

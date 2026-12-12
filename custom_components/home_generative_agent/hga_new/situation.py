@@ -32,18 +32,23 @@ BRIGHT_ABOVE = 40.0
 AWAY_NOTE = "Odsustvo je uključeno, pa motor sada ne reaguje na sobu."
 
 _PATTERNS: dict[str, re.Pattern[str]] = {
-    "cold": re.compile(r"\b(hladno mi je|hladno je|zebem|smrzavam( se)?|mrzne me)\b"),
+    "cold": re.compile(
+        r"\b(hladno mi je|hladno je|zima mi je|ledeno je|zebem|"
+        r"smrzavam( se)?|mrzne me)\b"
+    ),
     "hot": re.compile(
-        r"\b(vruce mi je|toplo mi je|prevruce( je)?|pece me|znojim se)\b"
+        r"\b(vruce mi je|toplo mi je|prevruce( je)?|vruce je|pece me|znojim se)\b"
     ),
     "stuffy": re.compile(
-        r"\b(zagusljivo|smrdi|zadah|kijam|kasljem|tesko mi je disati)\b"
+        r"\b(zagusljivo|vazduh je lose|vazduh je los|smrdi|zadah|kijam|kasljem|"
+        r"tesko mi je disati)\b"
     ),
     "dry": re.compile(
         r"\b(suvo mi je|suvo je|suv vazduh|suvo grlo|grlo me (skrebe|sece))\b"
     ),
     "dark": re.compile(
-        r"\b(mrak je|mracno je|tamno je|ne vidim (nista|dobro)|slabo vidim)\b"
+        r"\b(mrak je|mracno je|tamno je|ne vidim (nista|dobro)|slabo vidim|"
+        r"nista se ne vidi)\b"
     ),
     "bright": re.compile(
         r"\b(blesti|presvetlo|previse svetla|jako svetlo|svetlo mi smeta)\b"
@@ -131,7 +136,7 @@ class SituationAgent:
             return BrainReply(handled=True, text="Još nemam očitavanje sobe.", ok=False)
         text_out = handlers[kind](env)
         away = bool(getattr(env, "away", False))
-        if needs_env and away:
+        if (needs_env or kind in {"dark", "bright"}) and away:
             text_out = f"{text_out} {AWAY_NOTE}"
         data: dict[str, Any] = {"situation": kind, "acted": False}
         proposal = None if away else self._proposal(kind, env)
