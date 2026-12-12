@@ -141,6 +141,7 @@ from .orchestrator import (
 )
 from .planning import Planner, TrendTracker
 from .report import REPORT_HOUR, RETRY_S, DailyReporter
+from .situation import SituationAgent
 from .tasks import Incident, IncidentManager, Task, TaskEngine
 from .telegram import EVENTS as TELEGRAM_EVENTS
 from .telegram import TelegramChat
@@ -1165,6 +1166,23 @@ def _start_orchestrator(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
             lambda t: runtime.lights is not None and is_light_question(t),
             run_lights,
             priority=30,
+        )
+    )
+
+    situation = SituationAgent(
+        hass,
+        lambda: runtime.environment.last if runtime.environment else None,
+        lambda: runtime.lights.last if runtime.lights else None,
+    )
+    orch.register(
+        AgentSpec(
+            "situation",
+            PermissionLevel.READ_ONLY,
+            "Situations: 'hladno mi je', 'mrak je' become a checked conclusion "
+            "and a proposed step (answers only, never acts).",
+            situation.wants,
+            situation.run,
+            priority=35,
         )
     )
 

@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- HGA NEW .76: new read-only agent `situation`. A sentence about you ("hladno mi je", "smrdi", "suvo mi je", "mrak je", "blešti mi", "jesam li ostavio nešto upaljeno", "odlazim") is checked against what the house measures and answered with a conclusion and the step it would take. It never calls a service: `acted` is always false.
+
 - HGA NEW .75: the quality scorecard (`hga_quality`, part 4) now lists the last 20 sentences nobody understood (`not_understood_examples`), read from the audit trail, so new agents can be written for what is really said. Read-only.
 
 - HGA NEW `3.46.1-hganew.74`: the brain has its own away mode (`hga_new/away.py`), replacing the two old absence automations. On `input_boolean.rezim_odsustva` off to on, at once and through the Tool Gateway: it remembers which lights are on (brightness and colour, stored so a restart does not lose it), switches them all off except the picture light and the kitchen's main light, switches the humidifier off and the purifier too unless PM2.5 is 35 or more, and lets the environment engine hold the 20 °C away temperature immediately. On on to off it puts back the lights that no engine of the brain runs (the lamps and kitchen bulbs come back by their own rules), then releases the holds and lets every engine decide at once. A restore after a restart is not a decision. The old automations are not touched by this release.

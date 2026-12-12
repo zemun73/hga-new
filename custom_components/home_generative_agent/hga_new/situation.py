@@ -1,0 +1,222 @@
+"""
+Situation agent: a sentence about you becomes a conclusion, never an action.
+
+"Hladno mi je", "mrak je", "smrdi" say nothing to do, but they say something
+true: the person is cold, the room is dark, the air is bad. This agent reads
+the sentence as a fact about the person, checks it against what the house
+measures, and answers with the conclusion and the smallest step it *would*
+take. It only reads: nothing here calls a service, so a sentence can never
+switch a device. A later release may let a confirmed step go through the
+Tool Gateway; this one answers.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import TYPE_CHECKING, Any
+
+from .music.models import fold
+from .orchestrator import BrainReply
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from homeassistant.core import HomeAssistant
+
+COLD_BELOW = 22.0
+HOT_ABOVE = 25.0
+DRY_BELOW = 40.0
+BAD_AIR = 35.0
+DARK_BELOW = 10.0
+BRIGHT_ABOVE = 40.0
+AWAY_NOTE = "Odsustvo je uključeno, pa motor sada ne reaguje na sobu."
+
+_PATTERNS: dict[str, re.Pattern[str]] = {
+    "cold": re.compile(r"\b(hladno mi je|hladno je|zebem|smrzavam( se)?|mrzne me)\b"),
+    "hot": re.compile(
+        r"\b(vruce mi je|toplo mi je|prevruce( je)?|pece me|znojim se)\b"
+    ),
+    "stuffy": re.compile(
+        r"\b(zagusljivo|smrdi|zadah|kijam|kasljem|tesko mi je disati)\b"
+    ),
+    "dry": re.compile(
+        r"\b(suvo mi je|suvo je|suv vazduh|suvo grlo|grlo me (skrebe|sece))\b"
+    ),
+    "dark": re.compile(
+        r"\b(mrak je|mracno je|tamno je|ne vidim (nista|dobro)|slabo vidim)\b"
+    ),
+    "bright": re.compile(
+        r"\b(blesti|presvetlo|previse svetla|jako svetlo|svetlo mi smeta)\b"
+    ),
+    "left_on": re.compile(
+        r"\b(jesam li ostavio|sta je upaljeno|da li je nesto upaljeno|"
+        r"ostavio sam upaljeno)\b"
+    ),
+    "leaving": re.compile(
+        r"\b(odlazim|izlazim|krecem na posao|idem na posao|idem od kuce|"
+        r"izasao sam)\b"
+    ),
+}
+
+
+def classify(text: str) -> str | None:
+    """Return the kind of situation a sentence states, or ``None``."""
+    f = fold(text)
+    for kind, pattern in _PATTERNS.items():
+        if pattern.search(f):
+            return kind
+    return None
+
+
+def _num(value: float | None, unit: str) -> str | None:
+    return f"{value:g} {unit}" if value is not None else None
+
+
+class SituationAgent:
+    """Turn "mi je hladno" into a checked conclusion; read-only."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        env_last: Callable[[], Any],
+        lights_last: Callable[[], Any],
+    ) -> None:
+        """``env_last``/``lights_last`` return the engines' latest decisions."""
+        self._hass = hass
+        self._env = env_last
+        self._lights = lights_last
+
+    def wants(self, text: str) -> bool:
+        """Return whether the sentence states a situation."""
+        return classify(text) is not None
+
+    async def run(self, text: str) -> BrainReply:
+        """Answer with the conclusion; ``acted`` is always False."""
+        kind = classify(text) or ""
+        env = self._env()
+        handlers = {
+            "cold": self._cold,
+            "hot": self._hot,
+            "stuffy": self._stuffy,
+            "dry": self._dry,
+            "dark": self._dark,
+            "bright": self._bright,
+            "left_on": self._left_on,
+            "leaving": self._leaving,
+        }
+        needs_env = kind in {"cold", "hot", "stuffy", "dry"}
+        if needs_env and env is None:
+            return BrainReply(handled=True, text="Još nemam očitavanje sobe.", ok=False)
+        text_out = handlers[kind](env)
+        if needs_env and getattr(env, "away", False):
+            text_out = f"{text_out} {AWAY_NOTE}"
+        return BrainReply(
+            handled=True, text=text_out, data={"situation": kind, "acted": False}
+        )
+
+    @staticmethod
+    def _cold(env: Any) -> str:
+        t = env.temperature
+        if t is None:
+            return "Nemam očitavanje temperature, pa ne mogu da proverim."
+        if t < COLD_BELOW:
+            return (
+                f"Zaključak: stvarno je hladno, unutra je {t:g} °C. "
+                "Predlog: podići grejanje za 1 °C. Nisam ništa pokrenuo."
+            )
+        return (
+            f"Zaključak: unutra je {t:g} °C, što je dovoljno toplo. "
+            "Moguće je da je promaja ili ti je hladno iz drugog razloga. "
+            "Predlog: proveri prozore. Nisam ništa pokrenuo."
+        )
+
+    @staticmethod
+    def _hot(env: Any) -> str:
+        t = env.temperature
+        if t is None:
+            return "Nemam očitavanje temperature, pa ne mogu da proverim."
+        if t > HOT_ABOVE:
+            return (
+                f"Zaključak: stvarno je toplo, unutra je {t:g} °C. "
+                "Predlog: spustiti grejanje ili provetriti. Nisam ništa pokrenuo."
+            )
+        return f"Zaključak: unutra je {t:g} °C, što nije toplo. Nisam ništa pokrenuo."
+
+    @staticmethod
+    def _stuffy(env: Any) -> str:
+        parts = [
+            _num(env.pm25, "µg/m³ PM2.5"),
+            _num(env.temperature, "°C"),
+            _num(env.humidity, "% vlažnosti"),
+        ]
+        facts = ", ".join(p for p in parts if p) or "nema očitavanja"
+        if env.pm25 is not None and env.pm25 > BAD_AIR:
+            return (
+                f"Zaključak: vazduh je loš ({facts}). "
+                "Predlog: pokrenuti prečišćivač. Nisam ništa pokrenuo."
+            )
+        return (
+            f"Zaključak: vazduh po merenju nije loš ({facts}). "
+            "Možda je stajao, pa pomaže provetravanje. Nisam ništa pokrenuo."
+        )
+
+    @staticmethod
+    def _dry(env: Any) -> str:
+        h = env.humidity
+        if h is None:
+            return "Nemam očitavanje vlažnosti, pa ne mogu da proverim."
+        if h < DRY_BELOW:
+            return (
+                f"Zaključak: vazduh je zaista suv, vlažnost je {h:g} %. "
+                "Predlog: pokrenuti ovlaživač. Nisam ništa pokrenuo."
+            )
+        return f"Zaključak: vlažnost je {h:g} %, što je u redu. Nisam ništa pokrenuo."
+
+    def _dark(self, _env: Any) -> str:
+        d = self._lights()
+        if d is None or d.lux is None:
+            return "Nemam očitavanje osvetljenosti, pa ne mogu da proverim."
+        lamps_off = [x for x in d.lamps if x.get("state") == "off"]
+        if d.lux < DARK_BELOW and lamps_off:
+            return (
+                f"Zaključak: stvarno je mračno ({d.lux:g} lx), a lampe su ugašene. "
+                "Predlog: upaliti lampu. Nisam ništa pokrenuo."
+            )
+        return f"Zaključak: osvetljenost je {d.lux:g} lx. Nisam ništa pokrenuo."
+
+    def _bright(self, _env: Any) -> str:
+        d = self._lights()
+        if d is None or d.lux is None:
+            return "Nemam očitavanje osvetljenosti, pa ne mogu da proverim."
+        on = [x for x in d.lamps if x.get("state") == "on"]
+        if d.lux > BRIGHT_ABOVE and on:
+            return (
+                f"Zaključak: jako je svetlo ({d.lux:g} lx) i lampe gore. "
+                "Predlog: ugasiti lampu. Nisam ništa pokrenuo."
+            )
+        return f"Zaključak: osvetljenost je {d.lux:g} lx. Nisam ništa pokrenuo."
+
+    def _on_now(self) -> list[str]:
+        return [
+            st.attributes.get("friendly_name") or st.entity_id
+            for st in self._hass.states.async_all("light")
+            if st.state == "on"
+        ]
+
+    def _left_on(self, _env: Any) -> str:
+        lights = self._on_now()
+        if not lights:
+            return "Nijedno svetlo ne gori. Nisam ništa pokrenuo."
+        return (
+            f"Upaljena svetla: {', '.join(lights)}. "
+            "Predlog: ugasiti ih. Nisam ništa pokrenuo."
+        )
+
+    def _leaving(self, _env: Any) -> str:
+        lights = self._on_now()
+        left = f" Gore još {len(lights)} svetla." if lights else ""
+        return (
+            "Zaključak: izlaziš iz kuće."
+            f"{left} Predlog: uključiti Režim odsustva na tabli. "
+            "Nisam ništa pokrenuo."
+        )
