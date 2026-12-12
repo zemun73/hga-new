@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- HGA NEW .77: fault watch. Every 15 minutes the brain looks for devices whose entities are (nearly) all unavailable; one that stays down for an hour is reported once on Telegram and reported again when it is back. After Home Assistant itself was updated it sends one short check (version change, brain status, devices down). No messages between 23:00 and 07:00. Phones, music players and TVs are ignored; entities Home Assistant only remembers are not faults. Read-only: it only sends through the Tool Gateway. Status key `fault_watch`.
+
 - HGA NEW .76: new read-only agent `situation`. A sentence about you ("hladno mi je", "smrdi", "suvo mi je", "mrak je", "blešti mi", "jesam li ostavio nešto upaljeno", "odlazim") is checked against what the house measures and answered with a conclusion and the step it would take. It never calls a service: `acted` is always false.
 
 - HGA NEW .75: the quality scorecard (`hga_quality`, part 4) now lists the last 20 sentences nobody understood (`not_understood_examples`), read from the audit trail, so new agents can be written for what is really said. Read-only.

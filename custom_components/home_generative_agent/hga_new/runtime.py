@@ -16,6 +16,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass, field
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
@@ -32,6 +33,7 @@ from homeassistant.helpers.event import (
     async_call_later,
     async_track_state_change_event,
     async_track_time_change,
+    async_track_time_interval,
 )
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
@@ -146,6 +148,7 @@ from .tasks import Incident, IncidentManager, Task, TaskEngine
 from .telegram import EVENTS as TELEGRAM_EVENTS
 from .telegram import TelegramChat
 from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id, utcnow
+from .watch import INTERVAL_S, START_GRACE_S, FaultWatch
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -179,6 +182,7 @@ class HgaNewRuntime:
     hallway: HallwayLightEngine | None = None
     news: NewsAgent | None = None
     reporter: DailyReporter | None = None
+    watch: FaultWatch | None = None
     night: NightMode | None = None
     away: AwayLights | None = None
     telegram: TelegramChat | None = None
@@ -286,6 +290,7 @@ class HgaNewRuntime:
                 else None
             ),
             "daily_report": self.reporter.status() if self.reporter else None,
+            "fault_watch": self.watch.status() if self.watch else None,
             "night": self.night.status() if self.night else None,
             "away_lights": self.away.status() if self.away else None,
             "telegram": self.telegram.status() if self.telegram else None,
@@ -516,6 +521,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
     _start_health(hass, entry, runtime, saved.get("grace_mode"))
     _start_shadow(hass, entry, runtime, saved.get("shadow_modes"))
     await _start_report(hass, entry, runtime)
+    await _start_watch(hass, entry, runtime)
     await _start_night(hass, entry, runtime)
     await _start_away(hass, entry, runtime)
     _start_telegram(hass, entry, runtime)
@@ -846,6 +852,45 @@ async def _start_report(
     else:
         entry.async_on_unload(
             hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, after_start)
+        )
+
+
+async def _start_watch(
+    hass: HomeAssistant, entry: ConfigEntry, runtime: HgaNewRuntime
+) -> None:
+    """Look for devices that stay down, every 15 minutes (read-only)."""
+    watch = FaultWatch(hass, runtime)
+    await watch.async_load()
+    runtime.watch = watch
+    cancel: list[Callable[[], None]] = []
+
+    def stop(*_: Any) -> None:
+        while cancel:
+            cancel.pop()()
+
+    entry.async_on_unload(stop)
+    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, stop))
+
+    async def scan(*_: Any) -> None:
+        try:
+            await watch.check(dt_util.now())
+        except Exception:
+            LOGGER.exception("fault watch failed")
+        runtime.notify()
+
+    @callback
+    def begin(*_: Any) -> None:
+        # integrations are still loading right after a restart: wait first
+        cancel.append(async_call_later(hass, START_GRACE_S, scan))
+        cancel.append(
+            async_track_time_interval(hass, scan, timedelta(seconds=INTERVAL_S))
+        )
+
+    if hass.state is CoreState.running:
+        begin()
+    else:
+        entry.async_on_unload(
+            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, begin)
         )
 
 
