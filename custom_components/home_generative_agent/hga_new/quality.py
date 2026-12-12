@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 GOOD = {"executed", "verified"}
 BAD = {"failed", "verification_failed"}
 MIN_ACTIONS_FOR_AGREEMENT = 10
+UNHEARD_EXAMPLES = 20
 
 
 def _rate(part: int, whole: int) -> float | None:
@@ -111,12 +112,20 @@ def context(rt: HgaNewRuntime) -> dict[str, Any]:
     orch = rt.orchestrator
     routed = sum(orch.routes.values()) if orch else 0
     unrouted = orch.unrouted if orch else 0
+    heard: list[str] = []
+    for r in reversed(rt.audit.records(limit=5000)):
+        text = str(r.get("text") or "").strip()
+        if r.get("event") == "orchestrator_unrouted" and text and text not in heard:
+            heard.append(text)
+        if len(heard) >= UNHEARD_EXAMPLES:
+            break
     return {
         "rooms_known": rooms,
         "relations_and_rules_known": rel,
         "requests_understood": routed,
         "requests_not_understood": unrouted,
         "understood_share": _rate(routed, routed + unrouted),
+        "not_understood_examples": heard,
     }
 
 

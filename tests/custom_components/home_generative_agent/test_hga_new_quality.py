@@ -110,3 +110,13 @@ def test_one_scorecard_a_day_is_kept_for_the_trend() -> None:
     kept = rt.memory.peek(["quality"])
     assert len(kept) == 1
     assert "success_rate" in kept[0].data["summary"]
+
+
+def test_context_lists_the_sentences_nobody_understood() -> None:
+    rt = fake_runtime(orchestrator=SimpleNamespace(routes={"lights": 1}, unrouted=3))
+    for text in ("hladno mi je", "ugasi sve", "hladno mi je"):
+        rt.audit.record("orchestrator_unrouted", source="telegram", text=text)
+    rt.audit.record("orchestrator_routed", source="telegram", text="kolika je vlaga")
+    rep = quality.build_report(rt)["4_context"]
+    assert rep["not_understood_examples"] == ["hladno mi je", "ugasi sve"]
+    assert rep["requests_not_understood"] == 3
