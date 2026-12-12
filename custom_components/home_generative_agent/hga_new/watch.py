@@ -43,6 +43,8 @@ MIN_DOWN_S = 3600.0
 DOWN_SHARE = 0.8  # share of a device's entities that must be unavailable
 QUIET_FROM, QUIET_TO = 23, 7  # no messages in between; they wait until morning
 MAX_LISTED = 4
+# Devices by name that are normally off (the PC) are not faults either.
+IGNORE_NAMES = frozenset({"pc"})
 # Devices that are normally off or carried around are not faults.
 IGNORE_PLATFORMS = frozenset(
     {
@@ -109,6 +111,8 @@ def collect_rows(hass: HomeAssistant) -> list[Row]:
             or e.original_name
             or e.platform
         )
+        if str(name).strip().lower() in IGNORE_NAMES:
+            continue
         rows.append(Row(group, str(name), st.state == "unavailable", st.last_changed))
     return rows
 

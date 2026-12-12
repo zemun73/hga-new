@@ -125,3 +125,7 @@ async def test_an_updated_core_is_checked_once(monkeypatch: pytest.MonkeyPatch) 
     assert (await w.check(day))["sent"] is True
     assert "2000.1.1" in sent[0]
     assert (await w.check(day))["sent"] is False
+
+
+def test_a_pc_that_is_switched_off_is_never_a_fault() -> None:
+    assert "pc" in watch.IGNORE_NAMES
