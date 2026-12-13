@@ -93,6 +93,24 @@ def faulty_groups(
     return out
 
 
+def down_keys(rows: list[Row]) -> set[str]:
+    """
+    Return the devices that are down right now, however briefly.
+
+    A restart makes every state ``unavailable`` again with a fresh timestamp, so
+    a reported fault looks young for an hour. It is only "back" when it really
+    answers again, never because its timestamp restarted.
+    """
+    groups: dict[str, list[Row]] = {}
+    for r in rows:
+        groups.setdefault(r.group, []).append(r)
+    return {
+        key
+        for key, items in groups.items()
+        if sum(1 for r in items if r.down) / len(items) >= DOWN_SHARE
+    }
+
+
 def collect_rows(hass: HomeAssistant) -> list[Row]:
     """Read every entity's state next to its device (read-only)."""
     ents = er.async_get(hass)
@@ -189,10 +207,13 @@ class FaultWatch:
             self._busy = False
 
     async def _check(self, now: datetime) -> dict[str, Any]:
-        faults = faulty_groups(collect_rows(self._hass), now)
+        rows = collect_rows(self._hass)
+        faults = faulty_groups(rows, now)
+        still_down = down_keys(rows)
         reported: dict[str, dict[str, Any]] = self.state.setdefault("reported", {})
         new = {k: v for k, v in faults.items() if k not in reported}
-        back = [v["name"] for k, v in reported.items() if k not in faults]
+        gone = [k for k in reported if k not in faults and k not in still_down]
+        back = [reported[k]["name"] for k in gone]
         update = self._update_text(len(faults))
         if self.quiet(now) or not (new or back or update):
             return {"sent": False, "reason": "nema ničeg novog ili je noć"}
@@ -204,7 +225,7 @@ class FaultWatch:
         sent = await self._send("\n\n".join(texts)[:MAX_CHARS])
         if sent["sent"]:
             reported.update(new)
-            for key in [k for k in reported if k not in faults]:
+            for key in gone:
                 reported.pop(key)
             self.state["core_version"] = HA_VERSION
             self._save()

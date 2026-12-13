@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- HGA NEW 3.46.1-hganew.85: nadzor kvarova ne javlja lažno "Vratilo se" posle restarta. Posle restarta sva stanja ponovo postaju nedostupna sa novim vremenom, pa je prijavljen kvar izgledao kao "mlad" i bio proglašen povratkom. Sad se uređaj smatra vraćenim samo kad njegovi entiteti stvarno odgovaraju.
+
 - HGA NEW 3.46.1-hganew.84: pregled kuće završava rečenicu o potrošnji tačkom; navika se iz memorije navodi tek od 5 zabeleženih slučajeva (pre 3), da slab uzorak ne zvuči kao znanje.
 
 - HGA NEW 3.46.1-hganew.83: pametniji mozak u istoj arhitekturi (jedan orkestrator, Gateway i memorija; bez većeg modela). 1) Odgovori koriste memoriju: "mrak je" dodaje "Znam: lampe obično pališ ručno oko 17h (N puta)" iz zabeleženih ručnih paljenja; svako korišćenje se računa. 2) Učenje iz Da/Ne: odgovor na predlog se pamti kao preferencija; korak odbijen dvaput (više puta nego prihvaćen) se više ne nudi. 3) Agent `intent` (poslednji): rečenica bliska poznatoj postaje "Misliš na …? da/ne", a "da" odgovara na poznatu rečenicu (samo čitanje). 4) Agent `overview`: "kako je kuća" daje jedan sažetak (soba, svetla, odsustvo, udaljenost, kvarovi, potrošnja). 5) Dnevni izveštaj dobija blok Samoprovera (rečenice koje nije razumeo i predlozi koje si odbio).

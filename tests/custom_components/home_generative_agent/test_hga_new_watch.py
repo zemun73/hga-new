@@ -129,3 +129,23 @@ async def test_an_updated_core_is_checked_once(monkeypatch: pytest.MonkeyPatch) 
 
 def test_a_pc_that_is_switched_off_is_never_a_fault() -> None:
     assert "pc" in watch.IGNORE_NAMES
+
+
+async def test_a_restart_does_not_fake_a_recovery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    day = datetime(2026, 12, 12, 14, 0).astimezone()
+    w, sent = make_watch(
+        monkeypatch, rows("voice", 5, 0, since=day - timedelta(hours=5))
+    )
+    await w.check(day)
+    # after a restart the states are unavailable again with a fresh timestamp
+    monkeypatch.setattr(
+        watch,
+        "collect_rows",
+        lambda _hass: rows("voice", 5, 0, since=day - timedelta(minutes=2)),
+    )
+    again = await w.check(day)
+    assert again["sent"] is False
+    assert len(sent) == 1
+    assert "voice" in w.state["reported"]
