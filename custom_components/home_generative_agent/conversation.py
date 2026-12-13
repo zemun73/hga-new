@@ -2862,6 +2862,7 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
                 ),
                 "pin_reply": pin_reply,
                 "requester_is_admin": requester_is_admin,
+                "language": user_input.language,
                 "chat_model": base_llm,
                 "chat_model_options": runtime_data.chat_model_options,
                 "prompt": prompt,

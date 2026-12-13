@@ -7,6 +7,10 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- A voice or chat command that was carried out no longer answers that it could not be completed when the tool-round limit cut off only the check afterwards; the reply now names what was done. The round-limit reply is in Serbian for Serbian requests.
+
 ### Added
 
 - HGA NEW .93: memory recall also finds items that share no word with the question, through synonyms and similar spelling (offline, no embeddings provider): "humidifier" now recalls "ovlaživač je preglasan".

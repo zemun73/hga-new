@@ -717,3 +717,67 @@ async def test_guard_skips_a_failed_step_with_no_name() -> None:
 
     assert "failed was" not in text
     assert text.endswith("It was still trying: HassTurnOn.")
+
+
+# ---------------------------------------------------------------------------
+# A turn cut off while only checking a finished action confirms it
+# (field case 2026-12-13: lights set, reply said the request failed).
+# ---------------------------------------------------------------------------
+
+
+def _light_result(*, failed: list[Any] | None = None) -> ToolMessage:
+    return ToolMessage(
+        content=json.dumps(
+            {
+                "result": "action_done",
+                "success": [
+                    {"type": "area", "name": "Dnevna soba", "id": "living_room"},
+                    {"type": "entity", "name": "Lampa1", "id": "light.lampa1"},
+                ],
+                "failed": failed or [],
+            }
+        ),
+        name="light__HassLightSet",
+        tool_call_id="a",
+    )
+
+
+@pytest.mark.parametrize(
+    ("language", "expected"),
+    [("sr-RS", "Gotovo: Lampa1."), ("en", "Done: Lampa1."), (None, "Done: Lampa1.")],
+)
+@pytest.mark.asyncio
+async def test_a_cut_off_check_confirms_the_action(
+    language: str | None, expected: str
+) -> None:
+    state = _cut_off_after(_light_result(), "homeassistant__GetLiveContext")
+    config: Any = {"configurable": {"language": language}}
+
+    result = await _tool_loop_guard(state, config)
+
+    assert result["messages"][-1].content == expected
+
+
+@pytest.mark.parametrize(
+    ("result", "next_call"),
+    [
+        (_light_result(), "intent__HassTurnOn"),
+        (_light_result(failed=[{"name": "x"}]), "homeassistant__GetLiveContext"),
+    ],
+)
+@pytest.mark.asyncio
+async def test_unfinished_work_still_gets_the_apology(
+    result: ToolMessage, next_call: str
+) -> None:
+    text = await _guard_text(_cut_off_after(result, next_call))
+
+    assert text.startswith("I wasn't able to complete this request")
+
+
+@pytest.mark.asyncio
+async def test_the_apology_is_in_the_requests_language() -> None:
+    state = _cut_off_after(_LOOKUP, "intent__HassTurnOn")
+
+    result = await _tool_loop_guard(state, {"configurable": {"language": "sr-RS"}})
+
+    assert result["messages"][-1].content.startswith("Nisam uspeo")
