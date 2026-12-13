@@ -118,8 +118,10 @@ class SituationAgent:
         hass: HomeAssistant,
         env_last: Callable[[], Any],
         lights_last: Callable[[], Any],
+        grounding: Any = None,
     ) -> None:
         """``env_last``/``lights_last`` return the engines' latest decisions."""
+        self._grounding = grounding
         self._hass = hass
         self._env = env_last
         self._lights = lights_last
@@ -152,6 +154,14 @@ class SituationAgent:
             text_out = f"{text_out} {AWAY_NOTE}"
         data: dict[str, Any] = {"situation": kind, "acted": False}
         proposal = None if away else self._proposal(kind, env)
+        g = self._grounding
+        if g is not None:
+            note = g.note(kind)
+            if note:
+                text_out = f"{text_out} {note}"
+            if proposal and g.declined(str(proposal["summary"])):
+                text_out = f"{text_out} Taj korak ne nudim jer si ga već odbio."
+                proposal = None
         if proposal:
             data["proposal"] = proposal
         return BrainReply(handled=True, text=text_out, data=data)

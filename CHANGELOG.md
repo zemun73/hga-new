@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- HGA NEW 3.46.1-hganew.83: pametniji mozak u istoj arhitekturi (jedan orkestrator, Gateway i memorija; bez većeg modela). 1) Odgovori koriste memoriju: "mrak je" dodaje "Znam: lampe obično pališ ručno oko 17h (N puta)" iz zabeleženih ručnih paljenja; svako korišćenje se računa. 2) Učenje iz Da/Ne: odgovor na predlog se pamti kao preferencija; korak odbijen dvaput (više puta nego prihvaćen) se više ne nudi. 3) Agent `intent` (poslednji): rečenica bliska poznatoj postaje "Misliš na …? da/ne", a "da" odgovara na poznatu rečenicu (samo čitanje). 4) Agent `overview`: "kako je kuća" daje jedan sažetak (soba, svetla, odsustvo, udaljenost, kvarovi, potrošnja). 5) Dnevni izveštaj dobija blok Samoprovera (rečenice koje nije razumeo i predlozi koje si odbio).
+
 
 - HGA NEW 3.46.1-hganew.82: udaljenost od kuće. Mozak meri km do zone home iz GPS-a osobe (`insight.distance_km` u statusu), odgovara na "koliko sam daleko od kuće" i javlja jednom kad se približiš na manje od 10 km dok je odsustvo uključeno (predlog: isključi ga na tabli). Ništa ne pokreće.
 - HGA NEW 3.46.1-hganew.81: modul insight (samo čita i javlja u Telegramu, ništa ne prebacuje). 1) Niko nije kod kuće 45 min a odsustvo nije uključeno → poruka "uključi na tabli" (i obrnuto, ako je neko kod kuće a odsustvo je uključeno); mozak ne sme sam da prebaci prekidač. 2) Lampa koju sam pališ/gasiš (app, glas) u isto vreme 5 od 14 dana → jedna poruka o navici, bez pravljenja automatizacije. 3) Dnevni izveštaj dobija blok Potrošnja (kWh od prošlog izveštaja, najveći potrošači, potrošnja dok niko nije kod kuće). Situacioni agent: napomena o odsustvu i uz "mrak je"/"blešti mi", nove fraze. Status ključ `insight`.

@@ -722,9 +722,11 @@ async def test_brain_service_routes_and_lists_agents(
         "night",
         "music",
         "environment",
+        "overview",
         "lights",
         "situation",
         "news",
+        "intent",
     ]
     got = await hass.services.async_call(
         DOMAIN,

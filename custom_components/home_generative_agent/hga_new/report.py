@@ -90,6 +90,7 @@ class Facts:
     unhealthy: list[str] = field(default_factory=list)
     broken_refs: list[str] = field(default_factory=list)
     energy: list[str] = field(default_factory=list)
+    review: list[str] = field(default_factory=list)
     next_step: str | None = None
     sources_missing: list[str] = field(default_factory=list)
 
@@ -345,6 +346,7 @@ class DailyReporter:
         insight = getattr(rt, "insight", None)
         if insight is not None:
             facts.energy = insight.energy_lines()
+            facts.review = insight.review_lines()
         return facts
 
     def preview(self, now: datetime) -> str:

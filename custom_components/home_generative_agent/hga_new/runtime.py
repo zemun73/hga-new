@@ -92,12 +92,14 @@ from .environment.lights import LightEngine
 from .environment.picture_light import PictureLightEngine
 from .environment.policy import RULES_SOURCE, AirPolicy
 from .gateway import AgentRegistry, AuditLog, ToolGateway, ToolPolicy
+from .grounding import Grounding
 from .ha_adapter import HomeAssistantAdapter
 from .health import HealthSupervisor, Readiness
 from .health.components import build_checks
 from .iceman import IcemanAgent, IcemanResult, IcemanTask, OpenCodeClient
 from .iceman.probe import PROBE_MAX_MODELS, probe_models
 from .insight import Insight
+from .intent import IntentGuess
 from .logfilter import install_log_redaction
 from .logic import LogicEngine, automations_for
 from .logic.climate import CLIMATE, INDOOR, ClimateShadow, seed_climate_knowledge
@@ -142,6 +144,7 @@ from .orchestrator import (
     is_air_question,
     is_light_question,
 )
+from .overview import OverviewAgent
 from .planning import Planner, TrendTracker
 from .report import REPORT_HOUR, RETRY_S, DailyReporter
 from .situation import SituationAgent
@@ -898,6 +901,18 @@ async def _start_watch(
         )
 
 
+def _overview_extras(runtime: HgaNewRuntime) -> dict[str, Any]:
+    """Return the readings the house summary adds to the engines' answers."""
+    ins, watch = runtime.insight, runtime.watch
+    return {
+        "distance_km": ins.distance_km if ins else None,
+        "faults": sorted(watch.status().get("reported_down", {}).values())
+        if watch
+        else [],
+        "energy": ins.energy_lines() if ins else [],
+    }
+
+
 async def _start_insight(
     hass: HomeAssistant, entry: ConfigEntry, runtime: HgaNewRuntime
 ) -> None:
@@ -1276,6 +1291,34 @@ def _start_orchestrator(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
         hass,
         lambda: runtime.environment.last if runtime.environment else None,
         lambda: runtime.lights.last if runtime.lights else None,
+        Grounding(runtime.memory),
+    )
+    overview = OverviewAgent(
+        hass,
+        lambda: runtime.environment.last if runtime.environment else None,
+        lambda: runtime.lights.last if runtime.lights else None,
+        lambda: _overview_extras(runtime),
+    )
+    orch.register(
+        AgentSpec(
+            "overview",
+            PermissionLevel.READ_ONLY,
+            "House summary: 'kako je kuća' (air, lights, away, distance, faults).",
+            overview.wants,
+            overview.run,
+            priority=25,
+        )
+    )
+    guess = IntentGuess()
+    orch.register(
+        AgentSpec(
+            "intent",
+            PermissionLevel.READ_ONLY,
+            "Guesses a close sentence and asks da/ne before answering it.",
+            guess.wants,
+            guess.run,
+            priority=90,
+        )
     )
     orch.register(
         AgentSpec(

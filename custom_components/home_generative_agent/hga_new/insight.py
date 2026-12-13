@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.helpers.storage import Store
 from homeassistant.util.location import distance as _distance_m
 
+from .grounding import Grounding
 from .report import MAX_CHARS, telegram_notifier
 from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id
 
@@ -307,6 +308,25 @@ class Insight:
                     "troši dok niko nije kod kuće: "
                     + ", ".join(f"{n} {w:g} W" for w, n in hungry[:MAX_LISTED])
                 )
+        return lines
+
+    def review_lines(self) -> list[str]:
+        """Return the brain's own review: what it did not understand or you refused."""
+        lines: list[str] = []
+        heard: list[str] = []
+        for r in reversed(self._rt.audit.records(limit=5000)):
+            text = str(r.get("text") or "").strip()
+            if r.get("event") == "orchestrator_unrouted" and text and text not in heard:
+                heard.append(text)
+        if heard:
+            lines.append(f"nisam razumeo {len(heard)} rečenica, npr. „{heard[0][:60]}“")
+        refused = [
+            t
+            for t, yes, no in Grounding(getattr(self._rt, "memory", None)).answered()
+            if no > yes
+        ]
+        if refused:
+            lines.append(f"odbio si: {refused[0][:80]}")
         return lines
 
     def _name(self, entity_id: str) -> str:

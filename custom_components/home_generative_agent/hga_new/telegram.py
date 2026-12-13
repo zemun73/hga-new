@@ -26,7 +26,7 @@ from homeassistant.util import dt as dt_util
 
 from . import refs
 from .chat import ChatAgent
-from .confirm import Confirmations
+from .confirm import ASK, Confirmations
 from .gateway.audit import redact_text
 from .model_router import TaskProfile
 from .music.models import fold
@@ -45,7 +45,6 @@ EVENTS = ("telegram_text", "telegram_command", "telegram_callback")
 BUTTON_YES = "/hga_da"
 BUTTON_NO = "/hga_ne"
 MAX_IN = 300
-ASK = "Da li da to uradim? Odgovori da ili ne."
 MAX_OUT = 480  # the Tool Gateway refuses a text field over 500 characters
 MAX_PER_MINUTE = 10
 WINDOW_S = 60
@@ -200,7 +199,8 @@ class TelegramChat:
                 proposal = (getattr(reply, "data", None) or {}).get("proposal")
                 if proposal:
                     self.confirm.add(proposal)
-                    out = f"{out.replace(' Nisam ništa pokrenuo.', '')} {ASK}"
+                    if "reask" not in proposal:
+                        out = f"{out.replace(' Nisam ništa pokrenuo.', '')} {ASK}"
                 return out, False
         # no agent owns it: talk, from the brain's own facts (never acting)
         return await self.chat.reply(text), True

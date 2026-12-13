@@ -14,6 +14,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING, Any
 
+from .grounding import Grounding
 from .music.models import fold
 from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id
 
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
     from .runtime import HgaNewRuntime
 
 TTL_S = 600.0
+ASK = "Da li da to uradim? Odgovori da ili ne."
 YES = frozenset(
     {"da", "moze", "ok", "vazi", "u redu", "aha", "yes", "uradi", "uradi to"}
 )
@@ -35,6 +37,7 @@ class Confirmations:
         """Bind to the runtime; ``clock`` is replaceable for tests."""
         self._rt = runtime
         self._clock = clock
+        self.grounding = Grounding(getattr(runtime, "memory", None))
         self._pending: dict[str, Any] | None = None
         self._at = 0.0
         self.decided: dict[str, int] = {"yes": 0, "no": 0, "expired": 0}
@@ -83,6 +86,18 @@ class Confirmations:
         proposal, self._pending = self._pending, None
         if proposal is None:
             return "Nema ničega što čeka odgovor."
+        if "reask" in proposal:  # a guessed sentence: answer it on yes
+            if answer != "yes":
+                return "U redu, ne diram ništa."
+            orch = self._rt.orchestrator
+            reply = await orch.handle_request(proposal["reask"], source="telegram")
+            out = reply.text or "Nemam odgovor."
+            nested = (reply.data or {}).get("proposal")
+            if nested:
+                self.add(nested)
+                out = f"{out.replace(' Nisam ništa pokrenuo.', '')} {ASK}"
+            return out
+        self.grounding.tally(str(proposal["summary"]), yes=answer == "yes")
         if answer != "yes":
             self.decided["no"] += 1
             self._rt.audit.record("confirm_no", summary=str(proposal["summary"])[:120])
