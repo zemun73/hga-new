@@ -293,9 +293,17 @@ _AIR_WORDS = re.compile(
 )
 
 
+_PAST_WORDS = re.compile(
+    r"\b(najvis\w*|najniz\w*|prosecn\w*|bil[aeio]|juce|jucer\w*|sinoc|"
+    r"poslednj\w*|zadnj\w*|prosl\w*|tokom|trend\w*|history|yesterday|was)\b"
+)
+
+
 def is_air_question(text: str) -> bool:
-    """Return whether a sentence asks about air, humidity or temperature."""
+    """Return whether a sentence asks about air, humidity or temperature now."""
     f = fold(text)
+    if _PAST_WORDS.search(f):
+        return False  # a question about the past goes to the assistant (history)
     return bool(_AIR_WORDS.search(f)) and bool(
         re.search(
             r"\b(kolik\w*|kak\w*|stanje|status|sta|how|what|is|da li|koliko)\b", f

@@ -1,6 +1,6 @@
 """The assistant understands free sentences; it only talks, reads and proposes."""
 
-# ruff: noqa: S101, ANN002, ANN003, ANN202
+# ruff: noqa: S101, ANN002, ANN003, ANN202, PLC0415
 from __future__ import annotations
 
 import json
@@ -232,3 +232,14 @@ async def test_a_missing_reasoning_model_falls_back_to_fast(hass) -> None:
     a, _ = make(hass)
     a._rt.router = R(reply("Dobro."))
     assert (await a.reply("analiziraj trend"))[0] == "Dobro."
+
+
+def test_questions_about_the_past_are_not_the_air_agents() -> None:
+    from custom_components.home_generative_agent.hga_new.orchestrator import (
+        is_air_question,
+    )
+
+    assert is_air_question("kolika je temperatura u sobi")
+    assert not is_air_question("kolika je bila najviša temperatura u dnevnoj sobi")
+    assert not is_air_question("kakva je bila vlažnost sinoć")
+    assert not is_air_question("koja je prosečna temperatura u poslednjih 6 sati")
