@@ -41,6 +41,7 @@ from homeassistant.util import dt as dt_util
 from . import quality
 from . import refs as broken_refs
 from . import shadow as shadow_mod
+from .arrival import ArrivalAgent
 from .away import AWAY_SWITCH, AwayLights
 from .config import (
     CONF_FALLBACK_MODEL,
@@ -1042,6 +1043,12 @@ def _build_registry() -> AgentRegistry:
         description="deterministic rules over entity states (shadow, no model)",
     )
     reg.register(
+        "insight",
+        control,
+        domains={"notify", "input_boolean"},
+        description="messages; away mode off on arrival, only on a day you armed",
+    )
+    reg.register(
         "situation",
         control,
         domains={"light", "fan", "humidifier"},
@@ -1328,6 +1335,17 @@ def _start_orchestrator(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
             overview.wants,
             overview.run,
             priority=25,
+        )
+    )
+    arrival = ArrivalAgent(lambda: runtime.insight)
+    orch.register(
+        AgentSpec(
+            "arrival",
+            PermissionLevel.READ_ONLY,
+            "Arms 'away off when I come within 10 km' for today only.",
+            arrival.wants,
+            arrival.run,
+            priority=22,
         )
     )
     guess = IntentGuess()

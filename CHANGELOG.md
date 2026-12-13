@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- HGA NEW 3.46.1-hganew.89: mozak sam isključuje Režim odsustva kad se približiš na 10 km, samo za dan koji ti naoružaš. Rečenica ("isključi odsustvo kad se približim na 10 km") naoružava do ponoći; pri prelasku sa više od 10 km na 10 km ili manje poziva `input_boolean.turn_off` samo na `input_boolean.rezim_odsustva`, jednom, i javlja u Telegramu. Gateway: novo pravilo `input_boolean.turn_off` (kontrolisano izvršenje, srednji rizik; korisnik je odobrio 2026-12-13), `turn_on` i dalje administrativno; identitet `insight` registrovan za domene notify i input_boolean. Bez naoružavanja šalje samo predlog.
+
 - HGA NEW 3.46.1-hganew.88: spoljna temperatura je u činjenicama razgovora i u pregledu kuće. Pitanja "koliko je napolju" / "spolja?" su ostajala bez odgovora jer taj podatak nije stizao do modela.
 
 - HGA NEW 3.46.1-hganew.87: asistent (`assistant.py`), razumevanje slobodnog govora jezičkim modelom. Kad nijedan agent ne preuzme rečenicu u Telegramu, model dobija živ uvid u kuću (soba, svetla, odsustvo, udaljenost, kvarovi, navike, sećanja, skorašnji događaji) i alate samo za čitanje (state, search, memory, recent; do 3 kruga). Odgovara JSON-om: tekst, eventualni poziv alata i eventualni predlog (light/fan/humidifier turn_on/turn_off nad entitetima koji postoje, ograničeni parametri). Predlog se čuva za Da/Ne (dugmad ili kucanje) i tek tada ide kroz Gateway; model ne izvršava ništa i ne može da menja prekidač odsustva. Odgovor koji tvrdi da je nešto urađeno ili ima broj koji nije u činjenicama se odbacuje. Status: `telegram.assistant`.

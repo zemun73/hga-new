@@ -167,3 +167,40 @@ async def test_the_distance_question_is_answered_without_acting(hass) -> None:
     r = await ag.run("koliko sam daleko od kuce")
     assert "km od kuće" in r.text
     assert r.data["acted"] is False
+
+
+async def test_arrival_switches_away_off_only_when_armed_and_only_once(hass) -> None:
+    add_bot(hass)
+    hass.config.latitude, hass.config.longitude = 44.0, 20.0
+    hass.states.async_set("input_boolean.rezim_odsustva", "on")
+    hass.states.async_set("person.a", "not_home", {"latitude": 44.5, "longitude": 20.0})
+    ins, gw = make(hass)
+    ins._save = lambda: None
+    ins.arm(at())
+    assert ins.armed(at())
+    assert not ins.armed(at(day=14))
+    await ins.check_approach(at(), clock=1.0)
+    hass.states.async_set(
+        "person.a", "not_home", {"latitude": 44.05, "longitude": 20.0}
+    )
+    await ins.check_approach(at(), clock=400.0)
+    kinds = [(c.domain, c.service) for _, c in gw.calls]
+    assert kinds == [("input_boolean", "turn_off"), ("notify", "send_message")]
+    assert gw.calls[0][1].entity_ids == ["input_boolean.rezim_odsustva"]
+    assert not ins.armed(at())  # used up
+    assert "isključio" in gw.calls[1][1].data["message"]
+
+
+async def test_unarmed_arrival_only_suggests(hass) -> None:
+    add_bot(hass)
+    hass.config.latitude, hass.config.longitude = 44.0, 20.0
+    hass.states.async_set("input_boolean.rezim_odsustva", "on")
+    hass.states.async_set("person.a", "not_home", {"latitude": 44.5, "longitude": 20.0})
+    ins, gw = make(hass)
+    await ins.check_approach(at(), clock=1.0)
+    hass.states.async_set(
+        "person.a", "not_home", {"latitude": 44.05, "longitude": 20.0}
+    )
+    await ins.check_approach(at(), clock=400.0)
+    assert [c.domain for _, c in gw.calls] == ["notify"]
+    assert "isključi ga na tabli" in gw.calls[0][1].data["message"]

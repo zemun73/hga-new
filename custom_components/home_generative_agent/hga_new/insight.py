@@ -40,6 +40,7 @@ LOGGER = logging.getLogger(__name__)
 STORAGE_KEY = "home_generative_agent.hga_new_insight"
 STORAGE_VERSION = 1
 IDENTITY = AgentIdentity("insight", PermissionLevel.RECOMMENDATION)
+ACT = AgentIdentity("insight", PermissionLevel.CONTROLLED_EXECUTION)
 AWAY_SWITCH = "input_boolean.rezim_odsustva"
 EMPTY_S = 2700.0  # nobody home this long before the brain suggests away
 HOME_S = 600.0  # somebody home this long while away is on
@@ -86,6 +87,7 @@ class Insight:
             "habits_told": len(self.state["told"]),
             "energy_sensors": len(self._energy_now()),
             "distance_km": self.distance_km,
+            "armed_day": self.state.get("armed_day"),
             "messages_sent": self.sent,
             "last_error": self.last_error,
         }
@@ -145,7 +147,7 @@ class Insight:
         return None if best is None else round(best, 1)
 
     async def check_approach(self, now: datetime, clock: float | None = None) -> None:
-        """Tell once when you come closer than 10 km while away is on."""
+        """When you come within 10 km while away is on: switch it off if armed today."""
         t = time.monotonic() if clock is None else clock
         before, self.distance_km = self.distance_km, self.measure_distance()
         away = self._hass.states.get(AWAY_SWITCH)
@@ -157,12 +159,58 @@ class Insight:
             and away.state == "on"
             and t - self._last_sent.get("near", -COOLDOWN_S) >= COOLDOWN_S
         ):
-            text = (
-                f"Približavaš se kući ({self.distance_km:g} km). Režim odsustva je "
-                "uključen. Predlog: isključi ga na tabli kad stigneš ili ranije."
+            self._last_sent["near"] = t
+            if self.armed(now):
+                text = await self._switch_away_off(now)
+            else:
+                text = (
+                    f"Približavaš se kući ({self.distance_km:g} km). Režim odsustva "
+                    "je uključen. Predlog: isključi ga na tabli kad stigneš ili "
+                    "ranije."
+                )
+            await self._tell("near", text, now)
+
+    def armed(self, now: datetime) -> bool:
+        """Return whether you armed the automatic away-off for today."""
+        return self.state.get("armed_day") == now.date().isoformat()
+
+    def arm(self, now: datetime) -> str:
+        """Arm the automatic away-off until midnight; return the day armed."""
+        day = now.date().isoformat()
+        self.state["armed_day"] = day
+        self._save()
+        self._rt.audit.record("insight_armed", day=day)
+        return day
+
+    async def _switch_away_off(self, now: datetime) -> str:
+        res = await self._rt.gateway.async_execute(
+            ACT,
+            ToolCall(
+                "input_boolean",
+                "turn_off",
+                [AWAY_SWITCH],
+                {},
+                task_id=new_task_id(),
+                reason=f"insight: {self.distance_km:g} km from home, armed today",
+            ),
+        )
+        self._rt.audit.record(
+            "insight_away_off",
+            km=self.distance_km,
+            ok=bool(res.ok),
+            day=now.date().isoformat(),
+        )
+        self.state.pop("armed_day", None)  # used up: one arrival per arming
+        self._save()
+        if res.ok:
+            return (
+                f"Približavaš se kući ({self.distance_km:g} km), pa sam isključio "
+                "Režim odsustva."
             )
-            if await self._tell("near", text, now):
-                self._last_sent["near"] = t
+        return (
+            f"Približavaš se kući ({self.distance_km:g} km). Nisam uspeo da isključim "
+            f"Režim odsustva ({res.outcome.value}); isključi ga na tabli."
+        )
 
     async def check_presence(self, now: datetime, clock: float | None = None) -> None:
         """Suggest the away switch (or its release); runs every few minutes."""

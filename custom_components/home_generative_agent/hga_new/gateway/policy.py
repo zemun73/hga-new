@@ -75,6 +75,11 @@ DEFAULT_RULES: dict[str, ToolRule] = {
     "hassio.*": _ADMIN,
     "recorder.*": _ADMIN,
     "input_boolean.*": _ADMIN,
+    # Switching a helper OFF is a controlled step; switching it ON stays admin.
+    # Only an identity registered for the input_boolean domain can use it, and
+    # today that is the presence insight (away mode off when you arrive; the
+    # user approved this on 2026-12-13 and it works only on a day he arms).
+    "input_boolean.turn_off": _CONTROL_MED,
     "input_number.*": _ADMIN,
     "input_select.*": _ADMIN,
     "input_text.*": _ADMIN,
