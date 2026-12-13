@@ -11,6 +11,8 @@ proposal is used once. Nothing here is a permission to do anything else.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import time
 from typing import TYPE_CHECKING, Any
 
@@ -30,6 +32,21 @@ NO = frozenset({"ne", "nemoj", "ne treba", "odustani", "no", "stani"})
 IDENTITY = AgentIdentity("situation", PermissionLevel.CONTROLLED_EXECUTION)
 
 
+def digest_of(proposal: dict[str, Any]) -> str:
+    """Return a short hash of exactly what a "da" would run."""
+    body = json.dumps(
+        [
+            proposal.get("domain"),
+            proposal.get("service"),
+            sorted(proposal.get("entity_ids") or []),
+            proposal.get("data") or {},
+        ],
+        sort_keys=True,
+        default=str,
+    )
+    return hashlib.sha256(body.encode()).hexdigest()[:12]
+
+
 class Confirmations:
     """The one proposal that waits for a "da" or a "ne"."""
 
@@ -45,6 +62,8 @@ class Confirmations:
 
     def add(self, proposal: dict[str, Any]) -> None:
         """Keep a proposal; it replaces an older one that nobody answered."""
+        if "reask" not in proposal:
+            proposal = {**proposal, "digest": digest_of(proposal)}
         self._pending = proposal
         self._at = self._clock()
         self._fresh = True
@@ -81,22 +100,28 @@ class Confirmations:
             return "no"
         return None
 
+    async def _reask(self, proposal: dict[str, Any], answer: str) -> str:
+        if answer != "yes":
+            return "U redu, ne diram ništa."
+        orch = self._rt.orchestrator
+        reply = await orch.handle_request(proposal["reask"], source="telegram")
+        out = reply.text or "Nemam odgovor."
+        nested = (reply.data or {}).get("proposal")
+        if nested:
+            self.add(nested)
+            out = f"{out.replace(' Nisam ništa pokrenuo.', '')} {ASK}"
+        return out
+
     async def decide(self, answer: str) -> str:
         """Run (yes) or drop (no) the waiting proposal; return what to say."""
         proposal, self._pending = self._pending, None
         if proposal is None:
             return "Nema ničega što čeka odgovor."
         if "reask" in proposal:  # a guessed sentence: answer it on yes
-            if answer != "yes":
-                return "U redu, ne diram ništa."
-            orch = self._rt.orchestrator
-            reply = await orch.handle_request(proposal["reask"], source="telegram")
-            out = reply.text or "Nemam odgovor."
-            nested = (reply.data or {}).get("proposal")
-            if nested:
-                self.add(nested)
-                out = f"{out.replace(' Nisam ništa pokrenuo.', '')} {ASK}"
-            return out
+            return await self._reask(proposal, answer)
+        if proposal.get("digest") != digest_of(proposal):
+            self._rt.audit.record("confirm_tampered")
+            return "Predlog se promenio dok je čekao, pa ga ne izvršavam."
         self.grounding.tally(str(proposal["summary"]), yes=answer == "yes")
         if answer != "yes":
             self.decided["no"] += 1

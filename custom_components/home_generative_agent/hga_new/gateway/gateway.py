@@ -196,6 +196,21 @@ class ToolGateway:
         self._execute = enabled
         self._audit.record("mode_changed", execute=enabled)
 
+    def describe_rule(
+        self,
+        domain: str,
+        service: str,
+        entity_ids: list[str],
+        agent_id: str | None = None,
+    ) -> dict[str, Any]:
+        """Return the rule and protected entities for a call (read-only)."""
+        rule = self._policy.rule_for(domain, service)
+        return {
+            "level": rule.level.name,
+            "risk": rule.risk.name,
+            "protected": self._policy.protected_hits(entity_ids, agent_id),
+        }
+
     def exempt_protected(self, agent_id: str, entity_ids: list[str]) -> None:
         """Let ``agent_id`` act on exact protected entities (user-approved)."""
         self._policy.exempt_for(agent_id, entity_ids)

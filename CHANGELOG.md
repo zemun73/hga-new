@@ -9,6 +9,7 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- HGA NEW .90: the assistant gets three more read-only tools (`history` from the recorder, up to 48 h; `rooms` from the area registry; `rules`, what the Tool Gateway allows) and drops proposals the Gateway would refuse (protected lights). Analysis questions may use the REASONING model, capped at 20 per day, falling back to FAST (no paid provider is added). "Ima li nešto da znam" gives the house summary. A Da/Ne proposal carries a hash of exactly what will run; if it changes while waiting, it is not executed.
 - HGA NEW 3.46.1-hganew.89: mozak sam isključuje Režim odsustva kad se približiš na 10 km, samo za dan koji ti naoružaš. Rečenica ("isključi odsustvo kad se približim na 10 km") naoružava do ponoći; pri prelasku sa više od 10 km na 10 km ili manje poziva `input_boolean.turn_off` samo na `input_boolean.rezim_odsustva`, jednom, i javlja u Telegramu. Gateway: novo pravilo `input_boolean.turn_off` (kontrolisano izvršenje, srednji rizik; korisnik je odobrio 2026-12-13), `turn_on` i dalje administrativno; identitet `insight` registrovan za domene notify i input_boolean. Bez naoružavanja šalje samo predlog.
 
 - HGA NEW 3.46.1-hganew.88: spoljna temperatura je u činjenicama razgovora i u pregledu kuće. Pitanja "koliko je napolju" / "spolja?" su ostajala bez odgovora jer taj podatak nije stizao do modela.

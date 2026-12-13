@@ -1,6 +1,6 @@
 """A proposal waits for da/ne; only da runs it, through the Gateway."""
 
-# ruff: noqa: S101
+# ruff: noqa: S101, PLC0415
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -162,3 +162,25 @@ async def test_left_on_proposes_turning_them_off_and_cold_proposes_nothing() -> 
     assert left.data["proposal"]["entity_ids"] == ["light.x"]
     cold = await agent(room(temperature=20.0)).run("hladno mi je")
     assert "proposal" not in cold.data
+
+
+async def test_a_changed_proposal_is_not_executed() -> None:
+    from custom_components.home_generative_agent.hga_new.confirm import digest_of
+
+    rt = SimpleNamespace(
+        audit=SimpleNamespace(record=lambda *_a, **_k: None),
+        memory=None,
+    )
+    c = Confirmations(rt)
+    prop = {
+        "agent": "x",
+        "domain": "light",
+        "service": "turn_on",
+        "entity_ids": ["light.a"],
+        "data": {},
+        "summary": "s",
+    }
+    c.add(prop)
+    assert c._pending["digest"] == digest_of(prop)
+    c._pending["entity_ids"] = ["light.b"]
+    assert "promenio" in await c.decide("yes")

@@ -1,6 +1,6 @@
 """The assistant understands free sentences; it only talks, reads and proposes."""
 
-# ruff: noqa: S101, ANN, E501, SLF001
+# ruff: noqa: S101, ANN002, ANN003, ANN202
 from __future__ import annotations
 
 import json
@@ -137,5 +137,98 @@ async def test_a_reply_without_json_is_taken_as_plain_text(hass) -> None:
 
 async def test_tools_are_read_only_and_redacted(hass) -> None:
     a, _ = make(hass)
-    assert "Nepoznat" in a.run_tool("turn_on", {})
-    assert "ne postoji" in a.run_tool("state", {"entity_id": "light.x"})
+    assert "Nepoznat" in await a.run_tool("turn_on", {})
+    assert "ne postoji" in await a.run_tool("state", {"entity_id": "light.x"})
+
+
+async def test_history_tool_summarises_numbers_and_states(hass) -> None:
+    hass.states.async_set("sensor.t", "21", {})
+    hass.states.async_set("light.x", "on", {})
+    a, _ = make(hass)
+
+    async def fetch(entity_id, _hours):
+        if entity_id == "sensor.t":
+            return [("10:00", "19"), ("11:00", "23.5")]
+        return [("10:00", "off"), ("11:00", "on")]
+
+    a._fetch_history = fetch
+    nums = await a.run_tool("history", {"entity_id": "sensor.t", "hours": 6})
+    assert "min 19" in nums
+    assert "max 23.5" in nums
+    states = await a.run_tool("history", {"entity_id": "light.x"})
+    assert "11:00 on" in states
+    assert "ne postoji" in await a.run_tool("history", {"entity_id": "light.no"})
+
+    async def boom(*_a):
+        raise RuntimeError
+
+    a._fetch_history = boom
+    assert "nije dostupna" in await a.run_tool("history", {"entity_id": "sensor.t"})
+
+
+async def test_rooms_and_rules_tools(hass) -> None:
+    a, _ = make(hass)
+    assert await a.run_tool("rooms", {}) == "Sobe: nema."
+    assert "ne postoji" in await a.run_tool("rooms", {"query": "kuhinja"})
+    calls = []
+
+    def describe(domain, service, ids, agent):
+        calls.append((domain, service, ids, agent))
+        bad = ["light.wiz_x"] if "light.wiz_x" in ids else []
+        return {"level": "CONTROLLED_EXECUTION", "risk": "LOW", "protected": bad}
+
+    a._rt.gateway = SimpleNamespace(describe_rule=describe)
+    ok = await a.run_tool("rules", {"domain": "light", "service": "turn_on"})
+    assert "CONTROLLED_EXECUTION" in ok
+    no = await a.run_tool(
+        "rules", {"domain": "light", "service": "turn_on", "entity_id": "light.wiz_x"}
+    )
+    assert "Zaštićeno" in no
+    assert calls[-1][3] == "situation"
+
+
+async def test_a_proposal_the_gateway_would_refuse_is_dropped(hass) -> None:
+    hass.states.async_set("light.wiz_x", "off", {})
+    hass.states.async_set("light.ok", "off", {})
+    a, _ = make(hass)
+    a._rt.gateway = SimpleNamespace(
+        describe_rule=lambda _d, _s, ids, _a: {
+            "protected": [i for i in ids if "wiz" in i]
+        }
+    )
+    base = {"domain": "light", "service": "turn_on", "summary": "x"}
+    assert a.check_proposal({**base, "entity_ids": ["light.wiz_x"]}) is None
+    assert a.check_proposal({**base, "entity_ids": ["light.ok"]}) is not None
+
+
+async def test_analysis_questions_use_the_reasoning_model_with_a_daily_cap(
+    hass,
+) -> None:
+    profiles = []
+
+    class R(Router):
+        async def complete(self, profile, messages, **kw):
+            profiles.append(str(profile))
+            return await super().complete(profile, messages, **kw)
+
+    a, _ = make(hass)
+    a._rt.router = R(*[reply("U redu.")] * 30)
+    await a.reply("zasto je hladno")
+    await a.reply("koliko je sati")
+    assert profiles == ["reasoning", "fast"]
+    assert a.status()["heavy_used"] == 1
+    a.heavy_used = 20
+    await a.reply("zasto je hladno")
+    assert profiles[-1] == "fast"
+
+
+async def test_a_missing_reasoning_model_falls_back_to_fast(hass) -> None:
+    class R(Router):
+        async def complete(self, profile, messages, **kw):
+            if str(profile) == "reasoning":
+                raise RuntimeError
+            return await super().complete(profile, messages, **kw)
+
+    a, _ = make(hass)
+    a._rt.router = R(reply("Dobro."))
+    assert (await a.reply("analiziraj trend"))[0] == "Dobro."

@@ -22,7 +22,8 @@ if TYPE_CHECKING:
 WORDS = re.compile(
     r"\b(kako je (kuca|kod kuce|u kuci)|pregled kuce|stanje kuce|"
     r"sta ima novo|kakva je situacija|situacija (u )?(kuci|kod kuce)|"
-    r"a kuca)\b"
+    r"a kuca|ima li nesto( sto)?( treba)? da znam|ima li novosti|"
+    r"sta (treba )?da znam)\b"
 )
 
 
