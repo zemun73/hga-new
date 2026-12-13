@@ -88,7 +88,15 @@ from .environment import EnvEntities, EnvironmentEngine
 from .environment.hallway import HallwayLightEngine
 from .environment.kitchen import DEFAULT_BULBS as KITCHEN_BULBS
 from .environment.kitchen import KitchenLightEngine
-from .environment.lights import DEFAULT_AREA as LIGHT_AREA
+from .environment.lights import (
+    BUDGET_POOL as LIGHT_BUDGET_POOL,
+)
+from .environment.lights import (
+    BUDGET_POOL_LIMIT as LIGHT_BUDGET_POOL_LIMIT,
+)
+from .environment.lights import (
+    DEFAULT_AREA as LIGHT_AREA,
+)
 from .environment.lights import LightEngine
 from .environment.picture_light import PictureLightEngine
 from .environment.policy import RULES_SOURCE, AirPolicy
@@ -479,7 +487,10 @@ async def async_setup_hga_new(  # noqa: PLR0915
             data.get(CONF_MAX_ACTIONS_PER_HOUR) or DEFAULT_MAX_ACTIONS_PER_HOUR
         ),
         registry=_build_registry(),
-        pool_limits={BUDGET_POOL: BUDGET_POOL_LIMIT},
+        pool_limits={
+            BUDGET_POOL: BUDGET_POOL_LIMIT,
+            LIGHT_BUDGET_POOL: LIGHT_BUDGET_POOL_LIMIT,
+        },
     )
     if saved.get("killed"):
         gateway.set_kill_switch(True, by="restored")

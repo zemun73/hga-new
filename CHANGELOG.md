@@ -9,7 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Fixed
 
-- A voice or chat command that was carried out no longer answers that it could not be completed when the tool-round limit cut off only the check afterwards; the reply now names what was done. The round-limit reply is in Serbian for Serbian requests.
+- HGA NEW .94: a voice or chat command that was carried out no longer answers that it could not be completed when the tool-round limit cut off only the check afterwards; the reply now names what was done. The round-limit reply is in Serbian for Serbian requests.
+- HGA NEW .94: the hallway, kitchen, living-room and picture lights no longer stay as they are because the climate, purifier and other commands used up the shared hourly budget. The light engines now have their own budget of 120 actions per hour. A refusal names the limit that was actually reached.
 
 ### Added
 

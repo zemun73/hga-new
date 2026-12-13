@@ -41,7 +41,7 @@ from homeassistant.helpers.event import async_call_later, async_track_time_inter
 from homeassistant.util import dt as dt_util
 
 from ..types import ExecutionOutcome, ToolCall, new_task_id  # noqa: TID252
-from .lights import AGENT
+from .lights import AGENT, BUDGET_POOL
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -742,6 +742,7 @@ class KitchenLightEngine:
                 data=data,
                 task_id=new_task_id(),
                 reason="; ".join(plan.reasons),
+                budget_pool=BUDGET_POOL,
             ),
         )
         d.results = dict.fromkeys(targets, res.outcome.value)
