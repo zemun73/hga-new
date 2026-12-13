@@ -243,3 +243,37 @@ def test_questions_about_the_past_are_not_the_air_agents() -> None:
     assert not is_air_question("kolika je bila najviša temperatura u dnevnoj sobi")
     assert not is_air_question("kakva je bila vlažnost sinoć")
     assert not is_air_question("koja je prosečna temperatura u poslednjih 6 sati")
+
+
+async def test_the_snapshot_names_the_room_sensors(hass) -> None:
+    a, router = make(hass, reply("Ok."))
+    await a.reply("kolika je bila najviša temperatura")
+    system = router.seen[0][0]["content"]
+    assert "sensor.smart_ir_with_t_h_sensor_temperature" in system
+    assert "sensor.t_h_sensor_temperature" in system
+
+
+async def test_search_finds_by_any_word_and_alias(hass) -> None:
+    hass.states.async_set(
+        "sensor.smart_ir_with_t_h_sensor_temperature",
+        "21.3",
+        {"friendly_name": "Smart IR Temperature"},
+    )
+    a, _ = make(hass)
+    out = await a.run_tool("search", {"query": "dnevna soba temperatura"})
+    assert "sensor.smart_ir_with_t_h_sensor_temperature" in out
+
+
+async def test_after_three_tool_rounds_the_model_is_told_to_answer(hass) -> None:
+    hass.states.async_set("sensor.t", "21.3", {})
+    tool = {"name": "state", "args": {"entity_id": "sensor.t"}}
+    a, router = make(
+        hass,
+        reply(tool=tool),
+        reply(tool=tool),
+        reply(tool=tool),
+        reply("Sada je 21.3 stepena."),
+    )
+    say, _ = await a.reply("koliko je u sobi")
+    assert "21.3" in say
+    assert "Alata više nema" in router.seen[3][-1]["content"]

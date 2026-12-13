@@ -31,6 +31,8 @@ from homeassistant.util import dt as dt_util
 
 from .chat import _CLAIM, FALLBACK, ChatAgent, _nums
 from .gateway.audit import redact_text
+from .logic.climate import INDOOR, OUTDOOR
+from .logic.watch import HUMIDITY
 from .memory.semantic import fold
 from .model_router import TaskProfile
 
@@ -47,6 +49,14 @@ MAX_ENTITIES = 4
 MAX_HITS = 8
 MAX_HOURS = 48
 HEAVY_PER_DAY = 20
+ALIASES = {
+    "temperatura": ("temperatur", "temp"),
+    "temperature": ("temperatur", "temp"),
+    "vlaznost": ("humidity", "vlaz"),
+    "vazduh": ("air", "pm"),
+    "svetlo": ("light", "svetl"),
+    "lampa": ("lamp", "light"),
+}
 HEAVY_WORDS = re.compile(r"zasto|analiz|uporedi|trend|obrazac|navik|istorij")
 ALLOWED = {
     "light": {"turn_on", "turn_off"},
@@ -88,7 +98,8 @@ PERSONA = (
     "Alati (samo čitanje): state {entity_id}, search {query}, memory {query}, "
     "recent {}, history {entity_id, hours} (istorija do 48 h), rooms {query} "
     "(sobe i njihovi uređaji), rules {domain, service, entity_id} (šta Gateway "
-    "dozvoljava; proveri pre predloga). Koristi alat kad ti činjenice ne daju "
+    "dozvoljava; proveri pre predloga). Za history uzmi tačan entity_id iz "
+    "činjenica (Senzori). Koristi alat kad ti činjenice ne daju "
     "odgovor; tada u 'say' stavi prazan tekst. Predlog (propose) smeš samo za "
     "light/fan/humidifier "
     "turn_on ili turn_off nad entitetima koje si video; vlasnik ga potvrđuje sa "
@@ -132,6 +143,10 @@ class Assistant:
     def snapshot(self, question: str) -> str:
         """Return the live facts: the chat facts plus away, distance, faults."""
         lines = [self.chat.facts(question)]
+        lines.append(
+            f"Senzori: temperatura u dnevnoj sobi {INDOOR}, vlažnost u sobi "
+            f"{HUMIDITY}, temperatura napolju {OUTDOOR}."
+        )
         rt = self._rt
         env = (rt.status().get("environment") or {}) if rt else {}
         lines.append(
@@ -184,16 +199,19 @@ class Assistant:
         words = [w for w in fold(query).split() if len(w) > 1]
         if not words:
             return "Prazan upit."
-        hits = []
+        scored = []
         for st in self._hass.states.async_all():
             if st.domain not in SEARCH_DOMAINS:
                 continue
-            hay = fold(f"{st.entity_id} {st.attributes.get('friendly_name', '')}")
-            if all(w in hay for w in words):
-                name = st.attributes.get("friendly_name", "")
-                hits.append(f"{st.entity_id} ({name}): {st.state}")
-            if len(hits) >= MAX_HITS:
-                break
+            name = st.attributes.get("friendly_name", "")
+            hay = fold(f"{st.entity_id} {name}")
+            hit = sum(1 for w in words if any(a in hay for a in ALIASES.get(w, (w,))))
+            if hit:
+                scored.append(
+                    (-hit, st.entity_id, f"{st.entity_id} ({name}): {st.state}")
+                )
+        scored.sort()
+        hits = [row[2] for row in scored[:MAX_HITS]]
         return "; ".join(hits) or "Ništa nije nađeno."
 
     async def _fetch_history(
@@ -220,6 +238,11 @@ class Assistant:
         rows = got.get(entity_id, [])
         out = []
         for row in rows:
+            if (row["state"] if isinstance(row, dict) else row.state) in {
+                "unavailable",
+                "unknown",
+            }:
+                continue
             state = row["state"] if isinstance(row, dict) else row.state
             when = (
                 row.get("last_changed")
@@ -360,6 +383,14 @@ class Assistant:
         ]
         known = facts + " " + text
         for _ in range(MAX_ROUNDS + 1):
+            if _ == MAX_ROUNDS:
+                messages.append(
+                    {
+                        "role": "user",
+                        "content": "Alata više nema. Odgovori sada iz onoga što "
+                        "imaš, bez alata; ako nešto ne znaš, reci to.",
+                    }
+                )
             try:
                 routed = await asyncio.wait_for(
                     self._complete(router, text, messages), TIMEOUT_S
