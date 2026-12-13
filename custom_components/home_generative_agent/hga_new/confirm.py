@@ -21,6 +21,8 @@ from .music.models import fold
 from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id
 
 if TYPE_CHECKING:
+    from homeassistant.core import HomeAssistant
+
     from .runtime import HgaNewRuntime
 
 TTL_S = 600.0
@@ -50,9 +52,15 @@ def digest_of(proposal: dict[str, Any]) -> str:
 class Confirmations:
     """The one proposal that waits for a "da" or a "ne"."""
 
-    def __init__(self, runtime: HgaNewRuntime, clock: Any = time.monotonic) -> None:
+    def __init__(
+        self,
+        runtime: HgaNewRuntime,
+        clock: Any = time.monotonic,
+        hass: HomeAssistant | None = None,
+    ) -> None:
         """Bind to the runtime; ``clock`` is replaceable for tests."""
         self._rt = runtime
+        self._hass = hass
         self._clock = clock
         self.grounding = Grounding(getattr(runtime, "memory", None))
         self._pending: dict[str, Any] | None = None
@@ -100,6 +108,32 @@ class Confirmations:
             return "no"
         return None
 
+    def _refusal(self, proposal: dict[str, Any], answer: str) -> str | None:
+        """Return why a yes must not run this step, or None."""
+        if proposal.get("digest") != digest_of(proposal):
+            self._rt.audit.record("confirm_tampered")
+            return "Predlog se promenio dok je čekao, pa ga ne izvršavam."
+        if answer == "yes" and not self._allowed(proposal):
+            self._rt.audit.record(
+                "confirm_refused", summary=str(proposal["summary"])[:120]
+            )
+            return "Taj korak ne smem da izvršim."
+        return None
+
+    def _allowed(self, proposal: dict[str, Any]) -> bool:
+        """Return whether a yes may run this step (defence in depth)."""
+        if proposal["domain"] != "media_player":
+            return True  # lights, fans, humidifiers: the Gateway checks them
+        if proposal["service"] != "turn_off":
+            return False
+        if self._hass is None:
+            return False
+        for eid in proposal["entity_ids"]:
+            st = self._hass.states.get(eid)
+            if st is None or st.attributes.get("device_class") != "tv":
+                return False
+        return True
+
     async def _reask(self, proposal: dict[str, Any], answer: str) -> str:
         if answer != "yes":
             return "U redu, ne diram ništa."
@@ -119,9 +153,8 @@ class Confirmations:
             return "Nema ničega što čeka odgovor."
         if "reask" in proposal:  # a guessed sentence: answer it on yes
             return await self._reask(proposal, answer)
-        if proposal.get("digest") != digest_of(proposal):
-            self._rt.audit.record("confirm_tampered")
-            return "Predlog se promenio dok je čekao, pa ga ne izvršavam."
+        if (stop := self._refusal(proposal, answer)) is not None:
+            return stop
         self.grounding.tally(str(proposal["summary"]), yes=answer == "yes")
         if answer != "yes":
             self.decided["no"] += 1

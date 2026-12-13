@@ -77,6 +77,8 @@ class OverviewAgent:
         )
         if lights is not None and getattr(lights, "lux", None) is not None:
             parts.append(f"Osvetljenje {lights.lux:g} lx.")
+        if ex.get("tv"):
+            parts.append(str(ex["tv"]))
         km = ex.get("distance_km")
         if km is not None:
             parts.append(f"Udaljen si {km:g} km.")

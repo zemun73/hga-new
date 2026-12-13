@@ -107,7 +107,7 @@ class TelegramChat:
         self.chat = ChatAgent(runtime)
         self.assistant = Assistant(runtime, hass)
         self.assistant.chat = self.chat
-        self.confirm = Confirmations(runtime)
+        self.confirm = Confirmations(runtime, hass=hass)
         self.humanized = 0
 
     def why_not(self) -> str | None:

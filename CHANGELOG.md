@@ -18,6 +18,7 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- HGA NEW .97: a television agent. It answers "da li je televizor upaljen", mentions a TV that is on in the house summary, and proposes switching it off with Da/Ne buttons (Gateway `media_player.turn_off`; a yes only runs on an entity with device class `tv`). Switching it on is declined; no Gateway rule was loosened.
 - HGA NEW .93: memory recall also finds items that share no word with the question, through synonyms and similar spelling (offline, no embeddings provider): "humidifier" now recalls "ovlaživač je preglasan".
 - HGA NEW .92: the assistant's snapshot names the room and outdoor sensors (so `history` gets the right entity), search matches any word with Serbian/English aliases, history skips unavailable states, and the last tool round tells the model to answer instead of calling another tool.
 - HGA NEW .91: questions about the past ("najviša temperatura", "bila", "sinoć", "poslednjih 6 sati") are no longer taken by the air agent, so they reach the assistant and its history tool.

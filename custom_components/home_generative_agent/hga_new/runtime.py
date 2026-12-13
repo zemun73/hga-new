@@ -161,6 +161,7 @@ from .spots import SpotsAgent
 from .tasks import Incident, IncidentManager, Task, TaskEngine
 from .telegram import EVENTS as TELEGRAM_EVENTS
 from .telegram import TelegramChat
+from .tv import TvAgent, tv_line
 from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id, utcnow
 from .watch import INTERVAL_S, START_GRACE_S, FaultWatch
 
@@ -914,7 +915,7 @@ async def _start_watch(
         )
 
 
-def _overview_extras(runtime: HgaNewRuntime) -> dict[str, Any]:
+def _overview_extras(runtime: HgaNewRuntime, hass: HomeAssistant) -> dict[str, Any]:
     """Return the readings the house summary adds to the engines' answers."""
     ins, watch = runtime.insight, runtime.watch
     return {
@@ -923,6 +924,7 @@ def _overview_extras(runtime: HgaNewRuntime) -> dict[str, Any]:
         if watch
         else [],
         "energy": ins.energy_lines() if ins else [],
+        "tv": tv_line(hass),
     }
 
 
@@ -1062,7 +1064,7 @@ def _build_registry() -> AgentRegistry:
     reg.register(
         "situation",
         control,
-        domains={"light", "fan", "humidifier"},
+        domains={"light", "fan", "humidifier", "media_player"},
         description="one proposed step, run only after your yes in Telegram",
     )
     reg.register(
@@ -1336,7 +1338,7 @@ def _start_orchestrator(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
         hass,
         lambda: runtime.environment.last if runtime.environment else None,
         lambda: runtime.lights.last if runtime.lights else None,
-        lambda: _overview_extras(runtime),
+        lambda: _overview_extras(runtime, hass),
     )
     orch.register(
         AgentSpec(
@@ -1346,6 +1348,17 @@ def _start_orchestrator(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
             overview.wants,
             overview.run,
             priority=25,
+        )
+    )
+    tv_agent = TvAgent(hass)
+    orch.register(
+        AgentSpec(
+            "tv",
+            PermissionLevel.READ_ONLY,
+            "Television: state; proposes switching it off (Da/Ne). Never on.",
+            tv_agent.wants,
+            tv_agent.run,
+            priority=24,
         )
     )
     arrival = ArrivalAgent(lambda: runtime.insight)
