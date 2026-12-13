@@ -148,6 +148,7 @@ from .overview import OverviewAgent
 from .planning import Planner, TrendTracker
 from .report import REPORT_HOUR, RETRY_S, DailyReporter
 from .situation import SituationAgent
+from .spots import SpotsAgent
 from .tasks import Incident, IncidentManager, Task, TaskEngine
 from .telegram import EVENTS as TELEGRAM_EVENTS
 from .telegram import TelegramChat
@@ -1284,6 +1285,26 @@ def _start_orchestrator(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
             lambda t: runtime.lights is not None and is_light_question(t),
             run_lights,
             priority=30,
+        )
+    )
+
+    def _spot(name: str) -> Any:
+        engine = {
+            "picture": runtime.picture_light,
+            "hallway": runtime.hallway,
+            "kitchen": runtime.kitchen,
+        }.get(name)
+        return engine.last if engine else None
+
+    spots = SpotsAgent(_spot)
+    orch.register(
+        AgentSpec(
+            "spots",
+            PermissionLevel.READ_ONLY,
+            "Named lights: picture light, hallway, kitchen (answers only).",
+            spots.wants,
+            spots.run,
+            priority=28,
         )
     )
 

@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- HGA NEW 3.46.1-hganew.86: mozak razume "A svetlo slika?" (agent `spots`: svetlo slike, hodnik, kuhinja; odgovara iz poslednje odluke tog motora, uz razlog, bez pokretanja) i "Situacija kući?" (pregled kuće). Obe rečenice su prethodno pale na običan razgovor.
+
 - HGA NEW 3.46.1-hganew.85: nadzor kvarova ne javlja lažno "Vratilo se" posle restarta. Posle restarta sva stanja ponovo postaju nedostupna sa novim vremenom, pa je prijavljen kvar izgledao kao "mlad" i bio proglašen povratkom. Sad se uređaj smatra vraćenim samo kad njegovi entiteti stvarno odgovaraju.
 
 - HGA NEW 3.46.1-hganew.84: pregled kuće završava rečenicu o potrošnji tačkom; navika se iz memorije navodi tek od 5 zabeleženih slučajeva (pre 3), da slab uzorak ne zvuči kao znanje.

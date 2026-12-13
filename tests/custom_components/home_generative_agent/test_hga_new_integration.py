@@ -723,6 +723,7 @@ async def test_brain_service_routes_and_lists_agents(
         "music",
         "environment",
         "overview",
+        "spots",
         "lights",
         "situation",
         "news",
