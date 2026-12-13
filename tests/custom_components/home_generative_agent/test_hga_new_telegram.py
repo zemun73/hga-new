@@ -258,6 +258,7 @@ def _talk(hass, answer, *, status=None, boom=False) -> tuple[Any, Any]:
                 "temperature": 22.5,
                 "humidity": 40,
                 "air": "hazardous",
+                "outdoor_temperature": 7.8,
                 "purifier_pct": 75,
                 "advice": ["keep_windows_closed"],
             },
@@ -279,6 +280,7 @@ async def test_a_free_question_is_answered_from_the_brains_facts(hass) -> None:
     assert sent.startswith("Vazduh je loš")
     system = rt.router.seen[0][1][0]["content"]
     assert "PM2.5 unutra 148" in system
+    assert "Temperatura napolju je 7.8" in system
     assert "van reda: mcp" in system
     assert "Pink Floyd" in system  # a matching memory
     assert chat.status()["chat_answered"] == 1

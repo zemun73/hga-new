@@ -88,6 +88,8 @@ class ChatAgent:
                     pur=env.get("purifier_pct"),
                 )
             )
+            if env.get("outdoor_temperature") is not None:
+                lines.append(f"Temperatura napolju je {env['outdoor_temperature']} °C.")
             if env.get("advice"):
                 lines.append("Saveti: " + ", ".join(map(str, env["advice"])) + ".")
         lights = st.get("lights") or {}

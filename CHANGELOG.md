@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- HGA NEW 3.46.1-hganew.88: spoljna temperatura je u činjenicama razgovora i u pregledu kuće. Pitanja "koliko je napolju" / "spolja?" su ostajala bez odgovora jer taj podatak nije stizao do modela.
+
 - HGA NEW 3.46.1-hganew.87: asistent (`assistant.py`), razumevanje slobodnog govora jezičkim modelom. Kad nijedan agent ne preuzme rečenicu u Telegramu, model dobija živ uvid u kuću (soba, svetla, odsustvo, udaljenost, kvarovi, navike, sećanja, skorašnji događaji) i alate samo za čitanje (state, search, memory, recent; do 3 kruga). Odgovara JSON-om: tekst, eventualni poziv alata i eventualni predlog (light/fan/humidifier turn_on/turn_off nad entitetima koji postoje, ograničeni parametri). Predlog se čuva za Da/Ne (dugmad ili kucanje) i tek tada ide kroz Gateway; model ne izvršava ništa i ne može da menja prekidač odsustva. Odgovor koji tvrdi da je nešto urađeno ili ima broj koji nije u činjenicama se odbacuje. Status: `telegram.assistant`.
 
 - HGA NEW 3.46.1-hganew.86: mozak razume "A svetlo slika?" (agent `spots`: svetlo slike, hodnik, kuhinja; odgovara iz poslednje odluke tog motora, uz razlog, bez pokretanja) i "Situacija kući?" (pregled kuće). Obe rečenice su prethodno pale na običan razgovor.

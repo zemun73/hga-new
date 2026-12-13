@@ -133,7 +133,9 @@ async def test_the_house_summary_is_read_only_and_names_faults() -> None:
         state="on", entity_id="light.a", attributes={"friendly_name": "Lampa A"}
     )
     hass = SimpleNamespace(states=SimpleNamespace(async_all=lambda _d: [lamp]))
-    env = SimpleNamespace(away=True, temperature=21.0, humidity=35.0, pm25=7.0)
+    env = SimpleNamespace(
+        away=True, temperature=21.0, humidity=35.0, pm25=7.0, outdoor_temperature=7.8
+    )
     ag = OverviewAgent(
         hass,  # type: ignore[arg-type]
         lambda: env,
@@ -148,6 +150,7 @@ async def test_the_house_summary_is_read_only_and_names_faults() -> None:
     assert not ag.wants("kako si")
     r = await ag.run("kako je kuća")
     assert "21 °C" in r.text
+    assert "Napolju 7.8 °C" in r.text
     assert "Lampa A" in r.text
     assert "68.1 km" in r.text
     assert "Waveshare Voice" in r.text

@@ -57,6 +57,9 @@ class OverviewAgent:
                 if None not in (env.temperature, env.humidity, env.pm25)
                 else "Senzori sobe trenutno nisu čitljivi."
             )
+            out_t = getattr(env, "outdoor_temperature", None)
+            if out_t is not None:
+                parts.append(f"Napolju {out_t:g} °C.")
             if env.away:
                 parts.append("Odsustvo je uključeno.")
         else:
