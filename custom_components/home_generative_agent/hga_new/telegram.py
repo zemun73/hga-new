@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.util import dt as dt_util
 
 from . import refs
+from .assistant import Assistant
 from .chat import ChatAgent
 from .confirm import ASK, Confirmations
 from .gateway.audit import redact_text
@@ -104,6 +105,8 @@ class TelegramChat:
         self.last_error: str | None = None
         self.humanize = True
         self.chat = ChatAgent(runtime)
+        self.assistant = Assistant(runtime, hass)
+        self.assistant.chat = self.chat
         self.confirm = Confirmations(runtime)
         self.humanized = 0
 
@@ -128,8 +131,9 @@ class TelegramChat:
             "refused": self.refused,
             "last_at": self.last_at,
             "humanized": self.humanized,
-            "chat_answered": self.chat.answered,
-            "chat_rejected": self.chat.rejected,
+            "chat_answered": self.chat.answered + self.assistant.answered,
+            "chat_rejected": self.chat.rejected + self.assistant.rejected,
+            "assistant": self.assistant.status(),
             "last_error": self.last_error,
         }
 
@@ -203,7 +207,11 @@ class TelegramChat:
                         out = f"{out.replace(' Nisam ništa pokrenuo.', '')} {ASK}"
                 return out, False
         # no agent owns it: talk, from the brain's own facts (never acting)
-        return await self.chat.reply(text), True
+        say, proposal = await self.assistant.reply(text)
+        if proposal:
+            self.confirm.add(proposal)
+            say = f"{say} {ASK}"[:MAX_OUT]
+        return say, True
 
     def _status_text(self) -> str:
         rt = self._rt
