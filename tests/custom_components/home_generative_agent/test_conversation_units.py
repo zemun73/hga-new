@@ -5849,3 +5849,21 @@ async def test_the_handler_leaves_a_decline_after_another_agents_turn(
 
     entity._async_answer_bare_decline.assert_not_awaited()
     ran.assert_awaited_once()
+
+
+@pytest.mark.parametrize(("hga_new", "expected"), [(None, False), (object(), True)])
+def test_render_system_prompt_adds_house_notes_while_hga_new_runs(
+    monkeypatch: pytest.MonkeyPatch, hga_new: object | None, expected: bool  # noqa: FBT001
+) -> None:
+    """A living-room scene includes the kitchen: the model is told the two are one."""
+    monkeypatch.setattr(f"{_CONV}.template.Template", _EchoTemplate)
+    llm_api = cast("Any", types.SimpleNamespace(api_prompt="EXPOSED"))
+    entity = _render_entity({})
+    entity.entry.runtime_data.hga_new = hga_new
+
+    stable, volatile = entity._async_render_system_prompt(
+        MagicMock(), None, llm_api, has_tools=True
+    )
+
+    assert ("dnevna soba i kuhinja su jedan prostor" in stable) is expected
+    assert "kuhinja" not in volatile

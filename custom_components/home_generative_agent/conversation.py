@@ -166,6 +166,7 @@ from .core.utils import (
     local_chat_session,
     verify_pin,
 )
+from .hga_new.house import HOUSE_NOTES
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -1751,6 +1752,8 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
         stable_parts = [stable]
         if llm_api:
             stable_parts.append(llm_api.api_prompt)
+        if getattr(self.entry.runtime_data, "hga_new", None) is not None:
+            stable_parts.append(HOUSE_NOTES)
 
         return "\n".join(stable_parts), volatile.strip()
 

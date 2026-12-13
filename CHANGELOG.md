@@ -7,6 +7,10 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### Changed
+
+- HGA NEW .96: a scene for the living room (relaxing, film, dinner) now includes the kitchen lights, because the two are one room.
+
 ### Fixed
 
 - HGA NEW .94: a voice or chat command that was carried out no longer answers that it could not be completed when the tool-round limit cut off only the check afterwards; the reply now names what was done. The round-limit reply is in Serbian for Serbian requests.
