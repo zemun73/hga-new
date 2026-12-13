@@ -9,6 +9,7 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- HGA NEW .93: memory recall also finds items that share no word with the question, through synonyms and similar spelling (offline, no embeddings provider): "humidifier" now recalls "ovlaživač je preglasan".
 - HGA NEW .92: the assistant's snapshot names the room and outdoor sensors (so `history` gets the right entity), search matches any word with Serbian/English aliases, history skips unavailable states, and the last tool round tells the model to answer instead of calling another tool.
 - HGA NEW .91: questions about the past ("najviša temperatura", "bila", "sinoć", "poslednjih 6 sati") are no longer taken by the air agent, so they reach the assistant and its history tool.
 - HGA NEW .90: the assistant gets three more read-only tools (`history` from the recorder, up to 48 h; `rooms` from the area registry; `rules`, what the Tool Gateway allows) and drops proposals the Gateway would refuse (protected lights). Analysis questions may use the REASONING model, capped at 20 per day, falling back to FAST (no paid provider is added). "Ima li nešto da znam" gives the house summary. A Da/Ne proposal carries a hash of exactly what will run; if it changes while waiting, it is not executed.

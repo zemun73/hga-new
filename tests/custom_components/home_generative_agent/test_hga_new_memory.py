@@ -103,3 +103,12 @@ def test_forget() -> None:
     item = m.remember("semantic", "x1", source="t")
     assert m.forget(item.id)
     assert not m.forget(item.id)
+
+
+def test_recall_finds_synonyms_and_spelling_without_a_shared_word() -> None:
+    m = MemoryStore(None)
+    m.remember("semantic", "ovlaživač je preglasan noću", source="t")
+    m.remember("semantic", "voli džez uveče", source="t")
+    hits = m.recall("humidifier", limit=5)
+    assert [h.text for h in hits] == ["ovlaživač je preglasan noću"]
+    assert m.recall("potpuno nepovezano pitanje") == []

@@ -42,6 +42,8 @@ KINDS = ("episodic", "semantic", "preference", "procedural")
 MIN_CONFIDENCE = 0.2
 _WORD = re.compile(r"\w+", re.UNICODE)
 
+NEAR_MIN = 0.5  # similarity needed to recall a memory with no shared word
+
 
 def _words(text: str) -> set[str]:
     return {w for w in _WORD.findall(fold(text)) if len(w) > 1}
@@ -213,9 +215,13 @@ class MemoryStore:
             if need and not need <= set(item.tags):
                 continue
             overlap = len(want & (_words(item.text) | set(item.tags)))
+            near = 0.0
             if want and not overlap:
-                continue
-            score = overlap + item.confidence + min(item.uses, 10) * 0.05
+                # no shared word: synonyms and similar spellings still count
+                near = similarity(query, item.text)
+                if near < NEAR_MIN:
+                    continue
+            score = overlap + near + item.confidence + min(item.uses, 10) * 0.05
             scored.append((score, item))
         scored.sort(key=lambda p: (p[0], p[1].created), reverse=True)
         out = [item for _, item in scored[:limit]]
