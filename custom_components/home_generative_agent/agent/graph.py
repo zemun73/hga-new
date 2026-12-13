@@ -5451,6 +5451,93 @@ def _shown_tool_name(name: str) -> str:
     return sanitize_tool_text(base_tool_name(name)).strip()
 
 
+# The guard's fixed lines, by the request's language. Anything else gets English.
+_GUARD_APOLOGY = {
+    "en": (
+        "I wasn't able to complete this request after several tool-use "
+        "attempts. Please try rephrasing your query or breaking it into "
+        "smaller steps."
+    ),
+    "sr": (
+        "Nisam uspeo da dovr\u0161im zahtev u nekoliko koraka. Probaj da ga "
+        "ka\u017ee\u0161 druga\u010dije ili podeli na manje delove."
+    ),
+}
+_GUARD_DONE = {"en": "Done", "sr": "Gotovo"}
+# Calls that only read: cutting one off leaves nothing of the request undone.
+_VERIFY_ONLY_TOOLS = frozenset({"GetLiveContext"})
+
+
+def _guard_line(lines: Mapping[str, str], config: RunnableConfig) -> str:
+    """Return the line for the request's language (``sr-RS`` reads as ``sr``)."""
+    language = str(config.get("configurable", {}).get("language") or "en")
+    return lines.get(language.split("-", maxsplit=1)[0].lower(), lines["en"])
+
+
+def _done_targets(msg: ToolMessage) -> list[str] | None:
+    """
+    Return the entity names an action intent reports, or None.
+
+    None for anything but an action intent that acted on every target. Reads
+    both shapes Home Assistant has used: ``response_type`` with the lists under
+    ``data``, and ``result`` with the lists beside it.
+    """
+    if not _result_succeeded(msg) or not isinstance(msg.content, str):
+        return None
+    data = loads_or_none(msg.content)
+    if not isinstance(data, dict):
+        return None
+    if data.get("response_type") == "action_done":
+        lists = data.get("data")
+    elif data.get("result") == "action_done":
+        lists = data
+    else:
+        return None
+    if not isinstance(lists, dict) or lists.get("failed") != []:
+        return None
+    success = lists.get("success")
+    if not isinstance(success, list):
+        return None
+    names = [
+        sanitize_tool_text(str(t.get("name") or "")).strip()
+        for t in success
+        if isinstance(t, dict) and t.get("type") == "entity"
+    ]
+    return [n for n in names if n] or None
+
+
+def _done_before_cut_off(messages: Sequence[AnyMessage]) -> list[str]:
+    """
+    Return what this turn did, when only a check of it was cut off.
+
+    Empty unless every cut-off call only reads and no result after the first
+    completed action failed; the guard then confirms instead of apologizing.
+    """
+    cut_off = messages[-1] if messages else None
+    if not isinstance(cut_off, AIMessage) or not cut_off.tool_calls:
+        return []
+    if any(
+        base_tool_name(call.get("name", "")) not in _VERIFY_ONLY_TOOLS
+        for call in cut_off.tool_calls
+    ):
+        return []
+    start = max(
+        (i for i, m in enumerate(messages) if isinstance(m, HumanMessage)),
+        default=0,
+    )
+    done: list[str] = []
+    for msg in messages[start:]:
+        if not isinstance(msg, ToolMessage):
+            continue
+        if (targets := _done_targets(msg)) is not None:
+            done.extend(t for t in targets if t not in done)
+        elif (done and not _result_succeeded(msg)) or '"action_done"' in str(
+            msg.content
+        ):
+            return []
+    return done
+
+
 async def _tool_loop_guard(state: State, config: RunnableConfig) -> dict[str, Any]:
     """
     Emit a friendly message when the action-round limit is reached.
@@ -5467,11 +5554,10 @@ async def _tool_loop_guard(state: State, config: RunnableConfig) -> dict[str, An
     answers: list[BaseMessage] = list(_unanswered_calls(messages))
     if _pin_line_is_the_reply(config):
         return {"messages": answers}
-    content = (
-        "I wasn't able to complete this request after several tool-use "
-        "attempts. Please try rephrasing your query or breaking it into "
-        "smaller steps."
-    )
+    if done := _done_before_cut_off(messages):
+        content = f"{_guard_line(_GUARD_DONE, config)}: {', '.join(done)}."
+        return {"messages": [*answers, AIMessage(content=content)]}
+    content = _guard_line(_GUARD_APOLOGY, config)
     last_tool = next(
         (m for m in reversed(messages) if isinstance(m, ToolMessage)), None
     )
