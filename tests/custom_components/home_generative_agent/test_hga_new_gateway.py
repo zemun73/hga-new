@@ -238,6 +238,7 @@ async def test_a_budget_pool_does_not_use_up_the_shared_budget(hass, calls) -> N
         CONTROL, ToolCall("light", "turn_on", ["light.lampa_3"], budget_pool="quiet")
     )
     assert res.outcome is ExecutionOutcome.DENIED
+    assert "3/h" in res.detail  # the pool's limit, not the shared one
     # ... and the shared budget of 2 was never touched
     for _ in range(2):
         res = await gw.async_execute(

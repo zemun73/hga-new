@@ -383,6 +383,10 @@ class ToolGateway:
         )
         return None, rule, needs_approval
 
+    def _limit(self, call: ToolCall) -> int:
+        """Return the hourly limit that applies to a call: its pool's or the shared."""
+        return self._pool_limits.get(call.budget_pool, self._max_per_hour)
+
     def _over_budget(self, call: ToolCall | None = None) -> bool:
         now = self._clock()
         pool = call.budget_pool if call is not None else ""
@@ -422,7 +426,7 @@ class ToolGateway:
             verdict = Verdict(
                 allowed=False,
                 outcome=ExecutionOutcome.DENIED,
-                reason=f"budget of {self._max_per_hour}/h used",
+                reason=f"budget of {self._limit(call)}/h used",
                 risk=risk,
             )
         else:
@@ -486,7 +490,7 @@ class ToolGateway:
                 ExecutionOutcome.AWAITING_APPROVAL, f"{rule.risk.value} risk"
             )
         if self._over_budget(call):
-            return self._deny(ident, call, f"budget of {self._max_per_hour}/h used")
+            return self._deny(ident, call, f"budget of {self._limit(call)}/h used")
         if not self._execute:
             self._audit.record(
                 "dry_run",

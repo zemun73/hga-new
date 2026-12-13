@@ -15,6 +15,10 @@ from custom_components.home_generative_agent.hga_new.environment.hallway import 
     HallwayPolicy,
     decide,
 )
+from custom_components.home_generative_agent.hga_new.environment.lights import (
+    BUDGET_POOL,
+    BUDGET_POOL_LIMIT,
+)
 from custom_components.home_generative_agent.hga_new.gateway import (
     AuditLog,
     ToolGateway,
@@ -158,3 +162,22 @@ async def test_it_starts_on_a_real_home_assistant_and_reacts_to_the_sensor(
     assert calls
     assert calls[-1].service == "turn_on"
     engine.async_stop()
+
+
+async def test_a_used_up_shared_budget_does_not_keep_the_hallway_dark(
+    hass, calls
+) -> None:
+    audit = AuditLog(None)
+    gw = ToolGateway(
+        hass,
+        ToolPolicy(),
+        audit,
+        execute=True,
+        verify_timeout_s=0.5,
+        max_actions_per_hour=0,
+        pool_limits={BUDGET_POOL: BUDGET_POOL_LIMIT},
+    )
+    engine = HallwayLightEngine(hass, gw, audit)
+    d = await engine.async_evaluate()
+    assert d.results[LIGHT] in ("verified", "executed")
+    assert calls[-1].service == "turn_on"

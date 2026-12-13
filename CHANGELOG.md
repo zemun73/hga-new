@@ -7,6 +7,10 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- HGA NEW: the hallway, kitchen, living-room and picture lights no longer stay as they are because the climate, purifier and other commands used up the shared hourly budget. The light engines now have their own budget of 120 actions per hour. A refusal names the limit that was actually reached.
+
 ### Added
 
 - HGA NEW .93: memory recall also finds items that share no word with the question, through synonyms and similar spelling (offline, no embeddings provider): "humidifier" now recalls "ovlaživač je preglasan".

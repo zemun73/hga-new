@@ -60,6 +60,10 @@ if TYPE_CHECKING:
 
 LOGGER = logging.getLogger(__name__)
 AGENT = AgentIdentity("lights", PermissionLevel.CONTROLLED_EXECUTION)
+# The light engines have an hourly budget of their own, so the climate, the
+# purifier and the rest cannot use it up and leave a room dark (set in the runtime).
+BUDGET_POOL = "light-engines"
+BUDGET_POOL_LIMIT = 120
 INTERVAL = timedelta(seconds=60)
 DEFAULT_AREA = "Dnevna soba"
 DEFAULT_SWITCH = "input_boolean.lampe_dnevna_soba_po_osvetljenosti"
@@ -763,6 +767,7 @@ class LightEngine:
                     data=dict(data),
                     task_id=task,
                     reason=reason,
+                    budget_pool=BUDGET_POOL,
                 ),
             )
             d.results[eid] = res.outcome.value
