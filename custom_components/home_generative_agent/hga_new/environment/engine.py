@@ -39,6 +39,7 @@ from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_interval,
 )
+from homeassistant.util import dt as dt_util
 
 from ..types import (  # noqa: TID252
     AgentIdentity,
@@ -55,6 +56,7 @@ from .policy import (
     fan_plan,
     heat_threshold,
     humidifier_plan,
+    night_cap,
     target_speed,
 )
 
@@ -495,6 +497,8 @@ class EnvironmentEngine:
             )
             if probing and d.purifier_target == 0:
                 d.purifier_target = d.purifier_pct  # wait for a fresh reading
+            hour = dt_util.as_local(dt_util.utc_from_timestamp(self._wall())).hour
+            d.purifier_target = night_cap(d.purifier_target, hour, self.policy)
             if d.purifier_target == d.purifier_pct:
                 return
             d.action = (

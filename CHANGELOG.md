@@ -129,6 +129,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Changed
 
+- HGA NEW: from 22:00 to 07:00 the air purifier never runs above its middle speed, however dirty the air is (`night_from`, `night_to`, `night_max_pct` in `hga_rules`).
+
 - **Lowering Sentinel's autonomy level now stops automatic actions until you turn them back on** ([#789](https://github.com/goruck/home-generative-agent/issues/789)). With a configured level of 2 or 3, `sentinel_set_autonomy_level` with a level under 2 was a stop that ended by itself: after the override's duration, or a restart, the configured level was back in force. Automatic actions are not available yet, so nothing ran, but the stop has to hold before they are. It now outlives the lowered level and a restart. Alerts return when the lowered level ends; actions resume only when you set level 2 or 3 with the service again, or change the configured level. With the level-increase PIN on, that call needs the PIN. The service's response and a new `sensor.sentinel_health` attribute, `automatic_actions_stopped`, say whether they are stopped, and the call fails with an error when the stop could not be saved.
 
 ### Fixed

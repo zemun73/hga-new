@@ -43,6 +43,12 @@ class AirPolicy:
     hysteresis: float = 2.0
     probe_interval_s: float = 1800.0
     probe_wait_s: float = 90.0
+    # Quiet night, asked by the user: from ``night_from`` to ``night_to`` (local
+    # hours) never above ``night_max_pct``, however dirty the air is. 50 runs a
+    # three-level purifier on its middle level.
+    night_from: int = 22
+    night_to: int = 7
+    night_max_pct: int = 50
     pm_alert_above: float = 35.0
     pm_alert_rearm_below: float = 30.0
     # Humidifier
@@ -146,6 +152,15 @@ def target_speed(
         if current_edge is not None and pm > current_edge - policy.hysteresis:
             return current_pct
     return raw
+
+
+def night_cap(pct: int, hour: int, policy: AirPolicy) -> int:
+    """Return ``pct``, limited to the quiet speed during the night hours."""
+    start, end = policy.night_from, policy.night_to
+    if start == end:  # no night
+        return pct
+    night = start <= hour < end if start < end else hour >= start or hour < end
+    return min(pct, policy.night_max_pct) if night else pct
 
 
 # -- humidifier ----------------------------------------------------------

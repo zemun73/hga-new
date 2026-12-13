@@ -3,10 +3,12 @@
 
 from __future__ import annotations
 
-from typing import Any
+import time
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.util import dt as dt_util
 
 from custom_components.home_generative_agent.hga_new.environment import (
     AirPolicy,
@@ -23,12 +25,16 @@ from custom_components.home_generative_agent.hga_new.environment.policy import (
     fan_plan,
     heat_threshold,
     humidifier_plan,
+    night_cap,
 )
 from custom_components.home_generative_agent.hga_new.gateway import (
     AuditLog,
     ToolGateway,
     ToolPolicy,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 P = AirPolicy()
 GAP = AirPolicy(fan_high_gap=3.0, fan_medium_gap=1.5)
@@ -185,8 +191,15 @@ def house(hass: HomeAssistant) -> list[ServiceCall]:
     return calls
 
 
+def wall_at(hour: int) -> Callable[[], float]:
+    """Return a wall clock that starts at ``hour``:00 local today and runs."""
+    start = dt_util.now().replace(hour=hour, minute=0, second=0, microsecond=0)
+    offset = start.timestamp() - time.time()
+    return lambda: time.time() + offset
+
+
 def make(
-    hass, clock: Clock | None = None, **ents: Any
+    hass, clock: Clock | None = None, *, hour: int = 12, **ents: Any
 ) -> tuple[EnvironmentEngine, AuditLog]:
     audit = AuditLog(None)
     gw = ToolGateway(
@@ -204,7 +217,12 @@ def make(
     }
     base.update(ents)
     return EnvironmentEngine(
-        hass, EnvEntities(**base), gw, audit, clock=clock or Clock()
+        hass,
+        EnvEntities(**base),
+        gw,
+        audit,
+        clock=clock or Clock(),
+        wall=wall_at(hour),
     ), audit
 
 
@@ -819,3 +837,21 @@ async def test_fan_is_left_alone_when_not_owned_or_not_heating(hass, devices) ->
     d = await engine.async_evaluate()
     assert "climate_fan_high" in d.advice  # advice only
     assert [c for c in devices if c.service == "set_fan_mode"] == []
+
+
+@pytest.mark.parametrize(
+    ("hour", "want"), [(21, 75), (22, 50), (2, 50), (6, 50), (7, 75)]
+)
+def test_night_cap_hours(hour: int, want: int) -> None:
+    assert night_cap(75, hour, P) == want
+    assert night_cap(33, hour, P) == 33  # quieter than the cap stays
+
+
+async def test_at_night_dirty_air_runs_the_middle_level(hass, house) -> None:
+    hass.states.async_set("input_boolean.owner", "on")
+    engine, _ = make(hass, hour=23)
+    d = await engine.async_evaluate()
+    assert d.pm25 == 167  # hazardous, and still not above the night cap
+    assert d.purifier_target == 50
+    speeds = [c.data["percentage"] for c in house if c.service == "set_percentage"]
+    assert speeds == [50]
