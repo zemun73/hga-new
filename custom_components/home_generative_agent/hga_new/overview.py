@@ -81,7 +81,10 @@ class OverviewAgent:
             if faults
             else "Nema prijavljenih kvarova."
         )
-        parts.extend(ex.get("energy", [])[:1])
+        parts.extend(
+            f"{line[:1].upper()}{line[1:]}".rstrip(".") + "."
+            for line in ex.get("energy", [])[:1]
+        )
         return BrainReply(
             handled=True,
             text=" ".join(parts) + " Nisam ništa pokrenuo.",

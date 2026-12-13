@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from .memory import MemoryStore
 
-MIN_EPISODES = 3
+MIN_EPISODES = 5
 DECLINES = 2
 _HOUR = re.compile(r"\b(\d{1,2}):\d{2}")
 

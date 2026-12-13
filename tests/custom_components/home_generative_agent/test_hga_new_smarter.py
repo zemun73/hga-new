@@ -16,7 +16,7 @@ from custom_components.home_generative_agent.hga_new.situation import SituationA
 from .test_hga_new_insight import make as make_insight
 
 
-def hand(mem: MemoryStore, action: str, hour: int, n: int = 4) -> None:
+def hand(mem: MemoryStore, action: str, hour: int, n: int = 5) -> None:
     for i in range(n):
         mem.remember(
             "episodic",
@@ -31,7 +31,9 @@ def test_a_known_habit_becomes_a_sourced_note() -> None:
     mem = MemoryStore(None)
     g = Grounding(mem)
     assert g.note("dark") is None
-    hand(mem, "on", 17)
+    hand(mem, "on", 17, 4)
+    assert g.note("dark") is None  # too few to call it a habit
+    hand(mem, "on", 17, 1)
     assert "17h" in (g.note("dark") or "")
     assert g.note("cold") is None
 
@@ -136,7 +138,11 @@ async def test_the_house_summary_is_read_only_and_names_faults() -> None:
         hass,  # type: ignore[arg-type]
         lambda: env,
         lambda: SimpleNamespace(lux=90.0),
-        lambda: {"distance_km": 68.1, "faults": ["Waveshare Voice"], "energy": []},
+        lambda: {
+            "distance_km": 68.1,
+            "faults": ["Waveshare Voice"],
+            "energy": ["od prošlog izveštaja: 1.00 kWh"],
+        },
     )
     assert ag.wants("Kako je kuća?")
     assert not ag.wants("kako si")
@@ -146,6 +152,7 @@ async def test_the_house_summary_is_read_only_and_names_faults() -> None:
     assert "68.1 km" in r.text
     assert "Waveshare Voice" in r.text
     assert "Odsustvo je uključeno" in r.text
+    assert "Od prošlog izveštaja: 1.00 kWh. Nisam" in r.text
     assert r.data["acted"] is False
 
 
