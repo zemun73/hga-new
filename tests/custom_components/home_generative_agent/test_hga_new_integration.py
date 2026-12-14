@@ -20,6 +20,7 @@ from aiohttp.test_utils import TestServer
 from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.core import Context, HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.home_generative_agent.const import DOMAIN
@@ -528,6 +529,8 @@ async def test_environment_service_and_sensor(hass: HomeAssistant, opencode) -> 
     )
     rt = await async_setup_hga_new(hass, entry)
     assert rt.environment is not None
+    noon = dt_util.now().replace(hour=12).timestamp()  # outside the night cap
+    rt.environment._wall = lambda: noon
     d = await hass.services.async_call(
         DOMAIN, "hga_environment", {}, blocking=True, return_response=True
     )

@@ -94,8 +94,7 @@ def test_nothing_happens_and_the_reason_is_given(kw, word) -> None:
     assert word in plan.reasons[0]
 
 
-def test_lux_never_switches_the_lights_off() -> None:
-    # the bulbs raise the reading themselves, so a high lux with presence is no reason
+def test_a_single_high_reading_does_not_switch_the_lights_off() -> None:
     plan = decide(ctx(lights_on=True, brightness_pct=60, lux=900.0), P)
     assert plan.action == "none"
 
@@ -398,3 +397,43 @@ async def test_walking_in_brightens_at_once_without_waiting_for_the_timer(
     assert kitchen[-1].data["brightness_pct"] == 60
     assert kitchen[-1].data["color_temp_kelvin"] == 5600
     engine.async_stop()
+
+
+@pytest.mark.parametrize("present", [True, False])
+def test_lasting_daylight_switches_the_lights_off(present) -> None:
+    lit = {"lights_on": True, "brightness_pct": 30, "present": present, "lux": 400.0}
+    assert decide(ctx(**lit, bright_for_s=130.0), P).action == "off"
+    assert decide(ctx(**lit, bright_for_s=60.0), P).action != "off"
+    for t in (dt.time(6, 30), dt.time(18, 0), dt.time(23, 0)):
+        assert decide(ctx(**lit, now=t, bright_for_s=130.0), P).action != "off"
+    held = decide(ctx(**lit, bright_for_s=130.0, since_manual_s=60.0), P)
+    assert held.action == "none"
+
+
+async def test_the_engine_waits_out_spikes_and_counts_its_own_light(
+    hass, kitchen, monkeypatch
+) -> None:
+    monkeypatch.setattr(
+        dt_util, "now", lambda: dt.datetime(2026, 12, 14, 10, 0, tzinfo=dt.UTC)
+    )
+    engine, _, clock, _ = make(hass)
+    await engine.async_evaluate()  # dark: on at 60 %
+    hass.states.async_set("sensor.k_lux", "300")  # mostly the bulbs themselves
+    for _ in range(2):
+        clock.t += 200.0
+        assert (await engine.async_evaluate()).action != "off"
+    hass.states.async_set("sensor.k_lux", "500")
+    clock.t += 30.0
+    assert (await engine.async_evaluate()).action != "off"
+    hass.states.async_set("sensor.k_lux", "300")  # it was a spike
+    clock.t += 200.0
+    assert (await engine.async_evaluate()).action != "off"
+    hass.states.async_set("sensor.k_lux", "500")
+    await engine.async_evaluate()
+    clock.t += 130.0
+    d = await engine.async_evaluate()
+    assert d.action == "off"
+    assert kitchen[-1].service == "turn_off"
+    hass.states.async_set("sensor.k_lux", "200")  # daylight alone: stays off
+    clock.t += 200.0
+    assert (await engine.async_evaluate()).action == "none"

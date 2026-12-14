@@ -9,6 +9,7 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Changed
 
+- HGA NEW .97: between 07:00 and 18:00 the kitchen light now switches off when daylight is enough (the sensor stays above 150 lx plus the bulbs' own share for two minutes). It still switches on below 150 lx.
 - HGA NEW .96: a scene for the living room (relaxing, film, dinner) now includes the kitchen lights, because the two are one room.
 
 ### Fixed
