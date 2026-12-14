@@ -11,6 +11,8 @@ What decides (as the user chose, 2026-12-10):
   Echo Show 5 light sensor under 10 lx for two minutes), if somebody is home;
   never between midnight and 07:00;
 * OFF at midnight;
+* OFF by day too (2026-12-14): from 07:00 until one hour before sunset, when
+  the Echo Show sensor stays above 40 lx for five minutes;
 * switched off by hand or voice in the evening: stays off until morning;
   any other change by hand is left alone for 30 minutes (until 06:00 when it
   happens at night);
@@ -62,6 +64,8 @@ class PicturePolicy:
     before_sunset: timedelta = timedelta(hours=1)
     dark_lux: float = 10.0
     dark_for_s: float = 120.0
+    bright_lux: float = 40.0  # by day, above this the picture light is not needed
+    bright_for_s: float = 300.0
     on_from: dt.time = dt.time(7, 0)  # never switched on from midnight to here
     off_at: dt.time = dt.time(0, 0)
     manual_hold_s: float = 1800.0
@@ -77,6 +81,7 @@ class PictureContext:
     sunset_window: bool  # one hour before sunset has come
     lux: float | None = None
     dark_for_s: float = 0.0
+    bright_for_s: float = 0.0
     since_manual_s: float | None = None
     manual_at_night: bool = False
     off_for_the_evening: bool = False
@@ -105,6 +110,11 @@ def decide(ctx: PictureContext, policy: PicturePolicy) -> PicturePlan:  # noqa: 
     if ctx.state == "on":
         if night:
             return PicturePlan("off", ["ponoć je prošla: gasim svetlo slike"])
+        if not ctx.sunset_window and ctx.bright_for_s >= policy.bright_for_s:
+            return PicturePlan(
+                "off",
+                [f"dan je (preko {policy.bright_lux:g} lx): gasim svetlo slike"],
+            )
         return PicturePlan("none", ["svetlo slike već gori"])
     if night:
         return PicturePlan("none", ["noć: svetlo slike ostaje ugašeno"])
@@ -186,6 +196,7 @@ class PictureLightEngine:
         self._clock = clock
         self._wall = wall
         self._dark_since: float | None = None
+        self._bright_since: float | None = None
         self._acted_at: float | None = None
         self._last_action: dict[str, float] = {}
         self._manual_at: float | None = None
@@ -330,6 +341,11 @@ class PictureLightEngine:
             self._dark_since = None
         elif self._dark_since is None:
             self._dark_since = now
+        # one reading at or under the limit restarts the wait
+        if lux is None or lux <= self.policy.bright_lux:
+            self._bright_since = None
+        elif self._bright_since is None:
+            self._bright_since = now
         local = dt_util.now()
         ctx = PictureContext(
             now=local.time(),
@@ -338,6 +354,9 @@ class PictureLightEngine:
             sunset_window=self._sunset_window(),
             lux=lux,
             dark_for_s=now - self._dark_since if self._dark_since else 0.0,
+            bright_for_s=now - self._bright_since
+            if self._bright_since is not None
+            else 0.0,
             since_manual_s=wall - self._manual_at if self._manual_at else None,
             manual_at_night=self._manual_at is not None
             and dt_util.as_local(dt_util.utc_from_timestamp(self._manual_at)).time()

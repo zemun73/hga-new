@@ -182,3 +182,34 @@ async def test_it_starts_on_a_real_home_assistant_and_sees_a_hand_switch(
     await hass.async_block_till_done()
     assert engine._manual_at is not None
     engine.async_stop()
+
+
+def test_daylight_switches_it_off_only_before_the_evening() -> None:
+    lit = {"state": "on", "now": dt.time(10, 0), "lux": 60.0, "sunset_window": False}
+    assert decide(ctx(**lit, bright_for_s=310.0), P).action == "off"
+    assert decide(ctx(**lit, bright_for_s=200.0), P).action == "none"
+    held = decide(ctx(**lit, bright_for_s=310.0, since_manual_s=60.0), P)
+    assert held.action == "none"
+    evening = {**lit, "sunset_window": True}
+    assert decide(ctx(**evening, bright_for_s=310.0), P).action == "none"
+
+
+async def test_the_engine_switches_off_after_five_bright_minutes(
+    hass, calls, monkeypatch
+) -> None:
+    hass.states.async_set(LIGHT, "on")
+    hass.states.async_set("sensor.echo_lux", "60")
+    engine, clock, _ = make(hass)
+    monkeypatch.setattr(engine, "_sunset_window", lambda: False)
+    at_19(monkeypatch)
+    assert (await engine.async_evaluate()).action == "none"
+    clock[0] += 200.0
+    hass.states.async_set("sensor.echo_lux", "30")  # a cloud: start over
+    await engine.async_evaluate()
+    hass.states.async_set("sensor.echo_lux", "60")
+    await engine.async_evaluate()
+    clock[0] += 200.0
+    assert (await engine.async_evaluate()).action == "none"
+    clock[0] += 101.0
+    assert (await engine.async_evaluate()).action == "off"
+    assert calls[-1].service == "turn_off"
