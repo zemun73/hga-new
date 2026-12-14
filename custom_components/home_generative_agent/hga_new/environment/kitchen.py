@@ -11,12 +11,15 @@ exactly these bulbs because the user asked for it, and every other check
 What decides (as the user set it, 2026-12-10):
 
 * the light level at the sensor switches the lights ON, even with nobody
-  there, at a soft look (30 %, 3200 K). The bulbs raise the reading
-  themselves, so it never switches them off;
+  there, at a soft look (30 %, 3200 K);
 * somebody comes in: the same lights go to the bright look (60 %, 5600 K);
   when they leave, back to the soft look;
-* the brain never switches the lights off. The user does, by voice or by hand
-  before sleep; a switch-off from 21:00 on stays off until 06:00;
+* from 07:00 to 18:00 daylight switches them OFF again (2026-12-14). The
+  bulbs raise the reading themselves, so their own share is added to the
+  150 lx first, and the light has to stay that high for two minutes;
+* outside those hours the brain never switches the lights off. The user does,
+  by voice or by hand before sleep; a switch-off from 21:00 on stays off until
+  06:00;
 * absence mode, sleep mode and cinema mode keep the brain out;
 * a change by hand or voice (anything we did not command) is respected for 30
   minutes, longer when the user keeps switching the lights off after we
@@ -110,6 +113,14 @@ class KitchenPolicy:
     evening_start: dt.time = dt.time(18, 0)
     night_start: dt.time = dt.time(22, 0)
     day_start: dt.time = dt.time(6, 0)
+    daylight_off_from: dt.time = dt.time(7, 0)  # until evening_start
+    daylight_off_after_s: float = 120.0  # bright for this long: off
+    own_lux_per_pct: float = 3.5  # what the bulbs add to the sensor per percent
+
+
+def daylight_off_lux(brightness_pct: int | None, policy: KitchenPolicy) -> float:
+    """Return the reading that means: bright enough without the bulbs."""
+    return policy.on_below_lux + policy.own_lux_per_pct * (brightness_pct or 100)
 
 
 def band(now: dt.time, policy: KitchenPolicy) -> str:
@@ -142,6 +153,7 @@ class KitchenContext:
     owned: bool
     guards_on: list[str] = field(default_factory=list)
     absent_for_s: float = 0.0
+    bright_for_s: float = 0.0  # how long the daylight has been enough
     since_manual_s: float | None = None
     since_brain_on_s: float | None = None
     rejections: int = 0
@@ -155,7 +167,7 @@ class KitchenContext:
 class KitchenPlan:
     """What to do: nothing, switch on/off or set a look."""
 
-    action: str  # none | on | brighten | dim (never off)
+    action: str  # none | on | brighten | dim | off
     look: Look | None = None
     reasons: list[str] = field(default_factory=list)
 
@@ -221,7 +233,7 @@ def decide_night(ctx: KitchenContext, policy: KitchenPolicy) -> KitchenPlan:  # 
 
 
 def decide(ctx: KitchenContext, policy: KitchenPolicy) -> KitchenPlan:  # noqa: PLR0911, PLR0912
-    """Pure decision with reasons; no side effects. Never switches off."""
+    """Pure decision with reasons; no side effects."""
     if ctx.night:
         return decide_night(ctx, policy)
     if ctx.available == 0:
@@ -243,6 +255,16 @@ def decide(ctx: KitchenContext, policy: KitchenPolicy) -> KitchenPlan:  # noqa: 
     if ctx.since_manual_s is not None and ctx.since_manual_s < hold:
         left = int((hold - ctx.since_manual_s) // 60) + 1
         return KitchenPlan("none", reasons=[f"ručna izmena: čekam još oko {left} min"])
+    if (
+        ctx.lights_on
+        and policy.daylight_off_from <= ctx.now < policy.evening_start
+        and ctx.bright_for_s >= policy.daylight_off_after_s
+    ):
+        limit = daylight_off_lux(ctx.brightness_pct, policy)
+        return KitchenPlan(
+            "off",
+            reasons=[f"dovoljno dnevnog svetla (preko {limit:g} lx): gasim svetlo"],
+        )
     present = bool(ctx.present)  # a missing presence sensor means: nobody
     want = policy.active if present else policy.ambient
     if not ctx.lights_on:
@@ -369,6 +391,7 @@ class KitchenLightEngine:
         self._presence_on_at: float | None = None
         self._night_timer: Callable[[], None] | None = None
         self._absent_since: float | None = None
+        self._bright_since: float | None = None
         self._last_action: dict[str, float] = {}
         self._acted_at: float | None = None
         self._manual_at: float | None = None
@@ -661,10 +684,17 @@ class KitchenLightEngine:
         guards = [g for g in self.guards if self._state(g) == "on"]
         if night:  # a sleeping house is what the night mode is for
             guards = [g for g in guards if not g.endswith("sleep_mode")]
+        lux = _num(self._state(self.lux_sensor))
+        # one dark reading restarts the wait, so a short spike never switches off
+        if on and lux is not None and lux >= daylight_off_lux(pct, self.policy):
+            if self._bright_since is None:
+                self._bright_since = now
+        else:
+            self._bright_since = None
         ctx = KitchenContext(
             now=dt_util.now().time(),
             present=present,
-            lux=_num(self._state(self.lux_sensor)),
+            lux=lux,
             lights_on=on,
             brightness_pct=pct,
             available=available,
@@ -672,6 +702,9 @@ class KitchenLightEngine:
             owned=self._owned(),
             guards_on=guards,
             absent_for_s=now - self._absent_since if self._absent_since else 0.0,
+            bright_for_s=now - self._bright_since
+            if self._bright_since is not None
+            else 0.0,
             since_manual_s=wall - self._manual_at if self._manual_at else None,
             since_brain_on_s=wall - self._brain_on_at if self._brain_on_at else None,
             rejections=self._rejection_count(),
