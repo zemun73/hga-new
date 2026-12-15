@@ -1,7 +1,7 @@
 # ICEMAN music: generated; installed by HGA at startup (iceman_music.py). Do not edit in HA.
 script:
-  pusti_zanr:
-    alias: Pusti žanr
+  iceman_zanr_rad:
+    alias: 'ICEMAN: rad za Pusti žanr (interno)'
     description: 'Pusti muziku po žanru, izvođaču, raspoloženju ili prilici (rnr, rok, pop, džez, muzika za slavu, večera, opuštanje, ...) na strimeru preko pojačala. NE traži plejliste: ti sam, na osnovu zahteva i svog znanja o muzici, sastavi listu od 15 do 25 pesama koje stvarno odgovaraju zahtevu i prosledi je u polju pesme. ATMOSFERA: za zahteve o raspoloženju ili prilici (opuštanje, večera, učenje, vožnja, tuga, žurka, jutro) biraj pesme koje se slažu po tempu, energiji, instrumentima i dobu, tako da cela lista deluje kao jedna celina; poredaj ih od mirnijih ka življim ako prilika to traži. Kod otvorenih zahteva („pusti nešto što volim“, „iznenadi me“, „nešto za raspoloženje“) prvo pozovi script.muzicki_profil: izbegavaj izvođače čije su pesme preskakane, a naginji ka onima koji se odslušavaju do kraja. Kod uskog žanra ili izvođača profil ne treba. Nikad turbo folk. Skripta traži svaku pesmu (mora da se poklopi izvođač i naslov, bira originalnu studijsku verziju, ne karaoke ni cover; pesme koje ne nađe preskače), pravi listu, meša je i ponavlja celu listu. Nikad ne puštaj jednu pesmu u krug. AKTUELNI HITOVI I NOVA MUZIKA: ako zahtev traži nešto što ne možeš sigurno da znaš (najnoviji hitovi, ovogodišnji, aktuelne top liste), pozovi search_web NAJVIŠE JEDNOM sa jednim kratkim upitom (npr. ''biggest pop hits 2026''), iz rezultata izvuci imena izvođača i pesama i ODMAH pozovi ovu skriptu sa 15 do 20 pesama. Ne pretražuj više puta i ne čekaj savršene rezultate; ako pretraga ne vrati upotrebljive pesme, pusti listu po sopstvenom znanju i reci da si koristio starije hitove.'
     mode: restart
     fields:
@@ -74,6 +74,33 @@ script:
         repeat: all
       target:
         entity_id: media_player.cambrige_strimer
+  pusti_zanr:
+    alias: Pusti žanr
+    description: 'Pusti muziku po žanru, izvođaču, raspoloženju ili prilici (rnr, rok, pop, džez, muzika za slavu, večera, opuštanje, ...) na strimeru preko pojačala. NE traži plejliste: ti sam, na osnovu zahteva i svog znanja o muzici, sastavi listu od 15 do 25 pesama koje stvarno odgovaraju zahtevu i prosledi je u polju pesme. ATMOSFERA: za zahteve o raspoloženju ili prilici (opuštanje, večera, učenje, vožnja, tuga, žurka, jutro) biraj pesme koje se slažu po tempu, energiji, instrumentima i dobu, tako da cela lista deluje kao jedna celina; poredaj ih od mirnijih ka življim ako prilika to traži. Kod otvorenih zahteva („pusti nešto što volim“, „iznenadi me“, „nešto za raspoloženje“) prvo pozovi script.muzicki_profil: izbegavaj izvođače čije su pesme preskakane, a naginji ka onima koji se odslušavaju do kraja. Kod uskog žanra ili izvođača profil ne treba. Nikad turbo folk. Skripta odmah vraća odgovor, a lista se sastavlja i pušta u pozadini (potrebno je 10 do 30 sekundi); ne pozivaj je ponovo. Skripta traži svaku pesmu (mora da se poklopi izvođač i naslov, bira originalnu studijsku verziju, ne karaoke ni cover; pesme koje ne nađe preskače), pravi listu, meša je i ponavlja celu listu. Nikad ne puštaj jednu pesmu u krug. AKTUELNI HITOVI I NOVA MUZIKA: ako zahtev traži nešto što ne možeš sigurno da znaš (najnoviji hitovi, ovogodišnji, aktuelne top liste), pozovi search_web NAJVIŠE JEDNOM sa jednim kratkim upitom (npr. ''biggest pop hits 2026''), iz rezultata izvuci imena izvođača i pesama i ODMAH pozovi ovu skriptu sa 15 do 20 pesama. Ne pretražuj više puta i ne čekaj savršene rezultate; ako pretraga ne vrati upotrebljive pesme, pusti listu po sopstvenom znanju i reci da si koristio starije hitove.'
+    mode: single
+    fields:
+      pesme:
+        name: Pesme
+        required: true
+        selector:
+          text:
+            multiple: true
+        description: 'OBAVEZNO: lista od 15 do 25 pesama koje ti sam izabereš, svaka u obliku ''izvođač pesma'', npr. ''Zvonko Bogdan Niš je grad''. Pesme moraju da odgovaraju zahtevu i prilici.'
+      zanr:
+        name: Zahtev
+        required: true
+        example: muzika za slavu
+        selector:
+          text: null
+        description: Kratko šta je korisnik tražio, npr. rock and roll, muzika za slavu
+    sequence:
+    - action: script.turn_on
+      target:
+        entity_id: script.iceman_zanr_rad
+      data:
+        variables:
+          pesme: '{{ pesme }}'
+          zanr: '{{ zanr }}'
   dodaj_u_red:
     alias: Dodaj pesme u red na strimeru (ICEMAN)
     description: 'Dodaje pesme na kraj reda koji VEĆ svira na strimeru, bez prekidanja trenutne pesme. Koristi posle istraživanja na netu da dopuniš listu koju si već pustio. Polje pesme: lista ''izvođač pesma''. Mora da se poklopi izvođač i naslov; pesme koje ne nađe preskače.'
@@ -673,6 +700,7 @@ automation:
     - condition: state
       entity_id:
       - script.pusti_zanr
+      - script.iceman_zanr_rad
       - script.pusti_izvodjaca
       - script.pusti_album
       - script.pusti_slicno
