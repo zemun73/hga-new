@@ -144,8 +144,8 @@ script:
                 media_type: track
               target:
                 entity_id: media_player.cambrige_strimer
-  napravi_plejlistu:
-    alias: Napravi trajnu plejlistu (ICEMAN)
+  iceman_plejlista_rad:
+    alias: 'ICEMAN: rad za Napravi plejlistu (interno)'
     description: 'Pravi PRAVU, trajnu plejlistu u Music Assistantu (ostaje sačuvana). Polja: naziv (ime plejliste) i pesme (lista stringova ''izvođač pesma'', 15-30 pesama koje je agent sam sastavio). Svaka pesma se traži (mora da se poklopi i izvođač i naslov, bira se originalna studijska verzija); pesme koje se ne nađu se preskaču. Sama ne pušta muziku. OBAVEZNO: čim se ova skripta završi, odmah pozovi script.pusti_plejlistu sa istim nazivom da se plejlista pusti, osim ako je korisnik rekao da samo sačuva plejlistu. Pozovi napravi_plejlistu samo JEDNOM za jedan zahtev.'
     mode: single
     fields:
@@ -163,6 +163,12 @@ script:
         selector:
           object: null
         description: Lista pesama u obliku 'izvođač pesma'
+      samo_sacuvaj:
+        name: Samo sačuvaj
+        required: false
+        selector:
+          boolean: null
+        description: true = samo sačuvaj plejlistu, ne puštaj je
     sequence:
     - action: home_generative_agent.ma_api
       data:
@@ -203,8 +209,50 @@ script:
                   uris:
                   - '{{ izbor }}'
               continue_on_error: true
-    - stop: Plejlista napravljena
-      response_variable: kreirano
+    - if:
+      - condition: template
+        value_template: '{{ not (samo_sacuvaj | default(false) | bool) }}'
+      then:
+      - action: script.turn_on
+        target:
+          entity_id: script.pusti_plejlistu
+        data:
+          variables:
+            naziv: '{{ naziv }}'
+  napravi_plejlistu:
+    alias: Napravi trajnu plejlistu (ICEMAN)
+    description: 'Pravi PRAVU, trajnu plejlistu u Music Assistantu (ostaje sačuvana) i, osim ako je korisnik rekao da je samo sačuva, SAMA JE I PUŠTA na strimeru kad se napravi. Polja: naziv (ime plejliste), pesme (lista stringova ''izvođač pesma'', 15-30 pesama koje je agent sam sastavio) i samo_sacuvaj (true samo ako je korisnik tražio samo čuvanje). Skripta odmah vraća odgovor, a plejlista se pravi i pušta u pozadini (10 do 40 sekundi). NE pozivaj script.pusti_plejlistu posle nje i NE pozivaj je ponovo: jedan poziv po zahtevu. Svaka pesma se traži (mora da se poklopi i izvođač i naslov, bira se originalna studijska verzija); pesme koje se ne nađu se preskaču.'
+    mode: single
+    fields:
+      naziv:
+        name: Naziv
+        required: true
+        example: Slava
+        selector:
+          text: null
+        description: Ime nove plejliste
+      pesme:
+        name: Pesme
+        required: true
+        example: '["Toma Zdravković Jovanke, Jovanke"]'
+        selector:
+          object: null
+        description: Lista pesama u obliku 'izvođač pesma'
+      samo_sacuvaj:
+        name: Samo sačuvaj
+        required: false
+        selector:
+          boolean: null
+        description: true = samo sačuvaj plejlistu, ne puštaj je
+    sequence:
+    - action: script.turn_on
+      target:
+        entity_id: script.iceman_plejlista_rad
+      data:
+        variables:
+          naziv: '{{ naziv }}'
+          pesme: '{{ pesme }}'
+          samo_sacuvaj: '{{ samo_sacuvaj | default(false) }}'
   dodaj_u_plejlistu:
     alias: Dodaj pesme u postojeću plejlistu (ICEMAN)
     description: 'Dodaje nove pesme u postojeću trajnu plejlistu koju je ICEMAN napravio (mora biti uređivana). Polja: naziv plejliste i pesme (''izvođač pesma''). Mora da se poklopi izvođač i naslov; pesme koje ne nađe preskače. Ako plejlista ne postoji, javi to.'
@@ -667,6 +715,7 @@ automation:
       state: 'on'
       entity_id:
       - script.iceman_zanr_rad
+      - script.iceman_plejlista_rad
       - script.pusti_zanr
       - script.pusti_izvodjaca
       - script.pusti_album
@@ -715,6 +764,7 @@ automation:
       entity_id:
       - script.pusti_zanr
       - script.iceman_zanr_rad
+      - script.iceman_plejlista_rad
       - script.pusti_izvodjaca
       - script.pusti_album
       - script.pusti_slicno
