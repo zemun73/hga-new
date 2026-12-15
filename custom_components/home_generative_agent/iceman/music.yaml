@@ -660,6 +660,20 @@ automation:
     entity_id: media_player.cambrige_strimer
     attribute: shuffle
     state: true
+  - condition: not
+    conditions:
+    - condition: state
+      match: any
+      state: 'on'
+      entity_id:
+      - script.iceman_zanr_rad
+      - script.pusti_zanr
+      - script.pusti_izvodjaca
+      - script.pusti_album
+      - script.pusti_slicno
+      - script.pusti_iz_biblioteke
+      - script.pusti_plejlistu
+      - script.dodaj_u_red
   actions:
   - action: music_assistant.get_queue
     target:
