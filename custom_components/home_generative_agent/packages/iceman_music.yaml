@@ -1,0 +1,752 @@
+# ICEMAN muzika: paket za Home Assistant (skripte, automatizacije, rest_command).
+# Uključuje se jednom linijom u configuration.yaml:
+#
+#   homeassistant:
+#     packages:
+#       iceman_music: !include custom_components/home_generative_agent/packages/iceman_music.yaml
+#
+# Potrebno: Music Assistant, secrets.yaml sa ma_token: "Bearer <token>" (unosi korisnik),
+# pomoćnik input_boolean.dj_rezim (prekidač automatske dopune). Opis: docs/iceman-music.md
+#
+# Napomena: adresa Music Assistanta (192.168.1.11:8095) i id konfiguracije MA
+# (01M5EPPE5BC89P2RVQ45265Q7K) su iz ove instalacije; za drugu kuću ih zameniti.
+rest_command:
+  ma_api:
+    url: http://192.168.1.11:8095/api
+    method: post
+    content_type: application/json
+    headers:
+      Authorization: !secret ma_token
+    payload: '{"command": "{{ command }}", "args": {{ args | tojson }}}'
+    timeout: 60
+script:
+  pusti_zanr:
+    alias: Pusti žanr
+    description: 'Pusti muziku po žanru, izvođaču, raspoloženju ili prilici (rnr, rok, pop, džez, muzika za slavu, večera, opuštanje, ...) na strimeru preko pojačala. NE traži plejliste: ti sam, na osnovu zahteva i svog znanja o muzici, sastavi listu od 15 do 25 pesama koje stvarno odgovaraju zahtevu i prosledi je u polju pesme. ATMOSFERA: za zahteve o raspoloženju ili prilici (opuštanje, večera, učenje, vožnja, tuga, žurka, jutro) biraj pesme koje se slažu po tempu, energiji, instrumentima i dobu, tako da cela lista deluje kao jedna celina; poredaj ih od mirnijih ka življim ako prilika to traži. Kod otvorenih zahteva („pusti nešto što volim“, „iznenadi me“, „nešto za raspoloženje“) prvo pozovi script.muzicki_profil: izbegavaj izvođače čije su pesme preskakane, a naginji ka onima koji se odslušavaju do kraja. Kod uskog žanra ili izvođača profil ne treba. Nikad turbo folk. Skripta traži svaku pesmu (mora da se poklopi izvođač i naslov, bira originalnu studijsku verziju, ne karaoke ni cover; pesme koje ne nađe preskače), pravi listu, meša je i ponavlja celu listu. Nikad ne puštaj jednu pesmu u krug. AKTUELNI HITOVI I NOVA MUZIKA: ako zahtev traži nešto što ne možeš sigurno da znaš (najnoviji hitovi, ovogodišnji, aktuelne top liste), pozovi search_web NAJVIŠE JEDNOM sa jednim kratkim upitom (npr. ''biggest pop hits 2026''), iz rezultata izvuci imena izvođača i pesama i ODMAH pozovi ovu skriptu sa 15 do 20 pesama. Ne pretražuj više puta i ne čekaj savršene rezultate; ako pretraga ne vrati upotrebljive pesme, pusti listu po sopstvenom znanju i reci da si koristio starije hitove.'
+    mode: restart
+    fields:
+      pesme:
+        name: Pesme
+        required: true
+        selector:
+          text:
+            multiple: true
+        description: 'OBAVEZNO: lista od 15 do 25 pesama koje ti sam izabereš, svaka u obliku ''izvođač pesma'', npr. ''Zvonko Bogdan Niš je grad''. Pesme moraju da odgovaraju zahtevu i prilici.'
+      zanr:
+        name: Zahtev
+        required: true
+        example: muzika za slavu
+        selector:
+          text: null
+        description: Kratko šta je korisnik tražio, npr. rock and roll, muzika za slavu
+    sequence:
+    - action: switch.turn_on
+      target:
+        entity_id: switch.pojacalo
+    - action: media_player.turn_on
+      target:
+        entity_id: media_player.dnevna_soba_kembridz_strimer
+    - delay:
+        seconds: 5
+    - variables:
+        prvi: true
+    - repeat:
+        for_each: '{{ pesme | unique | list }}'
+        sequence:
+        - action: music_assistant.search
+          continue_on_error: true
+          data:
+            config_entry_id: 01M5EPPE5BC89P2RVQ45265Q7K
+            limit: 8
+            media_type:
+            - track
+            name: '{{ repeat.item }}'
+          response_variable: nadjeno
+        - if:
+          - condition: template
+            value_template: '{{ nadjeno is defined and (nadjeno[''tracks''] | default([])) | length > 0 }}'
+          then:
+          - variables:
+              izbor: '{% set bad = [''karaoke'',''tribute'',''cover'',''instrumental'',''8-bit'',''lullaby'',''made famous'',''originally performed'',''rendition'',''in the style'',''ringtone''] %}{% set q = (repeat.item | lower) | replace(''š'',''s'') | replace(''ž'',''z'') | replace(''č'',''c'') | replace(''ć'',''c'') | replace(''đ'',''d'') | replace('','','''') | replace(''.'','''') | replace("''",'''') | replace(''!'','''') | replace(''?'','''') %}{% set t = namespace(best=none, bestlive=none, tm=none) %}{% for x in nadjeno.tracks %}{% set txt = (x.name ~ '' '' ~ (x.version | default('''')) ~ '' '' ~ ((x.album.name if x.album else '''') | default(''''))) | lower %}{% set core = ((x.name | lower).split('' - '')[0].split('' ('')[0]) | replace(''š'',''s'') | replace(''ž'',''z'') | replace(''č'',''c'') | replace(''ć'',''c'') | replace(''đ'',''d'') | replace('','','''') | replace(''.'','''') | replace("''",'''') | replace(''!'','''') | replace(''?'','''') | trim %}{% set isbad = bad | select(''in'', txt) | list | length > 0 %}{% set islive = (txt | regex_search(''\\blive\\b'')) is not none %}{% set am = (x.artists | default([]) | map(attribute=''name'') | map(''lower'') | map(''replace'',''š'',''s'') | map(''replace'',''ž'',''z'') | map(''replace'',''č'',''c'') | map(''replace'',''ć'',''c'') | map(''replace'',''đ'',''d'') | select(''in'', q) | list | length > 0) %}{% set tm = core != '''' and core in q %}{% if not isbad and tm and am and not islive and t.best is none %}{% set t.best = x.uri %}{% endif %}{% if not isbad and tm and am and t.bestlive is none %}{% set t.bestlive = x.uri %}{% endif %}{% if not isbad and tm and t.tm is none %}{% set t.tm = x.uri %}{% endif %}{% endfor %}{{ t.best or t.bestlive or t.tm or '''' }}'
+          - if:
+            - condition: template
+              value_template: '{{ izbor != '''' }}'
+            then:
+            - action: music_assistant.play_media
+              continue_on_error: true
+              data:
+                enqueue: '{{ ''replace'' if prvi else ''add'' }}'
+                media_id: '{{ izbor }}'
+                media_type: track
+              target:
+                entity_id: media_player.cambrige_strimer
+            - variables:
+                prvi: false
+    - action: media_player.shuffle_set
+      continue_on_error: true
+      data:
+        shuffle: true
+      target:
+        entity_id: media_player.cambrige_strimer
+    - action: media_player.repeat_set
+      continue_on_error: true
+      data:
+        repeat: all
+      target:
+        entity_id: media_player.cambrige_strimer
+  dodaj_u_red:
+    alias: Dodaj pesme u red na strimeru (ICEMAN)
+    description: 'Dodaje pesme na kraj reda koji VEĆ svira na strimeru, bez prekidanja trenutne pesme. Koristi posle istraživanja na netu da dopuniš listu koju si već pustio. Polje pesme: lista ''izvođač pesma''. Mora da se poklopi izvođač i naslov; pesme koje ne nađe preskače.'
+    mode: queued
+    fields:
+      pesme:
+        name: Pesme
+        required: true
+        example: '["Toma Zdravković Jovanke, Jovanke"]'
+        selector:
+          object: null
+        description: Lista 'izvođač pesma'
+    sequence:
+    - repeat:
+        for_each: '{{ ((pesme[''pesme''] if pesme is mapping and ''pesme'' in pesme else pesme) if pesme is not string else [pesme]) | unique | list }}'
+        sequence:
+        - action: music_assistant.search
+          continue_on_error: true
+          data:
+            config_entry_id: 01M5EPPE5BC89P2RVQ45265Q7K
+            limit: 8
+            media_type:
+            - track
+            name: '{{ repeat.item }}'
+          response_variable: nadjeno
+        - if:
+          - condition: template
+            value_template: '{{ nadjeno is defined and (nadjeno[''tracks''] | default([])) | length > 0 }}'
+          then:
+          - variables:
+              izbor: '{% set bad = [''karaoke'',''tribute'',''cover'',''instrumental'',''8-bit'',''lullaby'',''made famous'',''originally performed'',''rendition'',''in the style'',''ringtone''] %}{% set q = (repeat.item | lower) | replace(''š'',''s'') | replace(''ž'',''z'') | replace(''č'',''c'') | replace(''ć'',''c'') | replace(''đ'',''d'') | replace('','','''') | replace(''.'','''') | replace("''",'''') | replace(''!'','''') | replace(''?'','''') %}{% set t = namespace(best=none, bestlive=none, tm=none) %}{% for x in nadjeno.tracks %}{% set txt = (x.name ~ '' '' ~ (x.version | default('''')) ~ '' '' ~ ((x.album.name if x.album else '''') | default(''''))) | lower %}{% set core = ((x.name | lower).split('' - '')[0].split('' ('')[0]) | replace(''š'',''s'') | replace(''ž'',''z'') | replace(''č'',''c'') | replace(''ć'',''c'') | replace(''đ'',''d'') | replace('','','''') | replace(''.'','''') | replace("''",'''') | replace(''!'','''') | replace(''?'','''') | trim %}{% set isbad = bad | select(''in'', txt) | list | length > 0 %}{% set islive = (txt | regex_search(''\\blive\\b'')) is not none %}{% set am = (x.artists | default([]) | map(attribute=''name'') | map(''lower'') | map(''replace'',''š'',''s'') | map(''replace'',''ž'',''z'') | map(''replace'',''č'',''c'') | map(''replace'',''ć'',''c'') | map(''replace'',''đ'',''d'') | select(''in'', q) | list | length > 0) %}{% set tm = core != '''' and core in q %}{% if not isbad and tm and am and not islive and t.best is none %}{% set t.best = x.uri %}{% endif %}{% if not isbad and tm and am and t.bestlive is none %}{% set t.bestlive = x.uri %}{% endif %}{% if not isbad and tm and t.tm is none %}{% set t.tm = x.uri %}{% endif %}{% endfor %}{{ t.best or t.bestlive or t.tm or '''' }}'
+          - if:
+            - condition: template
+              value_template: '{{ izbor != '''' }}'
+            then:
+            - action: music_assistant.play_media
+              continue_on_error: true
+              data:
+                enqueue: add
+                media_id: '{{ izbor }}'
+                media_type: track
+              target:
+                entity_id: media_player.cambrige_strimer
+  napravi_plejlistu:
+    alias: Napravi trajnu plejlistu (ICEMAN)
+    description: 'Pravi PRAVU, trajnu plejlistu u Music Assistantu (ostaje sačuvana). Polja: naziv (ime plejliste) i pesme (lista stringova ''izvođač pesma'', 15-30 pesama koje je agent sam sastavio). Svaka pesma se traži (mora da se poklopi i izvođač i naslov, bira se originalna studijska verzija); pesme koje se ne nađu se preskaču. Sama ne pušta muziku. OBAVEZNO: čim se ova skripta završi, odmah pozovi script.pusti_plejlistu sa istim nazivom da se plejlista pusti, osim ako je korisnik rekao da samo sačuva plejlistu. Pozovi napravi_plejlistu samo JEDNOM za jedan zahtev.'
+    mode: single
+    fields:
+      naziv:
+        name: Naziv
+        required: true
+        example: Slava
+        selector:
+          text: null
+        description: Ime nove plejliste
+      pesme:
+        name: Pesme
+        required: true
+        example: '["Toma Zdravković Jovanke, Jovanke"]'
+        selector:
+          object: null
+        description: Lista pesama u obliku 'izvođač pesma'
+    sequence:
+    - action: rest_command.ma_api
+      data:
+        command: music/playlists/create_playlist
+        args:
+          name: '{{ naziv }}'
+          provider_instance_or_domain: builtin
+      response_variable: kreirano
+    - variables:
+        pid: '{{ kreirano[''content''][''item_id''] }}'
+    - repeat:
+        for_each: '{{ ((pesme[''pesme''] if pesme is mapping and ''pesme'' in pesme else pesme) if pesme is not string else [pesme]) | unique | list }}'
+        sequence:
+        - action: music_assistant.search
+          continue_on_error: true
+          data:
+            config_entry_id: 01M5EPPE5BC89P2RVQ45265Q7K
+            limit: 8
+            media_type:
+            - track
+            name: '{{ repeat.item }}'
+          response_variable: nadjeno
+        - if:
+          - condition: template
+            value_template: '{{ nadjeno is defined and (nadjeno[''tracks''] | default([])) | length > 0 }}'
+          then:
+          - variables:
+              izbor: '{% set bad = [''karaoke'',''tribute'',''cover'',''instrumental'',''8-bit'',''lullaby'',''made famous'',''originally performed'',''rendition'',''in the style'',''ringtone''] %}{% set q = (repeat.item | lower) | replace(''š'',''s'') | replace(''ž'',''z'') | replace(''č'',''c'') | replace(''ć'',''c'') | replace(''đ'',''d'') | replace('','','''') | replace(''.'','''') | replace("''",'''') | replace(''!'','''') | replace(''?'','''') %}{% set t = namespace(best=none, bestlive=none, tm=none) %}{% for x in nadjeno.tracks %}{% set txt = (x.name ~ '' '' ~ (x.version | default('''')) ~ '' '' ~ ((x.album.name if x.album else '''') | default(''''))) | lower %}{% set core = ((x.name | lower).split('' - '')[0].split('' ('')[0]) | replace(''š'',''s'') | replace(''ž'',''z'') | replace(''č'',''c'') | replace(''ć'',''c'') | replace(''đ'',''d'') | replace('','','''') | replace(''.'','''') | replace("''",'''') | replace(''!'','''') | replace(''?'','''') | trim %}{% set isbad = bad | select(''in'', txt) | list | length > 0 %}{% set islive = (txt | regex_search(''\\blive\\b'')) is not none %}{% set am = (x.artists | default([]) | map(attribute=''name'') | map(''lower'') | map(''replace'',''š'',''s'') | map(''replace'',''ž'',''z'') | map(''replace'',''č'',''c'') | map(''replace'',''ć'',''c'') | map(''replace'',''đ'',''d'') | select(''in'', q) | list | length > 0) %}{% set tm = core != '''' and core in q %}{% if not isbad and tm and am and not islive and t.best is none %}{% set t.best = x.uri %}{% endif %}{% if not isbad and tm and am and t.bestlive is none %}{% set t.bestlive = x.uri %}{% endif %}{% if not isbad and tm and t.tm is none %}{% set t.tm = x.uri %}{% endif %}{% endfor %}{{ t.best or t.bestlive or t.tm or '''' }}'
+          - if:
+            - condition: template
+              value_template: '{{ izbor != '''' }}'
+            then:
+            - action: rest_command.ma_api
+              data:
+                command: music/playlists/add_playlist_tracks
+                args:
+                  db_playlist_id: '{{ pid }}'
+                  uris:
+                  - '{{ izbor }}'
+              continue_on_error: true
+    - stop: Plejlista napravljena
+      response_variable: kreirano
+  dodaj_u_plejlistu:
+    alias: Dodaj pesme u postojeću plejlistu (ICEMAN)
+    description: 'Dodaje nove pesme u postojeću trajnu plejlistu koju je ICEMAN napravio (mora biti uređivana). Polja: naziv plejliste i pesme (''izvođač pesma''). Mora da se poklopi izvođač i naslov; pesme koje ne nađe preskače. Ako plejlista ne postoji, javi to.'
+    mode: queued
+    fields:
+      naziv:
+        name: Naziv
+        required: true
+        example: Starogradska
+        selector:
+          text: null
+        description: Ime plejliste
+      pesme:
+        name: Pesme
+        required: true
+        example: '["Toma Zdravković Jovanke, Jovanke"]'
+        selector:
+          object: null
+        description: Lista 'izvođač pesma'
+    sequence:
+    - action: rest_command.ma_api
+      data:
+        command: music/playlists/library_items
+        args:
+          search: '{{ naziv }}'
+          limit: 10
+      response_variable: lista
+    - variables:
+        nadjene: '{{ lista[''content''] | selectattr(''name'', ''equalto'', naziv) | selectattr(''is_editable'', ''equalto'', true) | list }}'
+    - if:
+      - condition: template
+        value_template: '{{ nadjene | length == 0 }}'
+      then:
+      - stop: Plejlista ne postoji ili se ne može menjati
+        error: true
+    - variables:
+        pid: '{{ nadjene[0][''item_id''] }}'
+    - repeat:
+        for_each: '{{ ((pesme[''pesme''] if pesme is mapping and ''pesme'' in pesme else pesme) if pesme is not string else [pesme]) | unique | list }}'
+        sequence:
+        - action: music_assistant.search
+          continue_on_error: true
+          data:
+            config_entry_id: 01M5EPPE5BC89P2RVQ45265Q7K
+            limit: 8
+            media_type:
+            - track
+            name: '{{ repeat.item }}'
+          response_variable: nadjeno
+        - if:
+          - condition: template
+            value_template: '{{ nadjeno is defined and (nadjeno[''tracks''] | default([])) | length > 0 }}'
+          then:
+          - variables:
+              izbor: '{% set bad = [''karaoke'',''tribute'',''cover'',''instrumental'',''8-bit'',''lullaby'',''made famous'',''originally performed'',''rendition'',''in the style'',''ringtone''] %}{% set q = (repeat.item | lower) | replace(''š'',''s'') | replace(''ž'',''z'') | replace(''č'',''c'') | replace(''ć'',''c'') | replace(''đ'',''d'') | replace('','','''') | replace(''.'','''') | replace("''",'''') | replace(''!'','''') | replace(''?'','''') %}{% set t = namespace(best=none, bestlive=none, tm=none) %}{% for x in nadjeno.tracks %}{% set txt = (x.name ~ '' '' ~ (x.version | default('''')) ~ '' '' ~ ((x.album.name if x.album else '''') | default(''''))) | lower %}{% set core = ((x.name | lower).split('' - '')[0].split('' ('')[0]) | replace(''š'',''s'') | replace(''ž'',''z'') | replace(''č'',''c'') | replace(''ć'',''c'') | replace(''đ'',''d'') | replace('','','''') | replace(''.'','''') | replace("''",'''') | replace(''!'','''') | replace(''?'','''') | trim %}{% set isbad = bad | select(''in'', txt) | list | length > 0 %}{% set islive = (txt | regex_search(''\\blive\\b'')) is not none %}{% set am = (x.artists | default([]) | map(attribute=''name'') | map(''lower'') | map(''replace'',''š'',''s'') | map(''replace'',''ž'',''z'') | map(''replace'',''č'',''c'') | map(''replace'',''ć'',''c'') | map(''replace'',''đ'',''d'') | select(''in'', q) | list | length > 0) %}{% set tm = core != '''' and core in q %}{% if not isbad and tm and am and not islive and t.best is none %}{% set t.best = x.uri %}{% endif %}{% if not isbad and tm and am and t.bestlive is none %}{% set t.bestlive = x.uri %}{% endif %}{% if not isbad and tm and t.tm is none %}{% set t.tm = x.uri %}{% endif %}{% endfor %}{{ t.best or t.bestlive or t.tm or '''' }}'
+          - if:
+            - condition: template
+              value_template: '{{ izbor != '''' }}'
+            then:
+            - action: rest_command.ma_api
+              data:
+                command: music/playlists/add_playlist_tracks
+                args:
+                  db_playlist_id: '{{ pid }}'
+                  uris:
+                  - '{{ izbor }}'
+              continue_on_error: true
+  pusti_plejlistu:
+    alias: Pusti plejlistu po imenu (ICEMAN)
+    description: Pušta postojeću plejlistu iz Music Assistanta po imenu (njegovu, Deezer ili napravljenu) na strimeru, mešano i u krug. Koristi za 'pusti plejlistu X' ili posle napravi_plejlistu.
+    mode: restart
+    fields:
+      naziv:
+        name: Naziv
+        required: true
+        example: Starogradska
+        selector:
+          text: null
+        description: Ime plejliste
+    sequence:
+    - action: switch.turn_on
+      target:
+        entity_id: switch.pojacalo
+    - action: media_player.turn_on
+      target:
+        entity_id: media_player.dnevna_soba_kembridz_strimer
+    - delay:
+        seconds: 5
+    - action: music_assistant.play_media
+      data:
+        enqueue: replace
+        media_id: '{{ naziv }}'
+        media_type: playlist
+      target:
+        entity_id: media_player.cambrige_strimer
+    - action: media_player.shuffle_set
+      continue_on_error: true
+      data:
+        shuffle: true
+      target:
+        entity_id: media_player.cambrige_strimer
+    - action: media_player.repeat_set
+      continue_on_error: true
+      data:
+        repeat: all
+      target:
+        entity_id: media_player.cambrige_strimer
+  pusti_izvodjaca:
+    alias: Pusti izvođača
+    description: 'Pusti celog izvođača ili grupu (npr. Pink Floyd, Dire Straits) na strimeru: cela dostupna diskografija iz svih povezanih servisa, izmešano, kao lista (ne jedna pesma). Koristi kad korisnik kaže pusti [izvođač]. Ime ispravi na pravopis izvođača (Flojdi = Pink Floyd, Stonsi = The Rolling Stones).'
+    mode: restart
+    fields:
+      izvodjac:
+        name: Izvođač
+        required: true
+        example: Pink Floyd
+        selector:
+          text: null
+        description: Ime izvođača ili grupe tačno kako se piše, npr. Pink Floyd
+    sequence:
+    - action: switch.turn_on
+      target:
+        entity_id: switch.pojacalo
+    - action: media_player.turn_on
+      target:
+        entity_id: media_player.dnevna_soba_kembridz_strimer
+    - delay:
+        seconds: 5
+    - action: music_assistant.play_media
+      data:
+        enqueue: replace
+        media_id: '{{ izvodjac }}'
+        media_type: artist
+        shuffle: true
+      target:
+        entity_id: media_player.cambrige_strimer
+    - action: media_player.repeat_set
+      continue_on_error: true
+      data:
+        repeat: all
+      target:
+        entity_id: media_player.cambrige_strimer
+  pusti_album:
+    alias: Pusti album
+    description: Pusti ceo album na strimeru po originalnom redosledu (npr. The Dark Side of the Moon). Koristi kad korisnik traži album.
+    mode: restart
+    fields:
+      album:
+        name: Album
+        required: true
+        example: The Dark Side of the Moon
+        selector:
+          text: null
+        description: Naziv albuma
+      izvodjac:
+        name: Izvođač
+        required: false
+        example: Pink Floyd
+        selector:
+          text: null
+        description: Izvođač albuma, ako je poznat (nije obavezno)
+    sequence:
+    - action: switch.turn_on
+      target:
+        entity_id: switch.pojacalo
+    - action: media_player.turn_on
+      target:
+        entity_id: media_player.dnevna_soba_kembridz_strimer
+    - delay:
+        seconds: 5
+    - action: media_player.shuffle_set
+      continue_on_error: true
+      data:
+        shuffle: false
+      target:
+        entity_id: media_player.cambrige_strimer
+    - if:
+      - condition: template
+        value_template: '{{ izvodjac is defined and izvodjac | length > 0 }}'
+      then:
+      - action: music_assistant.play_media
+        data:
+          artist: '{{ izvodjac }}'
+          enqueue: replace
+          media_id: '{{ album }}'
+          media_type: album
+          shuffle: false
+        target:
+          entity_id: media_player.cambrige_strimer
+      else:
+      - action: music_assistant.play_media
+        data:
+          enqueue: replace
+          media_id: '{{ album }}'
+          media_type: album
+          shuffle: false
+        target:
+          entity_id: media_player.cambrige_strimer
+  pusti_slicno:
+    alias: Pusti slicno (DJ)
+    description: 'Autonomni DJ: neprekidna radio lista pesama sličnih zadatoj pesmi ili izvođaču, Music Assistant sam dodaje nove pesme. Koristi kad korisnik kaže ''pusti nešto slično'', ''daj mi nešto kao Dire Straits'', ''DJ režim''. Ako polje seed nije dato, koristi pesmu koja trenutno svira.'
+    mode: restart
+    fields:
+      seed:
+        name: Polazna pesma ili izvođač
+        required: false
+        example: Dire Straits Sultans of Swing
+        selector:
+          text: null
+        description: Pesma ili izvođač kao uzor, npr. 'Dire Straits Sultans of Swing'. Prazno = trenutna pesma.
+    sequence:
+    - action: switch.turn_on
+      target:
+        entity_id: switch.pojacalo
+    - action: media_player.turn_on
+      target:
+        entity_id: media_player.dnevna_soba_kembridz_strimer
+    - delay:
+        seconds: 5
+    - action: music_assistant.play_media
+      data:
+        enqueue: replace
+        media_id: '{{ seed if (seed is defined and seed | length > 0) else state_attr(''media_player.cambrige_strimer'', ''media_content_id'') }}'
+        media_type: track
+        radio_mode: true
+      target:
+        entity_id: media_player.cambrige_strimer
+    - action: media_player.repeat_set
+      continue_on_error: true
+      data:
+        repeat: all
+      target:
+        entity_id: media_player.cambrige_strimer
+  pusti_iz_biblioteke:
+    alias: Pusti iz biblioteke (otkrivanje)
+    description: Nasumičan miks iz korisnikove lokalne biblioteke (Plex/NAS) na strimeru, 25 pesama izmešano. Koristi kad korisnik kaže 'pusti nešto iz moje biblioteke', 'iznenadi me', 'pusti nešto što dugo nisam slušao', 'pusti omiljeno'. Polje pretraga je nije obavezno (npr. ime izvođača ili reč iz naziva); polje omiljeno=true bira samo omiljene.
+    mode: restart
+    fields:
+      omiljeno:
+        name: Samo omiljeno
+        required: false
+        selector:
+          boolean: null
+        description: true = samo pesme označene kao omiljene
+      pretraga:
+        name: Pretraga
+        required: false
+        example: Pink Floyd
+        selector:
+          text: null
+        description: Reč ili izvođač za sužavanje (nije obavezno)
+    sequence:
+    - action: switch.turn_on
+      target:
+        entity_id: switch.pojacalo
+    - action: media_player.turn_on
+      target:
+        entity_id: media_player.dnevna_soba_kembridz_strimer
+    - delay:
+        seconds: 5
+    - action: music_assistant.get_library
+      data:
+        config_entry_id: 01M5EPPE5BC89P2RVQ45265Q7K
+        favorite: '{{ omiljeno | default(false) | bool }}'
+        limit: 25
+        media_type: track
+        order_by: random
+        search: '{{ pretraga | default('''') }}'
+      response_variable: lib
+    - variables:
+        uris: '{{ lib[''items''] | map(attribute=''uri'') | list }}'
+    - if:
+      - condition: template
+        value_template: '{{ uris | length > 0 }}'
+      then:
+      - action: music_assistant.play_media
+        data:
+          enqueue: replace
+          media_id: '{{ uris }}'
+          media_type: track
+        target:
+          entity_id: media_player.cambrige_strimer
+      - action: media_player.shuffle_set
+        continue_on_error: true
+        data:
+          shuffle: true
+        target:
+          entity_id: media_player.cambrige_strimer
+      - action: media_player.repeat_set
+        continue_on_error: true
+        data:
+          repeat: all
+        target:
+          entity_id: media_player.cambrige_strimer
+      else:
+      - stop: Biblioteka nema rezultata
+        error: true
+  muzicki_profil:
+    alias: Muzički profil korisnika (ICEMAN)
+    description: 'Vraća profil ukusa: pesme koje korisnik sluša do kraja i one koje preskače, plus nedavno puštano. Koristi kad korisnik pita ''šta ja volim / šta slušam'', kad traži ''nešto za mene'' ili ''po mom ukusu'', ili da izbegne ono što preskače. Ne pušta muziku.'
+    mode: single
+    sequence:
+    - action: rest_command.ma_api
+      data:
+        command: music/playlists/library_items
+        args:
+          search: ICEMAN
+          limit: 10
+      response_variable: liste
+    - variables:
+        ods: '{{ liste[''content''] | selectattr(''name'', ''equalto'', ''ICEMAN odslusano'') | list }}'
+        odslusano: []
+        pre: '{{ liste[''content''] | selectattr(''name'', ''equalto'', ''ICEMAN preskocene'') | list }}'
+        preskocene: []
+    - if:
+      - condition: template
+        value_template: '{{ pre | length > 0 }}'
+      then:
+      - action: rest_command.ma_api
+        data:
+          command: music/playlists/playlist_tracks
+          args:
+            item_id: '{{ pre[0][''item_id''] }}'
+            provider_instance_id_or_domain: library
+        response_variable: t1
+      - variables:
+          preskocene: '{{ t1[''content''] | map(attribute=''name'') | list }}'
+    - if:
+      - condition: template
+        value_template: '{{ ods | length > 0 }}'
+      then:
+      - action: rest_command.ma_api
+        data:
+          command: music/playlists/playlist_tracks
+          args:
+            item_id: '{{ ods[0][''item_id''] }}'
+            provider_instance_id_or_domain: library
+        response_variable: t2
+      - variables:
+          odslusano: '{{ t2[''content''] | map(attribute=''name'') | list }}'
+    - action: rest_command.ma_api
+      data:
+        command: music/recently_played_items
+        args:
+          limit: 30
+      response_variable: nedavno
+      continue_on_error: true
+    - variables:
+        nedavno_pesme: '{{ (nedavno[''content''] | default([])) | map(attribute=''name'') | list if nedavno is defined else [] }}'
+    - variables:
+        profil:
+          nedavno: '{{ nedavno_pesme }}'
+          odslusano: '{{ odslusano }}'
+          preskocene: '{{ preskocene }}'
+    - stop: Profil
+      response_variable: profil
+  ma_zabelezi:
+    alias: 'ICEMAN: zabeleži pesmu u internu listu'
+    description: Interna skripta (nije za agenta). Dodaje jednu pesmu (uri) u trajnu MA plejlistu zadatog naziva; ako plejlista ne postoji, prvo je napravi. Koristi se za profil ukusa (preskačene i odslušane pesme).
+    mode: queued
+    max: 20
+    fields:
+      naziv:
+        name: Naziv
+        required: true
+        selector:
+          text: null
+        description: Naziv interne plejliste
+      uri:
+        name: URI
+        required: true
+        selector:
+          text: null
+        description: URI pesme u Music Assistantu
+    sequence:
+    - action: rest_command.ma_api
+      data:
+        command: music/playlists/library_items
+        args:
+          search: '{{ naziv }}'
+          limit: 10
+      response_variable: lista
+    - variables:
+        nadjene: '{{ lista[''content''] | selectattr(''name'', ''equalto'', naziv) | selectattr(''is_editable'', ''equalto'', true) | list }}'
+    - if:
+      - condition: template
+        value_template: '{{ nadjene | length == 0 }}'
+      then:
+      - action: rest_command.ma_api
+        data:
+          command: music/playlists/create_playlist
+          args:
+            name: '{{ naziv }}'
+            provider_instance_or_domain: builtin
+        response_variable: nova
+      - variables:
+          pid: '{{ nova[''content''][''item_id''] }}'
+      else:
+      - variables:
+          pid: '{{ nadjene[0][''item_id''] }}'
+    - action: rest_command.ma_api
+      data:
+        command: music/playlists/add_playlist_tracks
+        args:
+          db_playlist_id: '{{ pid }}'
+          uris:
+          - '{{ uri }}'
+      continue_on_error: true
+automation:
+- id: muzika_redosled_mesanje
+  alias: 'Muzika - red za slušanje: meša i ponavlja'
+  description: Posle puštanja liste na strimeru uključuje mešanje i ponavljanje cele liste. Albumi se ne mešaju.
+  mode: restart
+  triggers:
+  - trigger: event
+    event_type: call_service
+    event_data:
+      domain: music_assistant
+      service: play_media
+  conditions:
+  - condition: template
+    value_template: '{{ ''media_player.cambrige_strimer'' in (trigger.event.data.service_data.entity_id | list) and trigger.event.data.service_data.media_type != ''album'' and trigger.event.data.service_data.enqueue | default(''replace'') != ''add'' }}'
+  actions:
+  - delay:
+      seconds: 4
+  - action: media_player.shuffle_set
+    continue_on_error: true
+    data:
+      shuffle: true
+    target:
+      entity_id: media_player.cambrige_strimer
+  - action: media_player.repeat_set
+    continue_on_error: true
+    data:
+      repeat: all
+    target:
+      entity_id: media_player.cambrige_strimer
+- id: '1797364664601'
+  alias: Muzika - automatski dopuni red (DJ)
+  description: 'Kad je prekidač uključen i u redu strimera ostane 10 pesama ili manje do kraja, dodaje još sličnih pesama (radio režim Music Assistanta, po trenutnoj pesmi). Samo za liste pesama; ne dira albume ni radio stanice. Prekidač: input_boolean.dj_rezim (pomoćnik koji se pravi u HA, vidi docs/iceman-music.md).'
+  mode: single
+  triggers:
+  - trigger: state
+    entity_id: media_player.cambrige_strimer
+    attribute: media_content_id
+  conditions:
+  - condition: state
+    entity_id: input_boolean.dj_rezim
+    state: 'on'
+  - condition: state
+    entity_id: media_player.cambrige_strimer
+    state: playing
+  - condition: state
+    entity_id: media_player.cambrige_strimer
+    attribute: shuffle
+    state: true
+  actions:
+  - action: music_assistant.get_queue
+    target:
+      entity_id: media_player.cambrige_strimer
+    response_variable: q
+  - variables:
+      info: '{{ q[''media_player.cambrige_strimer''] }}'
+  - variables:
+      cur_type: '{{ info[''current_item''][''media_item''][''media_type''] | default('''') }}'
+      cur_uri: '{{ info[''current_item''][''media_item''][''uri''] | default('''') }}'
+      remaining: '{{ info[''items''] | int(0) - info[''current_index''] | int(0) - 1 }}'
+  - if:
+    - condition: template
+      value_template: '{{ remaining | int(99) <= 10 and cur_type == ''track'' and cur_uri != '''' }}'
+    then:
+    - action: music_assistant.play_media
+      target:
+        entity_id: media_player.cambrige_strimer
+      data:
+        enqueue: add
+        media_id: '{{ cur_uri }}'
+        media_type: track
+        radio_mode: true
+- id: '1797367349933'
+  alias: Muzika - profil ukusa (beleži preskačene i odslušane)
+  description: 'Kad pesma na strimeru zameni prethodnu: ako je prethodna preskočena (odsvirano manje od 25 s) upisuje je u MA plejlistu ''ICEMAN preskocene''; ako je odslušana najmanje 80% upisuje je u ''ICEMAN odslusano''. Služi za profil ukusa. Ne koristi AI. Ne beleži dok traje pokretanje nove liste (skripte pusti_*), jer zamena reda nije preskok.'
+  mode: queued
+  max: 5
+  triggers:
+  - trigger: state
+    entity_id: media_player.cambrige_strimer
+    attribute: media_content_id
+  conditions:
+  - condition: template
+    value_template: '{{ trigger.from_state is not none and trigger.to_state is not none and trigger.from_state.attributes.media_content_id not in [none, ''''] and trigger.from_state.attributes.media_duration | int(0) > 60 and trigger.from_state.state == ''playing'' }}'
+  - condition: not
+    conditions:
+    - condition: state
+      entity_id:
+      - script.pusti_zanr
+      - script.pusti_izvodjaca
+      - script.pusti_album
+      - script.pusti_slicno
+      - script.pusti_iz_biblioteke
+      - script.pusti_muziku
+      - script.pusti_plejlistu
+      state: 'on'
+      match: any
+  actions:
+  - variables:
+      stari_uri: '{{ trigger.from_state.attributes.media_content_id }}'
+      trajanje: '{{ trigger.from_state.attributes.media_duration | int(0) }}'
+  - variables:
+      odsvirano: '{{ (trigger.from_state.attributes.media_position | float(0)) + ((trigger.to_state.last_changed - (trigger.from_state.attributes.media_position_updated_at | as_datetime)).total_seconds() if trigger.from_state.attributes.media_position_updated_at else 0) }}'
+  - choose:
+    - conditions:
+      - condition: template
+        value_template: '{{ odsvirano < 25 }}'
+      sequence:
+      - action: script.ma_zabelezi
+        data:
+          naziv: ICEMAN preskocene
+          uri: '{{ stari_uri }}'
+    - conditions:
+      - condition: template
+        value_template: '{{ odsvirano >= trajanje * 0.8 }}'
+      sequence:
+      - action: script.ma_zabelezi
+        data:
+          naziv: ICEMAN odslusano
+          uri: '{{ stari_uri }}'
+- id: '1797367442158'
+  alias: Muzika - preskoci turbo folk
+  description: Korisnik ne sluša turbo folk i on se nikad ne pušta. Kad na strimeru krene pesma čiji je izvođač na spisku, odmah se prelazi na sledeću. Spisak je po imenu izvođača (samo jasan turbo folk i pop-folk) i može se proširiti u uslovu ove automatizacije. Ne koristi AI.
+  mode: restart
+  triggers:
+  - trigger: state
+    entity_id: media_player.cambrige_strimer
+    attribute: media_artist
+  - trigger: state
+    entity_id: media_player.cambrige_strimer
+    attribute: media_title
+  conditions:
+  - condition: state
+    entity_id: media_player.cambrige_strimer
+    state: playing
+  - condition: template
+    value_template: |-
+      {% set a = (state_attr('media_player.cambrige_strimer','media_artist') or '') | lower %}
+      {% set lista = ['valentino', 'ceca', 'svetlana ražnatović', 'svetlana raznatovic', 'seka aleksić', 'seka aleksic', 'jelena karleuša', 'jelena karleusa', 'lepa brena', 'dara bubamara', 'aca lukas', 'mile kitić', 'mile kitic', 'sinan sakić', 'sinan sakic', 'džej ramadanovski', 'dzej ramadanovski', 'stoja', 'indira radić', 'indira radic', 'boban rajović', 'boban rajovic', 'jana todorović', 'milica todorović', 'nataša bekvalac', 'natasa bekvalac', 'mira škorić', 'mira skoric', 'tanja savić', 'tanja savic', 'darko lazić', 'darko lazic', 'nikola rokvić', 'nikola rokvic', 'goca tržan', 'goca trzan', 'kija kockar', 'anabela', 'emina jahović', 'ana nikolić', 'ana nikolic', 'aleksandra prijović', 'aleksandra prijovic', 'dragana mirković', 'dragana mirkovic', 'snežana đurišić'] %}
+      {{ lista | select('in', a) | list | length > 0 }}
+  actions:
+  - action: media_player.media_next_track
+    continue_on_error: true
+    target:
+      entity_id: media_player.cambrige_strimer

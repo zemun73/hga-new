@@ -81,3 +81,22 @@ Interna skripta: script.ma_zabelezi (upis pesme u internu MA plejlistu; agent je
 ## Bezbednosne napomene
 - Opcije aplikacije Advanced SSH & Web Terminal sadrže lozinku u običnom tekstu; preporuka je da se promeni.
 - MA token i Tavily ključ menjaju se samo kod korisnika (secrets.yaml i podešavanja integracije).
+
+## Instalacija preko HACS-a (paket)
+
+Sve skripte, automatizacije i rest_command za muziku su u jednom fajlu:
+`custom_components/home_generative_agent/packages/iceman_music.yaml`.
+HACS ga menja pri svakom ažuriranju HGA-a, posle restarta HA sve radi.
+
+Jednokratno u configuration.yaml:
+
+    homeassistant:
+      packages:
+        iceman_music: !include custom_components/home_generative_agent/packages/iceman_music.yaml
+
+Potrebno jednom: `ma_token: "Bearer <token>"` u secrets.yaml (token se nikad ne stavlja u repo),
+pomoćnik `input_boolean.dj_rezim` (Podešavanja, Pomoćnici, Prekidač),
+i u HGA opcijama uključeni alati pusti_zanr, pusti_izvodjaca, pusti_album, pusti_slicno,
+pusti_iz_biblioteke, napravi_plejlistu, pusti_plejlistu, dodaj_u_red, muzicki_profil i search_web (max 16).
+Ako su iste skripte već napravljene u uređivaču, prvo ih obriši da se id ne udvostruče.
+Adresa MA (192.168.1.11:8095) i config_entry id su iz ove instalacije.
