@@ -9,6 +9,7 @@ connected client of the Music Assistant integration: no token is needed.
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -17,9 +18,10 @@ from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import yaml as yaml_util
 
-from .const import DOMAIN, LOGGER
+from .const import DOMAIN
 
 SERVICE_MA_API = "ma_api"
+LOGGER = logging.getLogger(__name__)
 _DATA = Path(__file__).parent / "iceman" / "music.yaml"
 _MA_DOMAIN = "music_assistant"
 
