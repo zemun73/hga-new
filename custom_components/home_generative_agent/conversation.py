@@ -657,6 +657,24 @@ def _nonstreaming_text(event: Mapping[str, Any]) -> str | None:
     return None
 
 
+def _music_play_for_llm(text: str) -> bool:
+    """Return True when a sentence asks to start music (left to the model)."""
+    try:
+        from .hga_new.music.intent import parse  # noqa: PLC0415
+        from .hga_new.music.models import fold  # noqa: PLC0415
+
+        folded = fold(text)
+        if any(w in folded for w in ("sledec", "prethodn", "ponovo", "opet")):
+            return False
+        action = parse(text, []).action
+        return action in {"play", "recommend"} or (
+            action == "resume" and "pusti" in folded
+        )
+    except Exception:  # noqa: BLE001
+        _LOGGER.debug("Music intent parse failed", exc_info=True)
+        return False
+
+
 class VoiceAck(NamedTuple):
     """The configured acknowledgement for this turn and when to speak it."""
 
@@ -2634,6 +2652,11 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
         the sentence is not clearly about music.
         """
         rt = getattr(self.entry.runtime_data, "hga_new", None)
+        if _music_play_for_llm(user_input.text):
+            # "Pusti ..." (artist, genre, occasion, "something similar") goes
+            # to the model, which composes a whole list with the music scripts;
+            # the music module keeps the controls (next, pause, volume...).
+            return None
         orch = getattr(rt, "orchestrator", None)
         if orch is not None:
             brain = await orch.handle(user_input.text, source="voice")

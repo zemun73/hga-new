@@ -20,6 +20,7 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- Music: a sentence that starts music ("pusti nešto opuštajuće", an artist, a genre, an occasion, "nešto slično") now goes to the model, which composes a whole list with the user's music scripts, instead of the built-in music module; the module keeps the controls (next, pause, volume, resume). The change is `_music_play_for_llm` in `conversation.py` and has to stay when HGA is upgraded. The Home Assistant side (scripts, automations, Music Assistant access) is described in `docs/iceman-music.md`.
 - HGA NEW .97: a television agent. It answers "da li je televizor upaljen", mentions a TV that is on in the house summary, and proposes switching it off with Da/Ne buttons (Gateway `media_player.turn_off`; a yes only runs on an entity with device class `tv`). Switching it on is declined; no Gateway rule was loosened.
 - HGA NEW .93: memory recall also finds items that share no word with the question, through synonyms and similar spelling (offline, no embeddings provider): "humidifier" now recalls "ovlaživač je preglasan".
 - HGA NEW .92: the assistant's snapshot names the room and outdoor sensors (so `history` gets the right entity), search matches any word with Serbian/English aliases, history skips unavailable states, and the last tool round tells the model to answer instead of calling another tool.
