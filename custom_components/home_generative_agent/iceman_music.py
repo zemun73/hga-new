@@ -58,7 +58,7 @@ def async_register_ma_api(hass: HomeAssistant) -> None:
         schema=vol.Schema(
             {vol.Required("command"): str, vol.Optional("args"): dict}
         ),
-        supports_response=SupportsResponse.ONLY,
+        supports_response=SupportsResponse.OPTIONAL,
     )
 
 
