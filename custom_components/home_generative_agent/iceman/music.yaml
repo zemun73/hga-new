@@ -1,24 +1,4 @@
-# ICEMAN muzika: paket za Home Assistant (skripte, automatizacije, rest_command).
-# Uključuje se jednom linijom u configuration.yaml:
-#
-#   homeassistant:
-#     packages:
-#       iceman_music: !include custom_components/home_generative_agent/packages/iceman_music.yaml
-#
-# Potrebno: Music Assistant, secrets.yaml sa ma_token: "Bearer <token>" (unosi korisnik),
-# pomoćnik input_boolean.dj_rezim (prekidač automatske dopune). Opis: docs/iceman-music.md
-#
-# Napomena: adresa Music Assistanta (192.168.1.11:8095) i id konfiguracije MA
-# (01M5EPPE5BC89P2RVQ45265Q7K) su iz ove instalacije; za drugu kuću ih zameniti.
-rest_command:
-  ma_api:
-    url: http://192.168.1.11:8095/api
-    method: post
-    content_type: application/json
-    headers:
-      Authorization: !secret ma_token
-    payload: '{"command": "{{ command }}", "args": {{ args | tojson }}}'
-    timeout: 60
+# ICEMAN music: generated; installed by HGA at startup (iceman_music.py). Do not edit in HA.
 script:
   pusti_zanr:
     alias: Pusti žanr
@@ -56,7 +36,7 @@ script:
         - action: music_assistant.search
           continue_on_error: true
           data:
-            config_entry_id: 01M5EPPE5BC89P2RVQ45265Q7K
+            config_entry_id: __MA_ENTRY__
             limit: 8
             media_type:
             - track
@@ -113,7 +93,7 @@ script:
         - action: music_assistant.search
           continue_on_error: true
           data:
-            config_entry_id: 01M5EPPE5BC89P2RVQ45265Q7K
+            config_entry_id: __MA_ENTRY__
             limit: 8
             media_type:
             - track
@@ -157,7 +137,7 @@ script:
           object: null
         description: Lista pesama u obliku 'izvođač pesma'
     sequence:
-    - action: rest_command.ma_api
+    - action: home_generative_agent.ma_api
       data:
         command: music/playlists/create_playlist
         args:
@@ -172,7 +152,7 @@ script:
         - action: music_assistant.search
           continue_on_error: true
           data:
-            config_entry_id: 01M5EPPE5BC89P2RVQ45265Q7K
+            config_entry_id: __MA_ENTRY__
             limit: 8
             media_type:
             - track
@@ -188,7 +168,7 @@ script:
             - condition: template
               value_template: '{{ izbor != '''' }}'
             then:
-            - action: rest_command.ma_api
+            - action: home_generative_agent.ma_api
               data:
                 command: music/playlists/add_playlist_tracks
                 args:
@@ -218,7 +198,7 @@ script:
           object: null
         description: Lista 'izvođač pesma'
     sequence:
-    - action: rest_command.ma_api
+    - action: home_generative_agent.ma_api
       data:
         command: music/playlists/library_items
         args:
@@ -241,7 +221,7 @@ script:
         - action: music_assistant.search
           continue_on_error: true
           data:
-            config_entry_id: 01M5EPPE5BC89P2RVQ45265Q7K
+            config_entry_id: __MA_ENTRY__
             limit: 8
             media_type:
             - track
@@ -257,7 +237,7 @@ script:
             - condition: template
               value_template: '{{ izbor != '''' }}'
             then:
-            - action: rest_command.ma_api
+            - action: home_generative_agent.ma_api
               data:
                 command: music/playlists/add_playlist_tracks
                 args:
@@ -460,7 +440,7 @@ script:
         seconds: 5
     - action: music_assistant.get_library
       data:
-        config_entry_id: 01M5EPPE5BC89P2RVQ45265Q7K
+        config_entry_id: __MA_ENTRY__
         favorite: '{{ omiljeno | default(false) | bool }}'
         limit: 25
         media_type: track
@@ -500,7 +480,7 @@ script:
     description: 'Vraća profil ukusa: pesme koje korisnik sluša do kraja i one koje preskače, plus nedavno puštano. Koristi kad korisnik pita ''šta ja volim / šta slušam'', kad traži ''nešto za mene'' ili ''po mom ukusu'', ili da izbegne ono što preskače. Ne pušta muziku.'
     mode: single
     sequence:
-    - action: rest_command.ma_api
+    - action: home_generative_agent.ma_api
       data:
         command: music/playlists/library_items
         args:
@@ -516,7 +496,7 @@ script:
       - condition: template
         value_template: '{{ pre | length > 0 }}'
       then:
-      - action: rest_command.ma_api
+      - action: home_generative_agent.ma_api
         data:
           command: music/playlists/playlist_tracks
           args:
@@ -529,7 +509,7 @@ script:
       - condition: template
         value_template: '{{ ods | length > 0 }}'
       then:
-      - action: rest_command.ma_api
+      - action: home_generative_agent.ma_api
         data:
           command: music/playlists/playlist_tracks
           args:
@@ -538,7 +518,7 @@ script:
         response_variable: t2
       - variables:
           odslusano: '{{ t2[''content''] | map(attribute=''name'') | list }}'
-    - action: rest_command.ma_api
+    - action: home_generative_agent.ma_api
       data:
         command: music/recently_played_items
         args:
@@ -573,7 +553,7 @@ script:
           text: null
         description: URI pesme u Music Assistantu
     sequence:
-    - action: rest_command.ma_api
+    - action: home_generative_agent.ma_api
       data:
         command: music/playlists/library_items
         args:
@@ -586,7 +566,7 @@ script:
       - condition: template
         value_template: '{{ nadjene | length == 0 }}'
       then:
-      - action: rest_command.ma_api
+      - action: home_generative_agent.ma_api
         data:
           command: music/playlists/create_playlist
           args:
@@ -598,7 +578,7 @@ script:
       else:
       - variables:
           pid: '{{ nadjene[0][''item_id''] }}'
-    - action: rest_command.ma_api
+    - action: home_generative_agent.ma_api
       data:
         command: music/playlists/add_playlist_tracks
         args:
@@ -644,9 +624,8 @@ automation:
     entity_id: media_player.cambrige_strimer
     attribute: media_content_id
   conditions:
-  - condition: state
-    entity_id: input_boolean.dj_rezim
-    state: 'on'
+  - condition: template
+    value_template: '{{ not is_state(''input_boolean.dj_rezim'', ''off'') }}'
   - condition: state
     entity_id: media_player.cambrige_strimer
     state: playing
@@ -741,10 +720,11 @@ automation:
     entity_id: media_player.cambrige_strimer
     state: playing
   - condition: template
-    value_template: |-
-      {% set a = (state_attr('media_player.cambrige_strimer','media_artist') or '') | lower %}
-      {% set lista = ['valentino', 'ceca', 'svetlana ražnatović', 'svetlana raznatovic', 'seka aleksić', 'seka aleksic', 'jelena karleuša', 'jelena karleusa', 'lepa brena', 'dara bubamara', 'aca lukas', 'mile kitić', 'mile kitic', 'sinan sakić', 'sinan sakic', 'džej ramadanovski', 'dzej ramadanovski', 'stoja', 'indira radić', 'indira radic', 'boban rajović', 'boban rajovic', 'jana todorović', 'milica todorović', 'nataša bekvalac', 'natasa bekvalac', 'mira škorić', 'mira skoric', 'tanja savić', 'tanja savic', 'darko lazić', 'darko lazic', 'nikola rokvić', 'nikola rokvic', 'goca tržan', 'goca trzan', 'kija kockar', 'anabela', 'emina jahović', 'ana nikolić', 'ana nikolic', 'aleksandra prijović', 'aleksandra prijovic', 'dragana mirković', 'dragana mirkovic', 'snežana đurišić'] %}
-      {{ lista | select('in', a) | list | length > 0 }}
+    value_template: '{% set a = (state_attr(''media_player.cambrige_strimer'',''media_artist'') or '''') | lower %}
+
+      {% set lista = [''valentino'', ''ceca'', ''svetlana ražnatović'', ''svetlana raznatovic'', ''seka aleksić'', ''seka aleksic'', ''jelena karleuša'', ''jelena karleusa'', ''lepa brena'', ''dara bubamara'', ''aca lukas'', ''mile kitić'', ''mile kitic'', ''sinan sakić'', ''sinan sakic'', ''džej ramadanovski'', ''dzej ramadanovski'', ''stoja'', ''indira radić'', ''indira radic'', ''boban rajović'', ''boban rajovic'', ''jana todorović'', ''milica todorović'', ''nataša bekvalac'', ''natasa bekvalac'', ''mira škorić'', ''mira skoric'', ''tanja savić'', ''tanja savic'', ''darko lazić'', ''darko lazic'', ''nikola rokvić'', ''nikola rokvic'', ''goca tržan'', ''goca trzan'', ''kija kockar'', ''anabela'', ''emina jahović'', ''ana nikolić'', ''ana nikolic'', ''aleksandra prijović'', ''aleksandra prijovic'', ''dragana mirković'', ''dragana mirkovic'', ''snežana đurišić''] %}
+
+      {{ lista | select(''in'', a) | list | length > 0 }}'
   actions:
   - action: media_player.media_next_track
     continue_on_error: true

@@ -19,7 +19,7 @@ their own. See [RELEASING.md](RELEASING.md).
 - HGA NEW .94: the hallway, kitchen, living-room and picture lights no longer stay as they are because the climate, purifier and other commands used up the shared hourly budget. The light engines now have their own budget of 120 actions per hour. A refusal names the limit that was actually reached.
 
 ### Added
-- ICEMAN music package `packages/iceman_music.yaml` (scripts, automations, rest_command); one-line include in configuration.yaml, see docs/iceman-music.md.
+- ICEMAN music is built into the integration: scripts, automations and the ma_api service are installed at startup (no configuration.yaml edit, no token). See docs/iceman-music.md.
 
 - Music: a sentence that starts music ("pusti nešto opuštajuće", an artist, a genre, an occasion, "nešto slično") now goes to the model, which composes a whole list with the user's music scripts, instead of the built-in music module; the module keeps the controls (next, pause, volume, resume). The change is `_music_play_for_llm` in `conversation.py` and has to stay when HGA is upgraded. The Home Assistant side (scripts, automations, Music Assistant access) is described in `docs/iceman-music.md`.
 - HGA NEW .97: a television agent. It answers "da li je televizor upaljen", mentions a TV that is on in the house summary, and proposes switching it off with Da/Ne buttons (Gateway `media_player.turn_off`; a yes only runs on an entity with device class `tv`). Switching it on is declined; no Gateway rule was loosened.

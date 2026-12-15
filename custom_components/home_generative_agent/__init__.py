@@ -520,6 +520,9 @@ async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
     # pointing at the cards. The enroll card's endpoint comes with them: it
     # answers "not loaded" itself, where an unregistered route is a bare 404.
     await _async_register_http(hass)
+    from .iceman_music import async_register_ma_api  # noqa: PLC0415
+
+    async_register_ma_api(hass)
     return True
 
 
@@ -5085,6 +5088,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: HGAConfigEntry) -> bool:
     # so the view resolves the currently loaded entry per request instead of
     # pinning the one that happened to register it (see EnrollPersonView).
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
+
+    from .iceman_music import async_install as _iceman_install  # noqa: PLC0415
+
+    entry.async_create_background_task(
+        hass, _iceman_install(hass), "hga_iceman_music_install"
+    )
 
     # Describe only the Ollama servers a chain uses and that answered: with a
     # cloud primary and an Ollama fallback, the category URLs are an unused

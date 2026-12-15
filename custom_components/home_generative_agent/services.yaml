@@ -964,3 +964,15 @@ hga_refs:
   description: >-
     Lists the automations and scripts that refer to an entity that no longer
     exists (for example after a rename). Only reads; changes nothing.
+
+ma_api:
+  fields:
+    command:
+      required: true
+      example: music/playlists/library_items
+      selector:
+        text:
+    args:
+      required: false
+      selector:
+        object:
