@@ -68,7 +68,7 @@ _RELEASE = re.compile(
     rf"^(?:(?:opet|ponovo)\s+gasi|gasi\s+(?:opet|ponovo))\s+(?P<what>.+?)\s+{_WHEN}$"
 )
 _ALL = re.compile(r"\b(?:sva|sve|svako|svaku|bilo\s+koje|nijedn\w+|ni\s+jedn\w+)\b")
-_WORD = re.compile(r"[a-z0-9]+")
+_WORD = re.compile(r"[a-z]+|[0-9]+")  # "lampa1" is "lampa" and "1"
 _STEM = 4
 _NUMBERS = {
     "jedan": "1",

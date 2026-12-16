@@ -114,3 +114,30 @@ def test_the_light_is_matched_by_the_words_of_its_name(
 def test_all_lights_needs_an_explicit_all() -> None:
     assert set(resolve_lights("sva svetla", _LIGHTS, _ROOMS)) == set(_LIGHTS)
     assert resolve_lights("svetla", _LIGHTS, _ROOMS) == []
+
+
+_REAL = {
+    "light.lampa1": "Lampa1",
+    "light.lampa2": "Lampa2",
+    "light.lampa_3": "lampa 3",
+    "light.svetlo_slika": "Svetlo slika",
+    "light.k1": "Kuhinja 1",
+    "light.k2": "Kuhinja 2",
+    "light.d1": "Glavno svetlo glavno svetlo d soba 1",
+    "light.d2": "Glavno svetlo glavno svetlo d soba2",
+}
+
+
+@pytest.mark.parametrize(
+    ("what", "expected"),
+    [
+        ("lampu 1", ["light.lampa1"]),
+        ("lampu dva", ["light.lampa2"]),
+        ("lampu tri", ["light.lampa_3"]),
+        ("kuhinju 2", ["light.k2"]),
+    ],
+)
+def test_names_written_with_a_number_stuck_to_the_word_still_match(
+    what: str, expected: list[str]
+) -> None:
+    assert resolve_lights(what, _REAL, {}) == expected
