@@ -11,7 +11,7 @@ their own. See [RELEASING.md](RELEASING.md).
 - "Laku noć" said to the Echo Show (OpenAI speech-to-text for Serbian often answers in
   Cyrillic, "Лаку ноћ") was not recognised, so the plain model answered "dobro veče" and
   nothing was switched off. The night mode and the spoken keep-on rules now understand
-  Cyrillic, doubled letters ("nnoc") and "lahku noć", and "…, idem da spavam".
+  Cyrillic, a wake word or greeting around it ("Alexa, laku noć"), doubled letters ("nnoc") and "lahku noć", and "…, idem da spavam".
 
 ### Added
 - Weather intelligence, phase 1 (collector, parser, decision engine): reads the

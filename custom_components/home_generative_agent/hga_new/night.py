@@ -84,19 +84,56 @@ AMPLIFIER = "switch.pojacalo"
 AMP_WAIT_S = 6.0
 _PLAYING = {"playing", "buffering"}
 
-_GOODNIGHT = re.compile(
-    r"^(?:(?:hej|ej|ok|okej|hga|brain|asistente)\s+)*"
-    r"(?:laku|lako|lagu|lahku)\s+n+o+c+"
-    r"(?:\s+(?:hga|svima|brain|asistente|dragi|idem\s+da\s+spavam))*$|"
-    r"^(?:hga\s+)?good\s*night(?:\s+hga)?$"
+_GOODNIGHT = re.compile(r"(?:^| )(?:laku|lako|lagu|lahku|laka)\s+n+o+c+(?: |$)")
+_ENGLISH = re.compile(r"^(?:hga\s+)?good\s*night(?:\s+hga)?$")
+# A longer sentence with "laku noć" in it is a request about something else
+# ("pusti laku noć", "laku noć deco, ugasi svetlo"), not the goodnight itself.
+_NOT_GOODNIGHT = frozenset(
+    [
+        "pusti",
+        "pesma",
+        "pesmu",
+        "pesme",
+        "muzika",
+        "muziku",
+        "song",
+        "play",
+        "ugasi",
+        "upali",
+        "upalis",
+        "ukljuci",
+        "iskljuci",
+        "pokreni",
+        "stavi",
+        "zasto",
+        "sta",
+        "kako",
+        "koja",
+        "koji",
+    ]
 )
+_MAX_WORDS = 7
 _BAD = {"unknown", "unavailable", "none", ""}
 
 
 def is_goodnight(text: str) -> bool:
-    """Return whether the whole sentence is just "Laku noć" (not a song title)."""
-    flat = re.sub(r"[^\w\s]", " ", fold(text.lower().translate(CYRILLIC)))
-    return bool(_GOODNIGHT.match(" ".join(flat.split())))
+    """
+    Return whether the sentence is "Laku noć" (not a song title or another request).
+
+    The Echo's speech-to-text may add a wake word or a greeting ("Alexa, laku noć"),
+    so a short sentence that holds the phrase and no request word counts.
+    """
+    flat = " ".join(
+        re.sub(r"[^\w\s]", " ", fold(text.lower().translate(CYRILLIC))).split()
+    )
+    if _ENGLISH.match(flat):
+        return True
+    words = flat.split()
+    return bool(
+        _GOODNIGHT.search(flat)
+        and len(words) <= _MAX_WORDS
+        and not _NOT_GOODNIGHT.intersection(words)
+    )
 
 
 def next_end(now: datetime) -> datetime:

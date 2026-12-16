@@ -79,6 +79,8 @@ def ctx(**kw: Any) -> KitchenContext:
         "лаку ноћ, идем да спавам",
         "laku nnoc",
         "lahku noc",
+        "Alexa, laku noć.",
+        "Laka noć",
     ],
 )
 def test_goodnight_is_recognised(text) -> None:
@@ -89,6 +91,7 @@ def test_goodnight_is_recognised(text) -> None:
     "text",
     [
         "pusti pesmu laku noć",
+        "pusti laku noc od Dire Straits",
         "laku noć deco, ugasi svetlo",
         "ugasi svetlo",
         "noć",
