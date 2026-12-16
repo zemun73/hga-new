@@ -8,6 +8,8 @@ their own. See [RELEASING.md](RELEASING.md).
 ## [Unreleased]
 
 ### Fixed
+- "Laku noć" mis-heard by the Echo's speech-to-text as a translation ("Bona nit", "Buenas noches",
+  "Buna noapte", "Gute Nacht", "Dobranoc") now starts the night mode as well.
 - `hga_night status` now lists the last sentences that reached the brain (kept in memory only,
   never saved), so a "Laku noć" the speech-to-text mangled can be seen and fixed.
 - "Laku noć" said to the Echo Show (OpenAI speech-to-text for Serbian often answers in

@@ -85,7 +85,12 @@ AMP_WAIT_S = 6.0
 _PLAYING = {"playing", "buffering"}
 
 _GOODNIGHT = re.compile(r"(?:^| )(?:laku|lako|lagu|lahku|laka)\s+n+o+c+(?: |$)")
-_ENGLISH = re.compile(r"^(?:hga\s+)?good\s*night(?:\s+hga)?$")
+# "Laku noć" as the speech-to-text may mis-detect the language and translate it.
+_ENGLISH = re.compile(
+    r"^(?:hga\s+)?(?:good\s*night|bona\s+nit|buenas\s+noches|buna\s+noapte|"
+    r"noapte\s+buna|gute\s+nacht|dobranoc|bonne\s+nuit|buona\s+notte|"
+    r"boa\s+noite|dobrou\s+noc|dobru\s+noc)(?:\s+hga)?$"
+)
 # A longer sentence with "laku noć" in it is a request about something else
 # ("pusti laku noć", "laku noć deco, ugasi svetlo"), not the goodnight itself.
 _NOT_GOODNIGHT = frozenset(
