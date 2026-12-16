@@ -195,6 +195,7 @@ from .indirect_pin import (
     tool_args_kind,
     tool_origin,
 )
+from .memory_fallback import FALLBACK_POOL_SIZE, rank_by_keywords
 from .on_off_direction import (
     is_bare_yes,
     target_entity_ids,
@@ -4068,10 +4069,21 @@ def _bind_model_tools(model: Any, selected_tools: list[Any]) -> Any:
     return model.bind_tools(_tools_for_chain_member(model, selected_tools))
 
 
-async def _recent_memories(store: BaseStore, user_id: str) -> list:
-    """Return the most recent memories, without semantic search."""
+async def _recent_memories(
+    store: BaseStore, user_id: str, query: str | None = None
+) -> list:
+    """
+    Return memories without semantic search.
+
+    With a ``query`` the pool of recent memories is ranked by the words it
+    shares with the request, so an older rule that matches is not pushed out by
+    ten newer, unrelated ones. Without one, the ten most recent.
+    """
     try:
-        return await store.asearch(memory_namespace(user_id), limit=10)
+        if not query:
+            return await store.asearch(memory_namespace(user_id), limit=10)
+        pool = await store.asearch(memory_namespace(user_id), limit=FALLBACK_POOL_SIZE)
+        return rank_by_keywords(list(pool), query, 10)
     except Exception:
         LOGGER.exception("Memory recency search also failed; no memories injected")
         return []
@@ -4108,7 +4120,7 @@ async def _search_memories(store: BaseStore, user_id: str, query: str | None) ->
     except Exception:
         LOGGER.exception("Unexpected memory store search failure; no memories injected")
         return []
-    return await _recent_memories(store, user_id)
+    return await _recent_memories(store, user_id, query)
 
 
 # Keys of a tool result that say it did not act, or not fully: the error and

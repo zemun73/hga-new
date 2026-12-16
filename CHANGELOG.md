@@ -9,6 +9,7 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Changed
 
+- Memory: when no embedding provider answers, the agent now ranks its 200 most recent memories by the words they share with the request, instead of injecting only the 10 newest. An older rule that matches (for example "do not switch off the bedroom light on good night") is no longer pushed out by newer unrelated notes. Words are compared without case, diacritics or script (Latin and Cyrillic). Semantic search is unchanged when embeddings work.
 - HGA NEW .99: the picture light no longer burns all day: from 07:00 until one hour before sunset it switches off when the living room sensor stays above 40 lx for five minutes.
 - HGA NEW .98: between 07:00 and 18:00 the kitchen light now switches off when daylight is enough (the sensor stays above 150 lx plus the bulbs' own share for two minutes). It still switches on below 150 lx.
 - HGA NEW .96: a scene for the living room (relaxing, film, dinner) now includes the kitchen lights, because the two are one room.
