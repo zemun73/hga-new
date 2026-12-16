@@ -195,7 +195,12 @@ from .indirect_pin import (
     tool_args_kind,
     tool_origin,
 )
-from .memory_fallback import FALLBACK_POOL_SIZE, rank_by_keywords
+from .memory_fallback import (
+    FALLBACK_POOL_SIZE,
+    note_keyword_search,
+    note_semantic_search,
+    rank_by_keywords,
+)
 from .on_off_direction import (
     is_bare_yes,
     target_entity_ids,
@@ -4092,7 +4097,7 @@ async def _recent_memories(
 async def _search_memories(store: BaseStore, user_id: str, query: str | None) -> list:
     """Search the memory store, falling back gracefully on embedding errors."""
     try:
-        return await store.asearch(memory_namespace(user_id), query=query, limit=10)
+        found = await store.asearch(memory_namespace(user_id), query=query, limit=10)
     except AttributeError:
         # Some OpenAI-compatible servers (e.g. llama-server) return a raw JSON
         # list from /v1/embeddings instead of {"data": [...]}, which causes the
@@ -4120,6 +4125,10 @@ async def _search_memories(store: BaseStore, user_id: str, query: str | None) ->
     except Exception:
         LOGGER.exception("Unexpected memory store search failure; no memories injected")
         return []
+    else:
+        note_semantic_search()
+        return found
+    note_keyword_search()
     return await _recent_memories(store, user_id, query)
 
 

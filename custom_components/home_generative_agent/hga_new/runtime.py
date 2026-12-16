@@ -1184,7 +1184,33 @@ def _start_learning(
     runtime.gateway.add_observer(upkeep)
 
 
-def _start_orchestrator(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
+def _register_night_rule(orch: AgentOrchestrator, runtime: HgaNewRuntime) -> None:
+    """Register the agent that turns a spoken "keep it on" sentence into a rule."""
+
+    async def run(text: str) -> BrainReply:
+        if runtime.night is None:
+            return BrainReply(handled=True, text="Noćni režim nije pokrenut.", ok=False)
+        ok, say = runtime.night.handle_rule(text)
+        return BrainReply(handled=True, text=say, ok=ok)
+
+    def wants(text: str) -> bool:
+        return runtime.night is not None and runtime.night.wants_rule(text)
+
+    orch.register(
+        AgentSpec(
+            "night-rule",
+            PermissionLevel.CONTROLLED_EXECUTION,
+            "Spoken rule: 'ne gasi lampu 1 kad kažem laku noć' (kept in memory).",
+            wants,
+            run,
+            priority=4,
+        )
+    )
+
+
+def _start_orchestrator(  # noqa: PLR0915
+    hass: HomeAssistant, runtime: HgaNewRuntime
+) -> None:
     """Register the agents with the orchestrator and build the adapters."""
     runtime.ha = HomeAssistantAdapter(hass)
     runtime.mcp = McpManager(hass, runtime.gateway, runtime.audit)
@@ -1220,6 +1246,8 @@ def _start_orchestrator(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
             return BrainReply(handled=True, text="Noćni režim nije pokrenut.", ok=False)
         ok, text, res = await runtime.night.start()
         return BrainReply(handled=True, text=text, ok=ok, data=res.as_dict())
+
+    _register_night_rule(orch, runtime)
 
     orch.register(
         AgentSpec(

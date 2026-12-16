@@ -85,6 +85,7 @@ def learning(rt: HgaNewRuntime) -> dict[str, Any]:
     used = [i for i in items if i.uses > 1]
     prefs = rt.memory.counts().get("preference", 0)
     return {
+        "counts_only": "memories tagged 'learned'; 'used' = found by a lookup",
         "learned_facts": len(items),
         "stale": len(stale),
         "used_more_than_once": len(used),
@@ -98,6 +99,7 @@ def memory_use(rt: HgaNewRuntime) -> dict[str, Any]:
     """3. Does it find what it needs? (lookups and hits)."""
     s = rt.memory.stats
     return {
+        "counted": "since the last restart",
         "lookups": s["recalls"],
         "found_something": s["hits"],
         "hit_rate": _rate(s["hits"], s["recalls"]),
@@ -122,6 +124,7 @@ def context(rt: HgaNewRuntime) -> dict[str, Any]:
     return {
         "rooms_known": rooms,
         "relations_and_rules_known": rel,
+        "counted": "since the last restart",
         "requests_understood": routed,
         "requests_not_understood": unrouted,
         "understood_share": _rate(routed, routed + unrouted),

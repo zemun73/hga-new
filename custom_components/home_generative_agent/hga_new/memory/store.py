@@ -295,7 +295,12 @@ class MemoryStore:
         return len(stale)
 
     def _trim(self) -> None:
-        """Keep at most ``max_items``: episodic first, least useful first."""
+        """
+        Keep at most ``max_items``: episodic first, least useful first.
+
+        What the person said themselves (source "korisnik ...") goes last
+        within its class, so a rule they stated outlives anything learned.
+        """
         excess = len(self._items) - self.max_items
         if excess <= 0:
             return
@@ -303,6 +308,7 @@ class MemoryStore:
             self._items.values(),
             key=lambda i: (
                 i.kind != "episodic",  # episodic goes first
+                i.source.startswith("korisnik"),  # said by the person: kept longest
                 i.confidence + min(i.uses, 10) * 0.05,
                 i.created,
             ),

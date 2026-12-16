@@ -17,6 +17,7 @@ overlap count; ties keep the incoming order, which is recency.
 from __future__ import annotations
 
 import re
+import time
 import unicodedata
 from typing import Any
 
@@ -76,3 +77,37 @@ def rank_by_keywords(items: list[Any], query: str, limit: int) -> list[Any]:
     matched = sorted((s for s in scored if s[0] > 0), key=lambda s: (-s[0], s[1]))
     rest = [s for s in scored if s[0] == 0]
     return [item for _, _, item in (matched + rest)[:limit]]
+
+
+# What the last memory searches used, for the health supervisor: semantic
+# search (embeddings) or this keyword ranking. Counted since the last restart.
+SEARCH_STATS: dict[str, float] = {
+    "semantic": 0,
+    "fallback": 0,
+    "streak": 0,  # keyword searches in a row since the last semantic one
+    "last_fallback": 0.0,
+}
+STREAK_LIMIT = 3
+RECENT_S = 1800.0
+
+
+def note_semantic_search() -> None:
+    """Record that a memory search was answered by embeddings."""
+    SEARCH_STATS["semantic"] += 1
+    SEARCH_STATS["streak"] = 0
+
+
+def note_keyword_search() -> None:
+    """Record that a memory search fell back to keywords."""
+    SEARCH_STATS["fallback"] += 1
+    SEARCH_STATS["streak"] += 1
+    SEARCH_STATS["last_fallback"] = time.time()
+
+
+def semantic_search_down(now: float | None = None) -> bool:
+    """Return whether the recent searches all fell back to keywords."""
+    now = time.time() if now is None else now
+    return (
+        SEARCH_STATS["streak"] >= STREAK_LIMIT
+        and now - SEARCH_STATS["last_fallback"] <= RECENT_S
+    )

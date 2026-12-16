@@ -33,7 +33,14 @@ from homeassistant.util import dt as dt_util
 from .environment.kitchen import DEFAULT_BULBS
 from .environment.lights import AGENT as LIGHTS_AGENT
 from .memory.semantic import fold
-from .night_rules import KEEP_TAG, keep_on_entities
+from .night_rules import (
+    ENTITY_PREFIX,
+    KEEP_TAG,
+    fold_text,
+    keep_on_entities,
+    parse_spoken_rule,
+    resolve_lights,
+)
 from .types import (
     AgentIdentity,
     ExecutionOutcome,
@@ -290,6 +297,81 @@ class NightMode:
             waited += 0.5
         amp = self._hass.states.get(AMPLIFIER)
         res.amplifier = amp.state if amp is not None else None
+
+    def _light_names(self) -> dict[str, str]:
+        """Return the lights "Laku noć" switches off, with their friendly names."""
+        names: dict[str, str] = {}
+        for eid in (*LIVING_ROOM_LIGHTS, *KITCHEN_LIGHTS):
+            st = self._hass.states.get(eid)
+            if st is not None:
+                names[eid] = str(st.attributes.get("friendly_name") or eid)
+        return names
+
+    def wants_rule(self, text: str) -> bool:
+        """Return whether the sentence states a "keep it on at Laku noć" rule."""
+        return parse_spoken_rule(text) is not None
+
+    def handle_rule(self, text: str) -> tuple[bool, str]:  # noqa: PLR0911
+        """
+        Store or lift a spoken rule; return (ok, the sentence to say).
+
+        Nothing is stored unless the lights are named clearly: a vague or
+        unknown name is answered with what "Laku noć" switches off.
+        """
+        rule = parse_spoken_rule(text)
+        if rule is None:
+            return False, "Nisam razumeo pravilo."
+        names = self._light_names()
+        lights = dict(names)
+        rooms = {
+            "dnev": tuple(e for e in LIVING_ROOM_LIGHTS if e in lights),
+            "kuhi": tuple(e for e in KITCHEN_LIGHTS if e in lights),
+        }
+        eids = resolve_lights(rule.what, lights, rooms)
+        if not eids:
+            if "spav" in fold_text(rule.what):
+                return True, (
+                    "Laku noć ionako ne gasi svetla u spavaćoj sobi, "
+                    "samo pali lampu pored kreveta."
+                )
+            listed = ", ".join(sorted(names.values())) or "nijedno svetlo"
+            return False, (
+                "Nisam siguran koje svetlo misliš, pa ništa nisam zapamtio. "
+                f"Laku noć gasi: {listed}. Reci na primer: "
+                "„Ne gasi lampu 1 kad kažem laku noć“."
+            )
+        label = ", ".join(names[e] for e in eids)
+        existing = self._rt.memory.peek([KEEP_TAG])
+        if rule.action == "release":
+            lifted = self._lift(existing, set(eids))
+            if lifted:
+                self._rt.audit.record("night_keep_lifted", entities=sorted(eids))
+                return True, f"U redu, Laku noć opet gasi: {label}."
+            return False, (
+                f"Nema pravila koje u celini obuhvata samo: {label}, "
+                "pa ništa nisam menjao."
+            )
+        covered = keep_on_entities(list(existing))
+        if set(eids) <= covered:
+            return True, f"To pravilo već postoji: pri Laku noć ostavljam {label}."
+        self._rt.memory.remember(
+            "preference",
+            f"Ne gasi {label} kad kažem laku noć",
+            source="korisnik (izgovoreno)",
+            tags=[KEEP_TAG, "light", *(f"{ENTITY_PREFIX}{e}" for e in eids)],
+            confidence=1.0,
+        )
+        self._rt.audit.record("night_keep_saved", entities=sorted(eids))
+        return True, f"Zapamćeno: pri Laku noć ostavljam upaljeno: {label}."
+
+    def _lift(self, rules: list[Any], eids: set[str]) -> bool:
+        """Forget the keep rules that cover only ``eids``; return whether any went."""
+        lifted = False
+        for item in rules:
+            covers = keep_on_entities([item])
+            if covers and covers <= eids:
+                lifted = self._rt.memory.forget(item.id) or lifted
+        return lifted
 
     def _kept_on(self) -> set[str]:
         """Return the lights a stored rule says to leave on at "Laku noć"."""

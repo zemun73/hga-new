@@ -112,3 +112,13 @@ def test_recall_finds_synonyms_and_spelling_without_a_shared_word() -> None:
     hits = m.recall("humidifier", limit=5)
     assert [h.text for h in hits] == ["ovlaživač je preglasan noću"]
     assert m.recall("potpuno nepovezano pitanje") == []
+
+
+def test_a_rule_the_person_stated_outlives_learned_notes_when_full() -> None:
+    m = MemoryStore(None, max_items=3)
+    rule = m.remember("preference", "ne gasi lampu", source="korisnik test")
+    for n in range(4):
+        m.remember("preference", f"naučeno {n}", source="light engine")
+
+    assert m.get(rule.id) is not None
+    assert m.counts()["preference"] == 3

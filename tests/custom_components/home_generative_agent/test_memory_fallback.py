@@ -83,3 +83,18 @@ async def test_search_without_embeddings_ranks_instead_of_taking_the_newest() ->
     assert result[0] is rule
     assert len(result) == 10
     assert seen[-1] == {"limit": 200}
+
+
+def test_health_notices_a_run_of_keyword_searches() -> None:
+    from custom_components.home_generative_agent.agent import (  # noqa: PLC0415
+        memory_fallback as mf,
+    )
+
+    mf.SEARCH_STATS.update(semantic=0, fallback=0, streak=0, last_fallback=0.0)
+    assert not mf.semantic_search_down()
+    for _ in range(mf.STREAK_LIMIT):
+        mf.note_keyword_search()
+    assert mf.semantic_search_down()
+    assert not mf.semantic_search_down(now=mf.SEARCH_STATS["last_fallback"] + 4000)
+    mf.note_semantic_search()
+    assert not mf.semantic_search_down()

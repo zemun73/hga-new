@@ -5,6 +5,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING
 
+from ...agent.memory_fallback import SEARCH_STATS, semantic_search_down  # noqa: TID252
 from .readiness import Kind, Readiness, classify_sensor
 from .supervisor import Check, CheckResult, Level
 
@@ -27,6 +28,7 @@ def build_checks(
         Check("home_assistant", lambda: _ha_probe(hass)),
         Check("memory", lambda: _memory_probe(rt), recover=lambda: _memory_fix(rt)),
         Check("models", lambda: _models_probe(rt), recover=lambda: _models_fix(rt)),
+        Check("semantic_memory", _semantic_memory_probe),
     ]
     engine = rt.tasks
     if engine is not None:
@@ -83,6 +85,18 @@ def _memory_probe(rt: HgaNewRuntime) -> CheckResult:
     counts = rt.memory.counts()
     if not isinstance(counts, dict):
         return CheckResult(Level.FAILING, "memory did not answer")
+    return CheckResult()
+
+
+def _semantic_memory_probe() -> CheckResult:
+    """Say so when the last memory searches all fell back to keywords."""
+    if semantic_search_down():
+        streak = int(SEARCH_STATS["streak"])
+        return CheckResult(
+            Level.DEGRADED,
+            f"semantic memory search is down: the last {streak} searches used "
+            "keywords (embedding provider unavailable or its quota is used up)",
+        )
     return CheckResult()
 
 
