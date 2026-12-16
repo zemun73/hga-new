@@ -1249,12 +1249,17 @@ def _start_orchestrator(  # noqa: PLR0915
 
     _register_night_rule(orch, runtime)
 
+    def wants_goodnight(text: str) -> bool:
+        if runtime.night is not None:
+            runtime.night.hear(text)
+        return is_goodnight(text)
+
     orch.register(
         AgentSpec(
             "night",
             PermissionLevel.CONTROLLED_EXECUTION,
             "Laku noć: lights off, bedside lamp on, kitchen night mode until 07:00.",
-            is_goodnight,
+            wants_goodnight,
             run_night,
             priority=5,
         )

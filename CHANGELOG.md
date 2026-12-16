@@ -8,6 +8,8 @@ their own. See [RELEASING.md](RELEASING.md).
 ## [Unreleased]
 
 ### Fixed
+- `hga_night status` now lists the last sentences that reached the brain (kept in memory only,
+  never saved), so a "Laku noć" the speech-to-text mangled can be seen and fixed.
 - "Laku noć" said to the Echo Show (OpenAI speech-to-text for Serbian often answers in
   Cyrillic, "Лаку ноћ") was not recognised, so the plain model answered "dobro veče" and
   nothing was switched off. The night mode and the spoken keep-on rules now understand

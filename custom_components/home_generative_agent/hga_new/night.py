@@ -113,6 +113,7 @@ _NOT_GOODNIGHT = frozenset(
     ]
 )
 _MAX_WORDS = 7
+_HEARD_MAX = 6
 _BAD = {"unknown", "unavailable", "none", ""}
 
 
@@ -184,6 +185,7 @@ class NightMode:
         self._store: Store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         self.state: dict[str, Any] = {}
         self.last: dict[str, Any] | None = None
+        self._heard: list[tuple[str, str]] = []
 
     # -- state ---------------------------------------------------------------
 
@@ -231,9 +233,23 @@ class NightMode:
             self._rt.notify()
         return was
 
+    def hear(self, text: str) -> None:
+        """
+        Remember the last sentences that reached the brain (RAM only).
+
+        Lets ``hga_night status`` show what the speech-to-text really heard when
+        "Laku noć" was not recognised.
+        """
+        text = text.strip()[:120]
+        if text and (not self._heard or self._heard[-1][1] != text):
+            stamp = dt_util.now().strftime("%H:%M:%S")
+            self._heard.append((stamp, text))
+            del self._heard[:-_HEARD_MAX]
+
     def status(self) -> dict[str, Any]:
         """Return the state for the status service and the dashboard."""
         return {
+            "heard": [{"at": at, "text": text} for at, text in self._heard],
             "active": self.active,
             "since": self.state.get("since") if self.active else None,
             "until": self.state.get("until") if self.active else None,
