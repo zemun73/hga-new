@@ -32,6 +32,7 @@ from homeassistant.util import dt as dt_util
 from .environment.kitchen import DEFAULT_BULBS
 from .environment.lights import AGENT as LIGHTS_AGENT
 from .memory.semantic import fold
+from .night_rules import KEEP_TAG, keep_on_entities
 from .types import (
     AgentIdentity,
     ExecutionOutcome,
@@ -90,6 +91,7 @@ class NightResult:
     done: dict[str, str] = field(default_factory=dict)  # entity -> outcome
     already: list[str] = field(default_factory=list)  # nothing to do
     missing: list[str] = field(default_factory=list)  # not in this home
+    kept: list[str] = field(default_factory=list)  # left on by the person's rule
     unavailable: list[str] = field(default_factory=list)
     failed: dict[str, str] = field(default_factory=dict)  # entity -> why
     until: str | None = None
@@ -105,6 +107,7 @@ class NightResult:
             "done": dict(self.done),
             "already": list(self.already),
             "missing": list(self.missing),
+            "kept": list(self.kept),
             "unavailable": list(self.unavailable),
             "failed": dict(self.failed),
             "until": self.until,
@@ -224,6 +227,15 @@ class NightMode:
             else:
                 res.failed[eid] = f"{out.outcome.value}: {out.detail}"[:120]
 
+    def _kept_on(self) -> set[str]:
+        """Return the lights a stored rule says to leave on at "Laku noć"."""
+        try:
+            items = self._rt.memory.peek([KEEP_TAG])
+        except Exception:
+            LOGGER.exception("Could not read the keep-on rules; none applied")
+            return set()
+        return keep_on_entities(list(items))
+
     async def start(self, now: datetime | None = None) -> tuple[bool, str, NightResult]:
         """Run "Laku noć"; return (ok, the sentence to say, what was done)."""
         now = now or dt_util.now()
@@ -241,8 +253,11 @@ class NightMode:
             kitchen.mark_command()
         kitchen_ids = self._check(KITCHEN_LIGHTS, res)
         living_ids = self._check(LIVING_ROOM_LIGHTS, res)
+        keep = self._kept_on()
         for eids in (kitchen_ids, living_ids):
             on = [e for e in eids if self._hass.states.get(e).state == "on"]  # type: ignore[union-attr]
+            res.kept += [e for e in on if e in keep]
+            on = [e for e in on if e not in keep]
             res.already += [e for e in eids if e not in on]
             await self._send(LIGHTS_AGENT, "light", "turn_off", on, res)
         lamp = self._check((BEDSIDE_LAMP,), res)
@@ -277,6 +292,10 @@ class NightMode:
             parts.append(f"Ugasio sam svetla u dnevnoj sobi i kuhinji ({len(off)}).")
         else:
             parts.append("Svetla u dnevnoj sobi i kuhinji su već bila ugašena.")
+        if res.kept:
+            parts.append(
+                "Ostavio sam upaljeno po tvom pravilu: " + ", ".join(res.kept) + "."
+            )
         if BEDSIDE_LAMP in res.done:
             parts.append("Lampa pored kreveta svetli.")
         elif BEDSIDE_LAMP in res.already:
