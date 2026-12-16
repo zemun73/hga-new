@@ -1,3 +1,4 @@
+# ruff: noqa: S101, PT018, ANN202, PLR0913, PLC0415, RUF059
 """Tests for the MeteoAlarm parser and decision engine (sample data only)."""
 
 from __future__ import annotations
@@ -186,3 +187,57 @@ def test_closed_not_repeated_and_pruned():
     assert ev2 == []
     _, _, mem = _run([], mem, NOW + timedelta(days=5))
     assert mem["lineages"] == {}
+
+
+def test_multiple_warnings_sorted_by_level_then_onset():
+    feed = [
+        _alert("y1", 2, 4),
+        _alert("r1", 4, 1),
+        _alert("o1", 3, 3, onset="2026-12-16T12:00:00+01:00"),
+    ]
+    active, ev, _ = _run(feed)
+    assert [a["identifier"] for a in active] == ["r1", "o1", "y1"]
+    assert {e["priority"] for e in ev} == {"crveno", "visok", "normalan"}
+    assert active[1]["phase"] == "active"
+
+
+def test_other_region_never_reported_as_belgrade():
+    active, ev, _ = _run([_alert("s1", 3, area="RS005"), _alert("s2", 4, area="RS007")])
+    assert active == [] and ev == []
+
+
+def test_memory_survives_restart_as_json():
+    import json
+
+    _, _, mem = _run([_alert("a1")])
+    mem = json.loads(json.dumps(mem))
+    _, ev, _ = _run([_alert("a1")], mem)
+    assert ev == []
+
+
+def test_text_change_and_shortened():
+    _, _, mem = _run([_alert("a1", expires="2026-12-18T12:00:00+01:00")])
+    _, ev, mem = _run(
+        [
+            _alert(
+                "a2", refs="x,a1,t", msg="Update", expires="2026-12-17T12:00:00+01:00"
+            )
+        ],
+        mem,
+    )
+    assert [e["kind"] for e in ev] == ["shortened"]
+    _, ev, _ = _run(
+        [
+            _alert(
+                "a3", refs="x,a2,t", msg="Update", expires="2026-12-17T12:00:00+01:00"
+            )
+        ],
+        mem,
+    )
+    assert [e["kind"] for e in ev] == ["changed"]
+
+
+def test_short_text_uses_official_fields_only():
+    active, _, _ = _run([_alert("a1", 3, 1)])
+    text = wc.short_text("Beograd", active[0])
+    assert "narandžasto" in text and "vetar" in text and "najavljeno" in text
