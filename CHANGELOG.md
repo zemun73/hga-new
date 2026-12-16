@@ -7,6 +7,12 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### Fixed
+- "Laku noć" said to the Echo Show (OpenAI speech-to-text for Serbian often answers in
+  Cyrillic, "Лаку ноћ") was not recognised, so the plain model answered "dobro veče" and
+  nothing was switched off. The night mode and the spoken keep-on rules now understand
+  Cyrillic, doubled letters ("nnoc") and "lahku noć", and "…, idem da spavam".
+
 ### Added
 - Weather intelligence, phase 1 (collector, parser, decision engine): reads the
   public MeteoAlarm feed for Serbia every 5 minutes, keeps every warning for

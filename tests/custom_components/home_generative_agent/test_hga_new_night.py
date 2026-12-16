@@ -72,6 +72,12 @@ def ctx(**kw: Any) -> KitchenContext:
         "hej HGA laku noć",
         "Laku noć svima",
         "good night",
+        "Лаку ноћ",
+        "Лаку ноћ.",
+        "Хеј HGA, лаку ноћ",
+        "лаку ноћ, идем да спавам",
+        "laku nnoc",
+        "lahku noc",
     ],
 )
 def test_goodnight_is_recognised(text) -> None:

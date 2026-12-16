@@ -141,3 +141,10 @@ def test_names_written_with_a_number_stuck_to_the_word_still_match(
     what: str, expected: list[str]
 ) -> None:
     assert resolve_lights(what, _REAL, {}) == expected
+
+
+def test_cyrillic_speech_to_text_is_folded_to_latin() -> None:
+    assert (
+        fold_text("Не гаси лампу 1 кад кажем лаку ноћ")
+        == "ne gasi lampu 1 kad kazem laku noc"
+    )

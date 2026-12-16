@@ -34,6 +34,7 @@ from .environment.kitchen import DEFAULT_BULBS
 from .environment.lights import AGENT as LIGHTS_AGENT
 from .memory.semantic import fold
 from .night_rules import (
+    CYRILLIC,
     ENTITY_PREFIX,
     KEEP_TAG,
     fold_text,
@@ -85,7 +86,8 @@ _PLAYING = {"playing", "buffering"}
 
 _GOODNIGHT = re.compile(
     r"^(?:(?:hej|ej|ok|okej|hga|brain|asistente)\s+)*"
-    r"(?:laku|lako|lagu)\s+noc(?:\s+(?:hga|svima|brain|asistente|dragi))*$|"
+    r"(?:laku|lako|lagu|lahku)\s+n+o+c+"
+    r"(?:\s+(?:hga|svima|brain|asistente|dragi|idem\s+da\s+spavam))*$|"
     r"^(?:hga\s+)?good\s*night(?:\s+hga)?$"
 )
 _BAD = {"unknown", "unavailable", "none", ""}
@@ -93,7 +95,7 @@ _BAD = {"unknown", "unavailable", "none", ""}
 
 def is_goodnight(text: str) -> bool:
     """Return whether the whole sentence is just "Laku noć" (not a song title)."""
-    flat = re.sub(r"[^\w\s]", " ", fold(text))
+    flat = re.sub(r"[^\w\s]", " ", fold(text.lower().translate(CYRILLIC)))
     return bool(_GOODNIGHT.match(" ".join(flat.split())))
 
 

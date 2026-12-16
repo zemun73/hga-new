@@ -90,9 +90,27 @@ class SpokenRule:
     what: str  # the folded words naming the light(s)
 
 
+# Speech-to-text for Serbian often answers in Cyrillic ("Лаку ноћ").
+_CYR_FROM = "абвгдезијклмнопрстуфхцчш"
+_CYR_TO = "abvgdezijklmnoprstufhccs"
+CYRILLIC = str.maketrans(
+    {
+        **dict(zip(_CYR_FROM, _CYR_TO, strict=True)),
+        "ђ": "dj",
+        "ж": "z",
+        "љ": "lj",
+        "њ": "nj",
+        "ћ": "c",
+        "џ": "dz",
+    }
+)
+
+
 def fold_text(text: str) -> str:
     """Lowercase, strip diacritics (š, č, ć, ž, đ), punctuation to spaces."""
-    low = unicodedata.normalize("NFKD", text.translate(_SPECIAL).lower())
+    low = unicodedata.normalize(
+        "NFKD", text.lower().translate(CYRILLIC).translate(_SPECIAL)
+    )
     plain = "".join(c for c in low if not unicodedata.combining(c))
     return " ".join(re.sub(r"[^a-z0-9\s]", " ", plain).split())
 
