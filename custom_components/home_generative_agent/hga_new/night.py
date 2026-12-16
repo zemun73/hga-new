@@ -20,6 +20,7 @@ repeated "Laku noć" only runs it again, it never extends the end time.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from dataclasses import dataclass, field
@@ -63,6 +64,17 @@ LIVING_ROOM_LIGHTS = (
     "light.svetlo_slika",
 )
 KITCHEN_LIGHTS = (*DEFAULT_BULBS, "light.radno_svetlo_kuhinja")
+# The streamer the amplifier automation watches: only when it goes to "off" does
+# that automation switch the amplifier off (pause and stop leave it on). The
+# amplifier itself is never switched here, only watched.
+STREAMER_MAIN = "media_player.dnevna_soba_kembridz_strimer"
+STREAMER_OTHERS = (
+    "media_player.cambrige_strimer",
+    "media_player.dnevna_soba_cambrige_strimer",
+)
+AMPLIFIER = "switch.pojacalo"
+AMP_WAIT_S = 6.0
+_PLAYING = {"playing", "buffering"}
 
 _GOODNIGHT = re.compile(
     r"^(?:(?:hej|ej|ok|okej|hga|brain|asistente)\s+)*"
@@ -92,6 +104,7 @@ class NightResult:
     already: list[str] = field(default_factory=list)  # nothing to do
     missing: list[str] = field(default_factory=list)  # not in this home
     kept: list[str] = field(default_factory=list)  # left on by the person's rule
+    amplifier: str | None = None  # its state after the streamer went off
     unavailable: list[str] = field(default_factory=list)
     failed: dict[str, str] = field(default_factory=dict)  # entity -> why
     until: str | None = None
@@ -108,6 +121,7 @@ class NightResult:
             "already": list(self.already),
             "missing": list(self.missing),
             "kept": list(self.kept),
+            "amplifier": self.amplifier,
             "unavailable": list(self.unavailable),
             "failed": dict(self.failed),
             "until": self.until,
@@ -227,6 +241,56 @@ class NightMode:
             else:
                 res.failed[eid] = f"{out.outcome.value}: {out.detail}"[:120]
 
+    def _tv(self) -> str | None:
+        """Return the television (device class tv), preferring one that answers."""
+        sets = [
+            s
+            for s in self._hass.states.async_all("media_player")
+            if s.attributes.get("device_class") == "tv"
+        ]
+        sets.sort(key=lambda s: s.state in _BAD)
+        return sets[0].entity_id if sets else None
+
+    async def _media_off(self, res: NightResult) -> None:
+        """Switch the television and the streamer off, then report the amplifier."""
+        tv = self._tv()
+        if tv is not None:
+            state = self._hass.states.get(tv).state  # type: ignore[union-attr]
+            if state == "off":
+                res.already.append(tv)
+            elif state in _BAD:
+                res.unavailable.append(tv)
+            else:
+                await self._send(NIGHT_AGENT, "media_player", "turn_off", [tv], res)
+        # Members of the same streamer that play through Music Assistant are
+        # paused first so the queue does not start it again; unknown or missing
+        # members are skipped without a word.
+        playing = [
+            e
+            for e in STREAMER_OTHERS
+            if (st := self._hass.states.get(e)) is not None and st.state in _PLAYING
+        ]
+        await self._send(NIGHT_AGENT, "media_player", "media_pause", playing, res)
+        main = self._hass.states.get(STREAMER_MAIN)
+        if main is None or main.state in _BAD:
+            return
+        if main.state == "off":
+            res.already.append(STREAMER_MAIN)
+            return
+        await self._send(NIGHT_AGENT, "media_player", "turn_off", [STREAMER_MAIN], res)
+        if STREAMER_MAIN not in res.done:
+            return
+        # The user's automation switches the amplifier off a moment later.
+        waited = 0.0
+        while waited < AMP_WAIT_S:
+            amp = self._hass.states.get(AMPLIFIER)
+            if amp is None or amp.state != "on":
+                break
+            await asyncio.sleep(0.5)
+            waited += 0.5
+        amp = self._hass.states.get(AMPLIFIER)
+        res.amplifier = amp.state if amp is not None else None
+
     def _kept_on(self) -> set[str]:
         """Return the lights a stored rule says to leave on at "Laku noć"."""
         try:
@@ -266,6 +330,7 @@ class NightMode:
                 res.already.append(BEDSIDE_LAMP)
             else:
                 await self._send(NIGHT_AGENT, "switch", "turn_on", lamp, res)
+        await self._media_off(res)
         blocked = res.attempted > 0 and not res.done
         if blocked and not was_on:
             self.state = {}  # nothing could be done: do not claim a night mode
@@ -282,6 +347,23 @@ class NightMode:
         return not blocked, self._say(res, blocked), res
 
     @staticmethod
+    def _media_parts(res: NightResult) -> list[str]:
+        """Return what to say about the television, the streamer and the amplifier."""
+        streamers = (STREAMER_MAIN, *STREAMER_OTHERS)
+        parts = []
+        if any(e.startswith("media_player.") and e not in streamers for e in res.done):
+            parts.append("Televizor je ugašen.")
+        if STREAMER_MAIN in res.done:
+            parts.append("Strimer je ugašen.")
+            if res.amplifier == "off":
+                parts.append("Pojačalo se ugasilo.")
+            elif res.amplifier == "on":
+                parts.append("Pojačalo još svetli, automatika ga nije ugasila.")
+        elif any(e in res.done for e in STREAMER_OTHERS):
+            parts.append("Muzika je pauzirana.")
+        return parts
+
+    @staticmethod
     def _say(res: NightResult, blocked: bool) -> str:  # noqa: FBT001
         if blocked:
             why = "; ".join(f"{k}: {v}" for k, v in list(res.failed.items())[:2])
@@ -296,6 +378,7 @@ class NightMode:
             parts.append(
                 "Ostavio sam upaljeno po tvom pravilu: " + ", ".join(res.kept) + "."
             )
+        parts += NightMode._media_parts(res)
         if BEDSIDE_LAMP in res.done:
             parts.append("Lampa pored kreveta svetli.")
         elif BEDSIDE_LAMP in res.already:
