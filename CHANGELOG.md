@@ -8,6 +8,9 @@ their own. See [RELEASING.md](RELEASING.md).
 ## [Unreleased]
 
 ### Fixed
+- The light engine kept every brightness the person set by hand (about 40 near-identical
+  memories, some contradicting each other). It now keeps the newest three per lamp and time
+  of day; the latest choice still wins, so behaviour does not change, only the clutter.
 - The engines (lights, kitchen, music taste, logic, house knowledge) read their own records
   through `recall`, which counts as a person's use: some light memories showed 9000+ "uses" and
   the recall statistics were meaningless. They now use `recall_quiet`, which reads the same

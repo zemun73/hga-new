@@ -78,6 +78,7 @@ _LEARN_DAYS = 14
 _REJECT_DAYS = 7
 _REJECT_REPEAT = 3
 _DEDUPE_S = 60.0
+_KEEP_BRIGHTNESS = 3  # newest brightness choices kept per lamp and band
 _EVENT_GAP_S = 120.0  # manual changes this close together are one decision
 
 
@@ -598,6 +599,16 @@ class LightEngine:
             data={"ts": now, "pct": pct, "band": b, "lux": lux},
             confidence=0.7,
         )
+        self._prune_brightness(eid, b)
+
+    def _prune_brightness(self, eid: str, b: str) -> None:
+        """Keep only the newest few choices per lamp and band (the last one wins)."""
+        if self.memory is None:
+            return
+        found = self.memory.peek(["light:brightness", f"entity:{eid}", f"band:{b}"])
+        found.sort(key=lambda i: _num(i.data.get("ts")) or 0.0, reverse=True)
+        for old in found[_KEEP_BRIGHTNESS:]:
+            self.memory.forget(old.id)
 
     def _learned_brightness(self) -> dict[str, int]:
         """Return the user's latest chosen percent per band (day, night)."""
