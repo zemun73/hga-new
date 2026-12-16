@@ -1,4 +1,4 @@
-# ruff: noqa: S101
+# ruff: noqa: S101, RUF001
 """Tests for the lights a person asked to keep on at "Laku noć"."""
 
 from __future__ import annotations
@@ -9,6 +9,7 @@ from typing import Any
 import pytest
 
 from custom_components.home_generative_agent.hga_new.night_rules import (
+    fold_text,
     keep_on_entities,
     parse_spoken_rule,
     resolve_lights,

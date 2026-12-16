@@ -1,4 +1,5 @@
 # ruff: noqa: S101, ANN, E501
+# ruff: noqa: RUF001
 """Laku noć: the lights go off, the bedside lamp on, the kitchen has a night mode."""
 
 from __future__ import annotations
