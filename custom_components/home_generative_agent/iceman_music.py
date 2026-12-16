@@ -55,16 +55,14 @@ def async_register_ma_api(hass: HomeAssistant) -> None:
         DOMAIN,
         SERVICE_MA_API,
         _svc,
-        schema=vol.Schema(
-            {vol.Required("command"): str, vol.Optional("args"): dict}
-        ),
+        schema=vol.Schema({vol.Required("command"): str, vol.Optional("args"): dict}),
         supports_response=SupportsResponse.OPTIONAL,
     )
 
 
-def _merge(hass: HomeAssistant, ma_id: str) -> tuple[bool, bool]:
+def _merge(hass: HomeAssistant, ma_id: str, source: Path = _DATA) -> tuple[bool, bool]:
     """Blocking: write changed scripts/automations. Returns (scripts, autos)."""
-    text = _DATA.read_text(encoding="utf-8").replace("__MA_ENTRY__", ma_id)
+    text = source.read_text(encoding="utf-8").replace("__MA_ENTRY__", ma_id)
     data = yaml_util.parse_yaml(text)
 
     spath = Path(hass.config.path("scripts.yaml"))

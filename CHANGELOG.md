@@ -16,7 +16,10 @@ their own. See [RELEASING.md](RELEASING.md).
   `hga_weather_warning` event, and adds the services
   `weather_warnings_refresh` and `weather_warnings_simulate` (test data only).
   When the feed is down the state is "nepoznato", never "no warnings".
-  It sends no notifications and controls no device.
+  The Echo Show 5 announces a new storm or wind warning once, Telegram reports
+  every change, and the script `vremenska_upozorenja_beograd` answers "what is
+  the warning for Beograd" by voice. These install with the integration from
+  `weather/weather.yaml`. See docs/weather-intelligence.md.
 
 
 ### Changed
