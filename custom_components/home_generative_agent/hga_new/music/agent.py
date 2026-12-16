@@ -736,7 +736,7 @@ class MusicAgent:
         )
 
     def _last_from_memory(self) -> MusicItem | None:
-        for m in self._mem._m.recall("", tags=["music", "play"], limit=1):  # noqa: SLF001
+        for m in self._mem._m.recall_quiet("", tags=["music", "play"], limit=1):  # noqa: SLF001
             uri = m.data.get("uri", "")
             if uri and not uri.startswith("heard://"):
                 return MusicItem(

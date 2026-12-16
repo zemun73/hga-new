@@ -484,11 +484,15 @@ class LightEngine:
         if self.memory is None:
             return
         now = self._wall()
-        for item in self.memory.recall(tags=["light", "light:manual_off"], limit=50):
+        for item in self.memory.recall_quiet(
+            tags=["light", "light:manual_off"], limit=50
+        ):
             ts = _num(item.data.get("ts"))
             if ts and now - ts < _REJECT_DAYS * _DAY_S:
                 self._manual_off.append(ts)
-        for item in self.memory.recall(tags=["light", "light:rejected"], limit=50):
+        for item in self.memory.recall_quiet(
+            tags=["light", "light:rejected"], limit=50
+        ):
             ts = _num(item.data.get("ts"))
             if ts and now - ts < _REJECT_DAYS * _DAY_S:
                 self._rejections.append(ts)
@@ -500,7 +504,9 @@ class LightEngine:
         now = self._wall()
         samples = sorted(
             (ts, lux)
-            for item in self.memory.recall(tags=["light", "light:manual_on"], limit=50)
+            for item in self.memory.recall_quiet(
+                tags=["light", "light:manual_on"], limit=50
+            )
             if (ts := _num(item.data.get("ts"))) is not None
             and now - ts < _LEARN_DAYS * _DAY_S
             and (lux := _num(item.data.get("lux"))) is not None
@@ -602,7 +608,7 @@ class LightEngine:
         items = sorted(
             (
                 (ts, item)
-                for item in self.memory.recall(
+                for item in self.memory.recall_quiet(
                     tags=["light", "light:brightness"], limit=50
                 )
                 if (ts := _num(item.data.get("ts"))) is not None

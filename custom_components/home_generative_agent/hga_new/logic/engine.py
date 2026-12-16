@@ -617,7 +617,7 @@ class LogicEngine:
             return []
         return [
             {"source": m.source, "created": m.created, **m.data}
-            for m in self.memory.recall("", tags=["logic", "proposal"], limit=50)
+            for m in self.memory.recall_quiet("", tags=["logic", "proposal"], limit=50)
         ]
 
     # -- reporting -----------------------------------------------------------------

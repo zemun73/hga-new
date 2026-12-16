@@ -8,6 +8,10 @@ their own. See [RELEASING.md](RELEASING.md).
 ## [Unreleased]
 
 ### Fixed
+- The engines (lights, kitchen, music taste, logic, house knowledge) read their own records
+  through `recall`, which counts as a person's use: some light memories showed 9000+ "uses" and
+  the recall statistics were meaningless. They now use `recall_quiet`, which reads the same
+  records without counting a use. What the person asks for still counts.
 - "Laku noć" mis-heard by the Echo's speech-to-text as a translation ("Bona nit", "Buenas noches",
   "Buna noapte", "Gute Nacht", "Dobranoc") now starts the night mode as well.
 - `hga_night status` now lists the last sentences that reached the brain (kept in memory only,

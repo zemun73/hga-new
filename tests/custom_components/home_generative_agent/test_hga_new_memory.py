@@ -122,3 +122,16 @@ def test_a_rule_the_person_stated_outlives_learned_notes_when_full() -> None:
 
     assert m.get(rule.id) is not None
     assert m.counts()["preference"] == 3
+
+
+def test_recall_quiet_does_not_count_as_use() -> None:
+    store = MemoryStore(None)
+    item = store.remember(
+        "preference", "Lampa 1 svetli 30%", source="light engine", tags=["light"]
+    )
+    before = (item.uses, item.last_used, dict(store.stats))
+    found = store.recall_quiet("", tags=["light"], limit=5)
+    assert [i.id for i in found] == [item.id]
+    assert (item.uses, item.last_used, dict(store.stats)) == before
+    store.recall("lampa", limit=5)
+    assert item.uses == before[0] + 1

@@ -607,17 +607,21 @@ class KitchenLightEngine:
         if self.memory is None:
             return
         now = self._wall()
-        for item in self.memory.recall(tags=["kitchen", "kitchen:rejected"], limit=50):
+        for item in self.memory.recall_quiet(
+            tags=["kitchen", "kitchen:rejected"], limit=50
+        ):
             ts = _num(item.data.get("ts"))
             if ts and now - ts < _REJECT_DAYS * 86400:
                 self._rejections.append(ts)
-        for item in self.memory.recall(
+        for item in self.memory.recall_quiet(
             tags=["kitchen", "kitchen:manual_change"], limit=50
         ):
             ts = _num(item.data.get("ts"))
             if ts and item.data.get("state") == "off":
                 self._manual_off_at = max(self._manual_off_at or 0.0, ts)
-        for item in self.memory.recall(tags=["kitchen", "kitchen:look"], limit=100):
+        for item in self.memory.recall_quiet(
+            tags=["kitchen", "kitchen:look"], limit=100
+        ):
             ts = _num(item.data.get("ts"))
             pct = _num(item.data.get("brightness"))
             if ts and pct is not None and now - ts < _LEARN_DAYS * 86400:

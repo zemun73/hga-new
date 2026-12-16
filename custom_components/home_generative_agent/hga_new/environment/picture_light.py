@@ -308,7 +308,7 @@ class PictureLightEngine:
     def _load_memory(self) -> None:
         if self.memory is None:
             return
-        for item in self.memory.recall(
+        for item in self.memory.recall_quiet(
             tags=["picture", "picture:manual_change"], limit=20
         ):
             ts = _num(item.data.get("ts"))

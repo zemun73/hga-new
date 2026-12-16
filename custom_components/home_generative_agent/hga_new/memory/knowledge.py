@@ -77,14 +77,16 @@ class HouseKnowledge:
 
     def room_of(self, entity_id: str) -> str | None:
         """Return the room an entity is in, if known."""
-        for m in self._m.recall("", tags=["house", "room"], limit=200):
+        for m in self._m.recall_quiet("", tags=["house", "room"], limit=200):
             if entity_id in m.data.get("entities", []):
                 return str(m.data["area"])
         return None
 
     def entities_in(self, room: str) -> list[str]:
         """Return the entities of a room (case-insensitive name)."""
-        for m in self._m.recall("", tags=["house", f"room:{room.lower()}"], limit=5):
+        for m in self._m.recall_quiet(
+            "", tags=["house", f"room:{room.lower()}"], limit=5
+        ):
             return list(m.data.get("entities", []))
         return []
 
@@ -92,7 +94,7 @@ class HouseKnowledge:
         """Return the relations an entity takes part in."""
         return [
             {"from": m.data["from"], "to": m.data["to"], "role": m.data["role"]}
-            for m in self._m.recall(
+            for m in self._m.recall_quiet(
                 "", tags=["house", "relation", f"entity:{entity_id}"], limit=50
             )
         ]

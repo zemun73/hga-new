@@ -41,7 +41,7 @@ class Grounding:
         """Return (typical hour, how many times) of manual ``on``/``off``."""
         if self._mem is None:
             return None
-        items = self._mem.recall(
+        items = self._mem.recall_quiet(
             "", tags=["light", f"light:manual_{action}"], limit=200
         )
         hours: list[int] = []

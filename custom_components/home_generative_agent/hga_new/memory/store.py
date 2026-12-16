@@ -191,21 +191,14 @@ class MemoryStore:
         """Return one memory by id."""
         return self._items.get(memory_id)
 
-    def recall(
+    def _rank(
         self,
-        query: str = "",
-        *,
-        kind: str | None = None,
-        tags: list[str] | None = None,
-        limit: int = 10,
+        query: str,
+        kind: str | None,
+        tags: list[str] | None,
+        limit: int,
     ) -> list[MemoryItem]:
-        """
-        Return the most relevant memories, best first.
-
-        Relevance is word overlap with the text and tags, plus confidence and
-        a small bonus for use and recency of use. Recalled memories count as
-        used, which keeps useful ones from fading.
-        """
+        """Return the best matches, without counting them as used."""
         want = _words(query)
         need = {t.lower() for t in (tags or [])}
         scored: list[tuple[float, MemoryItem]] = []
@@ -224,7 +217,25 @@ class MemoryStore:
             score = overlap + near + item.confidence + min(item.uses, 10) * 0.05
             scored.append((score, item))
         scored.sort(key=lambda p: (p[0], p[1].created), reverse=True)
-        out = [item for _, item in scored[:limit]]
+        return [item for _, item in scored[:limit]]
+
+    def recall(
+        self,
+        query: str = "",
+        *,
+        kind: str | None = None,
+        tags: list[str] | None = None,
+        limit: int = 10,
+    ) -> list[MemoryItem]:
+        """
+        Return the most relevant memories, best first.
+
+        Relevance is word overlap with the text and tags, plus confidence and
+        a small bonus for use and recency of use. Recalled memories count as
+        used, which keeps useful ones from fading. Use ``recall_quiet`` for an
+        engine's own bookkeeping: that is not the person's use of a memory.
+        """
+        out = self._rank(query, kind, tags, limit)
         self.stats["recalls"] += 1
         self.stats["hits"] += bool(out)
         now = utcnow().isoformat()
@@ -234,6 +245,23 @@ class MemoryStore:
         if out:
             self._save()
         return out
+
+    def recall_quiet(
+        self,
+        query: str = "",
+        *,
+        kind: str | None = None,
+        tags: list[str] | None = None,
+        limit: int = 10,
+    ) -> list[MemoryItem]:
+        """
+        Return the same matches as ``recall`` without counting any as used.
+
+        For the engines that read their own records every cycle (lights,
+        kitchen, music taste, logic): counting those made ``uses`` climb into
+        the thousands and the recall statistics meaningless.
+        """
+        return self._rank(query, kind, tags, limit)
 
     def peek(self, tags: list[str] | None = None) -> list[MemoryItem]:
         """Return the memories that carry every tag, without counting a use."""

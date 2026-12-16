@@ -100,7 +100,7 @@ class MusicMemory:
             key=key,
         )
         # a liking cancels an earlier dislike of the same thing
-        for old in self._m.recall("", tags=["music", "dislike"], limit=200):
+        for old in self._m.recall_quiet("", tags=["music", "dislike"], limit=200):
             if (
                 old.data.get("name") == item.name
                 and old.data.get("artist") == item.artist
@@ -124,7 +124,7 @@ class MusicMemory:
             confidence=0.95,
             key=key,
         )
-        for old in self._m.recall("", tags=["music", "like"], limit=200):
+        for old in self._m.recall_quiet("", tags=["music", "like"], limit=200):
             if (
                 old.data.get("name") == item.name
                 and old.data.get("artist") == item.artist
@@ -164,7 +164,7 @@ class MusicMemory:
     def _maybe_assume_liking(self, artist: str) -> None:
         plays = [
             m
-            for m in self._m.recall(
+            for m in self._m.recall_quiet(
                 "", tags=["music", "play", f"artist:{fold(artist)}"], limit=200
             )
             if m.data.get("full")
@@ -183,7 +183,7 @@ class MusicMemory:
     # -- reading -----------------------------------------------------------
 
     def _tagged(self, *tags: str) -> list:
-        return self._m.recall("", tags=["music", *tags], limit=500)
+        return self._m.recall_quiet("", tags=["music", *tags], limit=500)
 
     def blocked(self) -> tuple[set[str], set[str]]:
         """Return (artists, style words) the user never wants suggested."""

@@ -432,7 +432,7 @@ class EnvironmentEngine:
         for action, result in self._actions(d):
             if result in (None, "recommended", "waiting"):
                 continue
-            past = self.memory.recall(
+            past = self.memory.recall_quiet(
                 action,
                 kind="episodic",
                 tags=["environment", f"action:{action}"],
