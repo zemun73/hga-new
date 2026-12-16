@@ -976,3 +976,41 @@ ma_api:
       required: false
       selector:
         object:
+
+weather_warnings_refresh:
+  name: Weather warnings refresh
+  description: >-
+    Fetches the MeteoAlarm feed now and updates sensor.hga_upozorenje_rs003
+    (Beograd) and sensor.hga_meteoalarm_izvor. Read-only: it controls no
+    device. Returns a short summary.
+
+weather_warnings_simulate:
+  name: Weather warnings simulate
+  description: >-
+    Runs the parser and decision engine on supplied test data (a MeteoAlarm
+    style feed). It never touches entities, memory or notifications, so it is
+    safe for testing scenarios.
+  fields:
+    feed:
+      required: true
+      selector:
+        object:
+    now:
+      required: false
+      example: "2026-12-16T23:00:00+01:00"
+      selector:
+        text:
+    memory:
+      required: false
+      selector:
+        object:
+    emma_id:
+      required: false
+      example: RS003
+      selector:
+        text:
+    region_name:
+      required: false
+      example: Beograd
+      selector:
+        text:

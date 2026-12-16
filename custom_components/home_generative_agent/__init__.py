@@ -5095,6 +5095,12 @@ async def async_setup_entry(hass: HomeAssistant, entry: HGAConfigEntry) -> bool:
         hass, _iceman_install(hass), "hga_iceman_music_install"
     )
 
+    from .weather_intel import async_start_weather  # noqa: PLC0415
+
+    entry.async_create_background_task(
+        hass, async_start_weather(hass, entry), "hga_weather_start"
+    )
+
     # Describe only the Ollama servers a chain uses and that answered: with a
     # cloud primary and an Ollama fallback, the category URLs are an unused
     # localhost default.

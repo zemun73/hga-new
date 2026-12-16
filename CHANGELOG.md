@@ -7,6 +7,18 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### Added
+- Weather intelligence, phase 1 (collector, parser, decision engine): reads the
+  public MeteoAlarm feed for Serbia every 5 minutes, keeps every warning for
+  region RS003 (Beograd) rather than only the most severe, and tracks new,
+  escalated, extended, cancelled and ended warnings. Publishes
+  `sensor.hga_upozorenje_rs003` and `sensor.hga_meteoalarm_izvor`, fires the
+  `hga_weather_warning` event, and adds the services
+  `weather_warnings_refresh` and `weather_warnings_simulate` (test data only).
+  When the feed is down the state is "nepoznato", never "no warnings".
+  It sends no notifications and controls no device.
+
+
 ### Changed
 
 - HGA NEW .99: the picture light no longer burns all day: from 07:00 until one hour before sunset it switches off when the living room sensor stays above 40 lx for five minutes.
