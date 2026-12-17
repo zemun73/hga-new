@@ -24,7 +24,7 @@ their own. See [RELEASING.md](RELEASING.md).
   switched off. What ICEMAN sends to a free provider goes to it, and its free tier may keep it.
 
 ### Changed
-- Music: while a music player plays and the television is on, the television is muted; when the music has stopped for 20 seconds its sound comes back (only if we muted it and nobody touched it meanwhile), and the volume is checked after.
+- Music: while a music player plays and the television is on, the television is muted; when the music has stopped for 3 seconds its sound comes back (only if we muted it and nobody touched it meanwhile), and the volume is checked after.
 - HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed

@@ -35,7 +35,7 @@ LOGGER = logging.getLogger(__name__)
 
 BUDGET_POOL = "tv-mute"  # its own hourly budget (set in the runtime)
 BUDGET_POOL_LIMIT = 20
-BACK_AFTER_S = 20.0  # no music for this long: the television gets its sound back
+BACK_AFTER_S = 3.0  # no music for this long (skips the gap between songs)
 VERIFY_WAIT_S = 1.5
 VOLUME_TOLERANCE = 0.015
 _TV_ON = "on"  # the working set; the idle duplicates in Home Assistant are left alone
