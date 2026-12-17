@@ -102,7 +102,7 @@ from .environment.lights import (
 )
 from .environment.lights import LightEngine
 from .environment.picture_light import PictureLightEngine
-from .environment.policy import RULES_SOURCE, AirPolicy, air_label_sr
+from .environment.policy import RULES_SOURCE, AirPolicy
 from .gateway import AgentRegistry, AuditLog, ToolGateway, ToolPolicy
 from .grounding import Grounding
 from .ha_adapter import HomeAssistantAdapter
@@ -177,6 +177,7 @@ from .report import (
 )
 from .scenes import DEFAULT_SCENE_LAMPS, SceneManager, lamp_candidates
 from .situation import SituationAgent
+from .speech_sr import air_sentence
 from .spots import SpotsAgent
 from .tasks import Incident, IncidentManager, Task, TaskEngine
 from .telegram import EVENTS as TELEGRAM_EVENTS
@@ -1317,30 +1318,16 @@ def _start_orchestrator(  # noqa: PLR0915
         )
     )
 
-    async def run_air(_: str) -> BrainReply:
+    async def run_air(text: str) -> BrainReply:
         env = runtime.environment
         last = env.last if env else None
         if last is None:
             return BrainReply(
                 handled=True, text="Još nemam očitavanje vazduha.", ok=False
             )
-        parts = [
-            f"PM2.5 {last.pm25:g}" if last.pm25 is not None else None,
-            f"temperatura {last.temperature:g} °C"
-            if last.temperature is not None
-            else None,
-            f"vlažnost {last.humidity:g} %" if last.humidity is not None else None,
-            f"prečišćivač {last.purifier_pct} %"
-            if last.purifier_pct is not None
-            else None,
-        ]
-        if last.outdoor_pm25 is not None:
-            parts.append(f"napolju PM2.5 {last.outdoor_pm25:.0f}")
-        text = (
-            ", ".join(p for p in parts if p)
-            + f". Vazduh unutra je {air_label_sr(last.air)}."
+        return BrainReply(
+            handled=True, text=air_sentence(last, text), data=last.as_dict()
         )
-        return BrainReply(handled=True, text=text, data=last.as_dict())
 
     orch.register(
         AgentSpec(
