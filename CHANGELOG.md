@@ -7,6 +7,14 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### Added
+- HGA NEW can use free-tier reserves when OpenCode's models fail or run out: Gemini, Groq and
+  OpenRouter (its free `:free` models are found automatically). Each is optional and off until
+  its API key is entered in the HGA NEW settings (empty keeps the stored key, `-` removes it).
+  OpenCode stays first; a reserve answers only after it fails over. At startup each provider's
+  own model list is checked and a configured model it no longer lists is switched off. What
+  ICEMAN sends to a reserve goes to that provider, whose free tier may keep it.
+
 ### Fixed
 - The light engine kept every brightness the person set by hand (about 40 near-identical
   memories, some contradicting each other). It now keeps the newest three per lamp and time

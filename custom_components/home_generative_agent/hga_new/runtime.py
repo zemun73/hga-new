@@ -83,6 +83,7 @@ from .config import (
     STATE_STORAGE_KEY,
     STATE_STORAGE_VERSION,
     SUBENTRY_TYPE_HGA_NEW,
+    reserve_keys,
 )
 from .environment import EnvEntities, EnvironmentEngine
 from .environment.hallway import HallwayLightEngine
@@ -128,8 +129,15 @@ from .memory import (
     suggestion_key,
     write_backup,
 )
-from .model_router import AiohttpTransport, ModelRouter, ProviderError, QuotaTracker
+from .model_router import (
+    AiohttpTransport,
+    ModelRouter,
+    OpenAICompatibleAdapter,
+    ProviderError,
+    QuotaTracker,
+)
 from .model_router.defaults import build_specs
+from .model_router.discovery import discover_reserve_models
 from .model_router.router import ModelSpec, TaskProfile
 from .music.adapter import MusicAssistantAdapter, MusicAssistantError
 from .music.agent import MusicAgent
@@ -387,7 +395,7 @@ def find_subentry(entry: ConfigEntry) -> ConfigSubentry | None:
 
 
 def model_specs(data: dict[str, Any]) -> list[ModelSpec]:
-    """Primary and fallback OpenCode models from the subentry."""
+    """Primary and fallback OpenCode models, plus the reserves that have a key."""
     primary = str(data.get(CONF_PRIMARY_MODEL) or DEFAULT_PRIMARY_MODEL).strip()
     # A missing key means the default; a key left empty means no fallback.
     fallback = str(data.get(CONF_FALLBACK_MODEL, DEFAULT_FALLBACK_MODEL) or "").strip()
@@ -396,10 +404,14 @@ def model_specs(data: dict[str, Any]) -> list[ModelSpec]:
     ]
     if fallback and fallback != primary:
         overrides.append({"provider": "opencode", "model": fallback, "priority": 1})
-    specs = build_specs({"opencode"}, overrides)
+    reserves = set(reserve_keys(data))
+    specs = build_specs({"opencode", *reserves}, overrides, reserve_providers=reserves)
     wanted = {primary, fallback} - {""}
     out = []
     for spec in specs:
+        if spec.provider != "opencode":
+            out.append(spec)  # a reserve: listed only when its key is set
+            continue
         if spec.model not in wanted:
             continue
         if spec.model not in {DEFAULT_PRIMARY_MODEL, DEFAULT_FALLBACK_MODEL}:
@@ -473,7 +485,14 @@ async def async_setup_hga_new(  # noqa: PLR0915
 
     transport = AiohttpTransport(async_get_clientsession(hass))
     client = OpenCodeClient(url, password, transport)
-    router = ModelRouter({"opencode": client}, model_specs(data), QuotaTracker())
+    adapters: dict[str, Any] = {"opencode": client}
+    for provider, key in reserve_keys(data).items():
+        adapters[provider] = OpenAICompatibleAdapter(provider, key, transport)
+    router = ModelRouter(adapters, model_specs(data), QuotaTracker())
+    if len(adapters) > 1:
+        entry.async_create_background_task(
+            hass, discover_reserve_models(router, adapters), "hga_new_reserve_models"
+        )
     audit = AuditLog(hass)
     entry.async_on_unload(install_log_redaction())
     await audit.async_load()

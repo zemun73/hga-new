@@ -24,6 +24,7 @@ from homeassistant.helpers.selector import (
 )
 
 from ..hga_new.config import (  # noqa: TID252
+    CLEAR_KEY_MARK,
     CONF_FALLBACK_MODEL,
     CONF_MAX_ACTIONS_PER_HOUR,
     CONF_OPENCODE_PASSWORD,
@@ -35,6 +36,7 @@ from ..hga_new.config import (  # noqa: TID252
     DEFAULT_PRIMARY_MODEL,
     ENV_FIELDS,
     MAX_ACTIONS_PER_HOUR_LIMIT,
+    RESERVE_KEY_FIELDS,
     SUBENTRY_TYPE_HGA_NEW,
 )
 from ..hga_new.iceman import OpenCodeClient  # noqa: TID252
@@ -86,6 +88,12 @@ def _schema(defaults: dict[str, Any], *, has_password: bool) -> vol.Schema:
                 CONF_FALLBACK_MODEL,
                 default=defaults.get(CONF_FALLBACK_MODEL, DEFAULT_FALLBACK_MODEL),
             ): TextSelector(),
+            **{
+                vol.Optional(conf_key): TextSelector(
+                    TextSelectorConfig(type=TextSelectorType.PASSWORD)
+                )
+                for conf_key in RESERVE_KEY_FIELDS.values()
+            },
             vol.Required(
                 CONF_MAX_ACTIONS_PER_HOUR,
                 default=defaults.get(
@@ -108,6 +116,21 @@ def _schema(defaults: dict[str, Any], *, has_password: bool) -> vol.Schema:
             vol.Optional(CONF_SKIP_CONNECTION_TEST, default=False): BooleanSelector(),
         }
     )
+
+
+def _merge_reserve_keys(
+    data: dict[str, Any], user_input: dict[str, Any], stored: dict[str, Any]
+) -> None:
+    """Typed key replaces, empty keeps the stored one, "-" removes it."""
+    for conf_key in RESERVE_KEY_FIELDS.values():
+        typed = str(user_input.get(conf_key) or "").strip()
+        data.pop(conf_key, None)
+        if typed == CLEAR_KEY_MARK:
+            continue
+        if typed:
+            data[conf_key] = typed
+        elif stored.get(conf_key):
+            data[conf_key] = stored[conf_key]
 
 
 class HgaNewSubentryFlow(ConfigSubentryFlow):
@@ -153,6 +176,7 @@ class HgaNewSubentryFlow(ConfigSubentryFlow):
             data[CONF_MAX_ACTIONS_PER_HOUR] = int(data[CONF_MAX_ACTIONS_PER_HOUR])
             if not user_input.get(CONF_OPENCODE_PASSWORD):
                 data[CONF_OPENCODE_PASSWORD] = stored.get(CONF_OPENCODE_PASSWORD, "")
+            _merge_reserve_keys(data, user_input, stored)
             skip = bool(data.pop(CONF_SKIP_CONNECTION_TEST, False))
             if not data[CONF_OPENCODE_URL].startswith(("http://", "https://")):
                 errors[CONF_OPENCODE_URL] = "invalid_url"
@@ -169,6 +193,8 @@ class HgaNewSubentryFlow(ConfigSubentryFlow):
                 )
         defaults = {**stored, **(user_input or {})}
         defaults.pop(CONF_OPENCODE_PASSWORD, None)  # never echo the password
+        for conf_key in RESERVE_KEY_FIELDS.values():
+            defaults.pop(conf_key, None)  # nor any reserve key
         return self.async_show_form(
             step_id="reconfigure" if current is not None else "user",
             data_schema=_schema(defaults, has_password=bool(stored)),

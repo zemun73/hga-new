@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 SUBENTRY_TYPE_HGA_NEW = "hga_new"
 
 CONF_OPENCODE_URL = "opencode_url"
@@ -10,6 +12,29 @@ CONF_PRIMARY_MODEL = "primary_model"
 CONF_FALLBACK_MODEL = "fallback_model"
 CONF_MAX_ACTIONS_PER_HOUR = "max_actions_per_hour"
 CONF_SKIP_CONNECTION_TEST = "skip_connection_test"
+
+# Optional free-tier reserves: a provider is routed only when its key is set.
+CONF_RESERVE_GEMINI_KEY = "reserve_gemini_key"
+CONF_RESERVE_GROQ_KEY = "reserve_groq_key"
+CONF_RESERVE_OPENROUTER_KEY = "reserve_openrouter_key"
+RESERVE_KEY_FIELDS: dict[str, str] = {
+    "gemini": CONF_RESERVE_GEMINI_KEY,
+    "groq": CONF_RESERVE_GROQ_KEY,
+    "openrouter": CONF_RESERVE_OPENROUTER_KEY,
+}
+# Typed into a key field when reconfiguring: removes the stored key.
+CLEAR_KEY_MARK = "-"
+
+
+def reserve_keys(data: dict[str, Any]) -> dict[str, str]:
+    """Return the free-tier reserve providers that have a key, with the key."""
+    out: dict[str, str] = {}
+    for provider, conf_key in RESERVE_KEY_FIELDS.items():
+        key = str(data.get(conf_key) or "").strip()
+        if key and key != CLEAR_KEY_MARK:
+            out[provider] = key
+    return out
+
 
 DEFAULT_PRIMARY_MODEL = "iceman-free"
 DEFAULT_FALLBACK_MODEL = "big-pickle"
