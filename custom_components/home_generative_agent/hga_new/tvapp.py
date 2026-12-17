@@ -113,6 +113,12 @@ def tv_host(hass: HomeAssistant) -> str | None:
     return None
 
 
+def asks_for_tv_app(text: str) -> bool:
+    """Return whether the sentence asks to start a known TV app ("pusti Netflix")."""
+    t = fold(text)
+    return bool(_VERB.search(t)) and _app_in(t) is not None and not _MUSIC.search(t)
+
+
 class TvAppAgent:
     """Starts an app on the television when asked ("pusti Netflix")."""
 
@@ -122,8 +128,7 @@ class TvAppAgent:
 
     def wants(self, text: str) -> bool:
         """Return whether the sentence asks to start a known TV app."""
-        t = fold(text)
-        return bool(_VERB.search(t)) and _app_in(t) is not None and not _MUSIC.search(t)
+        return asks_for_tv_app(text)
 
     async def run(self, text: str) -> BrainReply:
         """Start the app and say what happened, in one short sentence."""

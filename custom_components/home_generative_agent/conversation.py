@@ -662,7 +662,10 @@ def _music_play_for_llm(text: str) -> bool:
     try:
         from .hga_new.music.intent import parse  # noqa: PLC0415
         from .hga_new.music.models import fold  # noqa: PLC0415
+        from .hga_new.tvapp import asks_for_tv_app  # noqa: PLC0415
 
+        if asks_for_tv_app(text):
+            return False  # "pusti Netflix" is the television, not music
         folded = fold(text)
         if any(w in folded for w in ("sledec", "prethodn", "ponovo", "opet")):
             return False
