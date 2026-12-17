@@ -112,6 +112,9 @@ from .iceman import IcemanAgent, IcemanResult, IcemanTask, OpenCodeClient
 from .iceman.probe import PROBE_MAX_MODELS, probe_models
 from .insight import Insight
 from .intent import IntentGuess
+from .lightcmd import BUDGET_POOL as VOICE_LIGHT_POOL
+from .lightcmd import BUDGET_POOL_LIMIT as VOICE_LIGHT_POOL_LIMIT
+from .lightcmd import LightCommandAgent
 from .logfilter import install_log_redaction
 from .logic import LogicEngine, automations_for
 from .logic.climate import CLIMATE, INDOOR, ClimateShadow, seed_climate_knowledge
@@ -535,6 +538,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
             BUDGET_POOL: BUDGET_POOL_LIMIT,
             LIGHT_BUDGET_POOL: LIGHT_BUDGET_POOL_LIMIT,
             REPORT_BUDGET_POOL: REPORT_POOL_LIMIT,
+            VOICE_LIGHT_POOL: VOICE_LIGHT_POOL_LIMIT,
         },
     )
     if saved.get("killed"):
@@ -1401,6 +1405,19 @@ def _start_orchestrator(  # noqa: PLR0915
             "kitchen": runtime.kitchen,
         }.get(name)
         return engine.last if engine else None
+
+    light_cmd = LightCommandAgent(hass, runtime.gateway)
+    orch.register(
+        AgentSpec(
+            "light_command",
+            PermissionLevel.CONTROLLED_EXECUTION,
+            "Spoken light commands (kitchen, work light, lamps, picture light) done "
+            "at once through the Tool Gateway, without a model.",
+            light_cmd.wants,
+            light_cmd.run,
+            priority=22,
+        )
+    )
 
     spots = SpotsAgent(_spot)
     orch.register(

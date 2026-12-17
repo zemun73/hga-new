@@ -23,6 +23,9 @@ their own. See [RELEASING.md](RELEASING.md).
   startup each provider's own model list is checked and a configured model it no longer lists is
   switched off. What ICEMAN sends to a free provider goes to it, and its free tier may keep it.
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 - Voice: the answers now know the weekday (the model used to guess it, e.g. "sreda" on a Thursday), and the
   air answer speaks Serbian ("opasan" instead of "hazardous") and includes the outdoor PM2.5.
@@ -68,6 +71,9 @@ their own. See [RELEASING.md](RELEASING.md).
 - HGA NEW .99: the picture light no longer burns all day: from 07:00 until one hour before sunset it switches off when the living room sensor stays above 40 lx for five minutes.
 - HGA NEW .98: between 07:00 and 18:00 the kitchen light now switches off when daylight is enough (the sensor stays above 150 lx plus the bulbs' own share for two minutes). It still switches on below 150 lx.
 - HGA NEW .96: a scene for the living room (relaxing, film, dinner) now includes the kitchen lights, because the two are one room.
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -175,6 +181,9 @@ their own. See [RELEASING.md](RELEASING.md).
 - HGA NEW climate fan speed: while heating, the brain picks the LG fan speed from how far the room is below the setpoint (high, medium, or auto when close or when nobody is home), through the Gateway and verified, at most every 10 minutes. Only the speeds of the user's old script are allowed (medium, high, auto); the script itself can be retired.
 - HGA NEW kitchen light: the brain runs the four kitchen WiZ bulbs as one group (on, off, brightness and colour temperature) from presence, light level and time of day, with soft dimming after leaving and learned look per time of day. The Gateway has a narrow exception for exactly these bulbs and only for the `lights` agent; every other WiZ stays protected. The brain only acts when all four `hga_preuzima_light_*` flags are on, so the old kitchen automation (which skips owned bulbs) steps aside by itself. New `sensor.hga_new_kitchen_light`. The kitchen engine waits for Home Assistant to finish starting when the WiZ bulbs have not loaded yet.
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 - HGA NEW lights: switching several lamps on at once counts as one manual decision when learning the dark threshold (it was counted once per lamp, so a single visit moved the threshold).
 
@@ -198,6 +207,9 @@ their own. See [RELEASING.md](RELEASING.md).
 
 - **Lowering Sentinel's autonomy level now stops automatic actions until you turn them back on** ([#789](https://github.com/goruck/home-generative-agent/issues/789)). With a configured level of 2 or 3, `sentinel_set_autonomy_level` with a level under 2 was a stop that ended by itself: after the override's duration, or a restart, the configured level was back in force. Automatic actions are not available yet, so nothing ran, but the stop has to hold before they are. It now outlives the lowered level and a restart. Alerts return when the lowered level ends; actions resume only when you set level 2 or 3 with the service again, or change the configured level. With the level-increase PIN on, that call needs the PIN. The service's response and a new `sensor.sentinel_health` attribute, `automatic_actions_stopped`, say whether they are stopped, and the call fails with an error when the stop could not be saved.
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Discovery proposals now work for motion and environmental sensors named in your own language** ([#961](https://github.com/goruck/home-generative-agent/issues/961), [#962](https://github.com/goruck/home-generative-agent/issues/962)). Sentinel recognized these sensors by English words in the entity ID, so a proposal about `binary_sensor.chodba` (a hallway motion sensor) could not be approved ("missing required entities"), and one about `sensor.podkrovi_teplota` (an attic temperature) was refused as unsupported when its text was not in English either. Discovery now records what Home Assistant reports each cited sensor to be (its device class), and approval, duplicate detection and the proposals card read that along with the name. This covers motion sensors (device class `motion`) and temperature, humidity, pressure, CO2, CO, particulates, air quality, moisture and light sensors. A motion proposal still needs the word "motion" in its text, and a threshold is still read from English wording ("below 5"); without one, an environmental proposal becomes an unusual-value rule. The device class is recorded only when it is what makes a proposal approvable: a proposal that already works without it is not changed in any way, and an environmental proposal is helped only when the environmental sensors are all it cites: one that also cites anything else (a battery or power sensor, an alarm, a motion sensor, an entity given only by position) is handled as before. Proposals already on the card were stored without the device class and stay as they are; a later discovery run can propose the same idea again in a form that can be approved. A sensor with no device class set is still judged by its name.
@@ -213,6 +225,9 @@ their own. See [RELEASING.md](RELEASING.md).
 - **Sentinel alerts held in a burst batch no longer go to another area's phone.** With per-area notify routing (`sentinel_area_notify_map`), alerts held back when several came at once were sent together to the first held alert's recipient, so another area's recipient never got theirs. A push for a different recipient is now sent at once instead of joining the batch.
 
 ## [3.46.1] - 2026-12-06
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -241,6 +256,9 @@ their own. See [RELEASING.md](RELEASING.md).
 - **A spoken "No" to "Anything else?" is answered at once** ([#954](https://github.com/goruck/home-generative-agent/issues/954)). When the agent's last reply on a voice satellite ended by asking whether there is more to do ("Is there anything else I can help with?") and the whole answer is a decline ("No", "No thanks", "Nope", "Not now"), the agent says "OK." without a model call and without the spoken acknowledgement, and the satellite stops listening. Before, that "No" waited for a full model reply. The exchange is saved in the conversation. A "No" to any other question still goes to the model, because there it can be an instruction ("Should I leave it open?") or an answer a task is waiting for; so does anything more than a decline ("No, the kitchen one"), a "No" while an action waits for the Critical Action PIN, and a typed chat. Works for English, Czech, Russian and Turkish, by the pipeline's language.
 - **Only an administrator can enroll a face.** Recognition trusts every enrolled face (Sentinel's unknown-person rules, the recognized-people sensors), but any Home Assistant user could enroll one, so a household member or a leaked token could add their face under a resident's name and be "recognized" from then on. The enroll card and the `enroll_person` action now refuse a non-admin user with "Only an administrator can enroll a face." (the card says so before any files are picked, and the endpoint answers HTTP 403). An automation started by a trigger runs with no user and can still call the action, as with Home Assistant's own admin-only actions: only an admin can write an automation.
 - **Dashboard cards load automatically.** The enroll and proposals cards no longer need a manual entry under **Settings → Dashboards → Resources**: add the card to a dashboard directly. If you added an `/hga-card/...` or `/hga-enroll-card/...` entry under **Settings → Dashboards → Resources**, remove it after updating: a cached copy of the old file can otherwise load first and bring back the old card. The cards load when Home Assistant starts, whether or not the integration's own setup succeeds. With the database or a model provider unreachable they cannot do their work, but each card now shows and, when used, says that the integration is not loaded, where the dashboard used to show "Custom element doesn't exist".
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -315,6 +333,9 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [3.45.1] - 2026-11-08
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Claude Opus 4.7 works with Thinking on** ([#932](https://github.com/goruck/home-generative-agent/issues/932)). Claude Opus 4.7 is offered for every Anthropic feature, but it no longer accepts the extended-thinking request HGA sent (`budget_tokens`), so with **Thinking** on every request to it failed. It now gets adaptive thinking (`{"type": "adaptive"}`) with an effort level read from the thinking budget (up to 2048 `low`, up to 8192 `medium`, otherwise `high`). Opus 4.7 also rejects `temperature`, `top_p` and `top_k` on any API version, so they are no longer sent to it, with older `anthropic` SDKs too (Home Assistant before 2026.11). The same applies to later Claude models. Sonnet 4.6 and Haiku 4.5 keep extended thinking with a budget.
@@ -335,6 +356,9 @@ their own. See [RELEASING.md](RELEASING.md).
   - Levels 2 and 3 are reserved for automatic actions, which are not available yet ([#789](https://github.com/goruck/home-generative-agent/issues/789)), and now notify exactly like level 1. Before, they could drop a finding whose device was unavailable. The docs described them as acting on their own, which no setup could do, and now say so.
   - A level an older install stored in its main options is kept on upgrade, and shown in the form.
   - When automatic actions arrive, Sentinel will never run a critical action on its own, whatever is allowed: any lock action other than locking, an alarm panel, cover, valve, siren or button action, any `homeassistant.*` call, the relay under a switch-as-cover, valve, siren or lock or a template cover or lock as far as it can be read (and no action at all while one of those cannot be read), anything a Critical Action PIN rule covers (reaching entities by device class, name and group, as the PIN gate does since v3.44.3), or anything that starts a script, scene or automation. That guard is already in place, and automatic actions stay off even if an older setting enabled them.
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -391,6 +415,9 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [3.44.10] - 2026-10-22
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **The Critical Action PIN is now asked for a service call however the tool names the service** ([#837](https://github.com/goruck/home-generative-agent/issues/837)). The gate read a service-calling tool's `domain` and `service` arguments only. A tool that named the service another way ran with no PIN: `{"action": "lock.unlock", "entity_id": "lock.front_door"}`, `{"action": "scene.apply", "entities": {"lock.front_door": "unlocked"}}`, a dotted `service` (`"service": "lock.unlock"`), a `domain` with the service under `action`, or a tool named after the service (`lock.unlock`, or `scene__apply` the way Home Assistant names an action's tool, with or without a namespace). Each of these is now screened like the `domain`/`service` form, as is an `action` without a domain (`{"action": "unlock", "entity_id": "lock.front_door"}`, read in the target's domain) and a list of services. A call that names more than one service (`service` and `action` both, or a tool name and its arguments) is held when any of them is critical. A dotted name in the arguments counts even if this Home Assistant lacks that service, since a tool may send it elsewhere. A tool name counts when Home Assistant has that service or its domain is one critical actions live in (lock, cover, alarm panel, script, scene and the like, or any domain a rule names), so other tools are not affected. A bare `action` in a domain the call declares or a rule names counts the same way. A service call whose service cannot be read (a template, or something other than text) is held, including when the call is nested inside `action`; an `action` field in a tool that takes one for its own use, naming no service, entity or target, is not. A tool for a script service (`script__turn_off`) is no longer mistaken for a script's own tool. The PIN prompt names the service too (`unlock "Front Door" (lock.front_door)`) instead of "call service an unnamed device". Whether a given MCP server sends these shapes depends on the server.
@@ -399,11 +426,17 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [3.44.9] - 2026-10-22
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Turning on an offline group that holds the garage relay now asks for the Critical Action PIN, and switch device actions are held only when they act on the relay** ([#804](https://github.com/goruck/home-generative-agent/issues/804)). A switch group helper that was unavailable or not yet loaded showed no members, so turning it on was not held even when it held the relay a garage door is built on (from #794), another wrapper of that relay, or a template switch that switches it; nor was a group listing the relay by its registry id. These groups are now read from their settings and held, and one whose members cannot be read is held too. A switch device action in an automation the agent writes was held whenever a relay garage existed; it acts on the entity it names, so it is now held only when that is the relay. A target naming the relay by registry id is held, and one naming another entity's registry id is not. A service call the agent made on a device (`device_id`) was read as an unidentifiable device action; it is now checked as a call on that device. The security audit's `webhook_automations_critical` now also follows a public webhook automation into the template switches and buttons it turns on or presses, as the PIN gate does. Switch calls aimed at an area, device or label are still held while a relay garage exists: what else in the area drives the relay cannot all be known.
 
 ## [3.44.8] - 2026-10-20
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -411,11 +444,17 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [3.44.7] - 2026-10-20
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **A change the agent makes that starts an automation which unlocks or opens something now asks for the Critical Action PIN** ([#814](https://github.com/goruck/home-generative-agent/issues/814)). Turning on an input boolean, a switch or a light, running a script or scene, or (through a service tool) marking a phone home or publishing to MQTT can start an automation you wrote, and the PIN check looked only at the call: turning on an input boolean whose automation unlocked the front door ran with no PIN. Each entity a call changes, and any group holding it, is now checked against the automations that may react to it (by its id, or through a trigger that cannot be tied to entities ahead, such as a `state_changed` event), and the call is held when one of them would unlock or open something. The PIN prompt names that automation. Your own automations are held only for what can be read as protected (including a scene, script or automation they run), so one that fires an event or calls a REST command does not make a light ask for the PIN; disabled automations' triggers, and waits in scripts or automations that are not running, do not count. Automations started by other events (a phone notification's button, a remote) or watching other entities are not counted; automations on entities computed from the changed one, such as a template sensor, are not yet followed ([#820](https://github.com/goruck/home-generative-agent/issues/820)).
 
 ## [3.44.6] - 2026-10-20
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -423,11 +462,17 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [3.44.5] - 2026-10-20
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Template switches, lights and buttons, and buttons that start automations, now ask for the Critical Action PIN when they open or unlock something** ([#780](https://github.com/goruck/home-generative-agent/issues/780)). A template switch runs its own `turn_on` action, a template button its press action and a template light the action for what it is asked (a brightness runs `set_level`), and a button press starts the automations that react to it. The PIN check matched only the call the agent made, so turning on a template switch, setting a template light, or pressing a button whose action or automation opened the garage door ran with no PIN, by voice, through a service tool, from a scene or script the agent ran, or in an automation it wrote. Those actions are now checked the way a script's steps are: a template button that opens the garage door asks for the PIN, one that turns on a light does not, and one whose actions cannot be read is held. A script a template switch runs is opened rather than held, so a template TV switch running a harmless script does not ask for the PIN. A group holding such an entity, or a light made from it with **Change device type of a switch**, is checked through it, and a call aimed at an area, device or label is checked against the entities there. A button press also checks scripts and automations waiting for it and trigger-based template blocks, and a template alarm panel, which has no code of its own to enforce, is checked by what its arm and disarm actions do. A template garage cover or template lock built on a relay now also holds calls on the relay, as a `switch_as_x` cover has since 3.44.4, and on anything else its actions drive.
 
 ## [3.44.4] - 2026-10-18
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -435,11 +480,17 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [3.44.3] - 2026-10-18
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Opening a garage door, gate or door cover now asks for the Critical Action PIN when its entity id doesn't say so** ([#773](https://github.com/goruck/home-generative-agent/issues/773)). The recommended rules looked for `door`, `gate` or `garage` in the cover's entity id only. A cover with a plain id (such as `cover.msg100_abc`) opened with no PIN even when its device class was garage, gate or door, or its name was "Garage Door", and so did a cover group like `cover.all_covers` ("All Covers") holding the garage door. That held whether the agent opened it directly, by name through "turn on", in a scene it activated, or in an automation it wrote. A rule's word now also matches a cover whose device class is that word (the one Home Assistant reports, the one set under "Show as", or the integration's own, so a garage door shown as a blind is still held), or whose name, alias or device name has it (or its plural) with no letter next to it ("Garage Door", "Driveway Gates", "Gate1", not "Indoor Blinds"), unless its integration says it is a blind, shade, curtain, awning or window (setting "Show as", or `customize` in YAML, does not turn this off). Any group holding a matching cover (cover group, MQTT or ZHA group, or old-style group, nested to any depth) is held too. Covers and groups that are not set up yet count, since an automation the agent writes runs later: a cover not set up yet that its integration does not class as a blind, shade, curtain, awning or window, a group member Home Assistant does not know yet, and a group helper whose members can't be read are held; a disabled entity is not. Each extra match names one entity exactly, so `cover.a` being a garage door does not hold `cover.awning`. Rules you added yourself get the same reach: one for `msg100` now also holds a group containing that cover, and one written like an id (`garage_door`) matches the name "Garage Door". The security audit's list of public webhook automations that perform a critical action uses the same rules. Group membership and device class are read when the automation is written, so a garage door added to a group later is not checked again. Still not held, so add a rule naming part of the entity id: a cover with no device class whose id and name both lack the words (including a name in another language or a run-together word like "GarageDoor"), a cover whose only link to the words is its area's name, and the switch a garage cover is built on, switched directly ([#794](https://github.com/goruck/home-generative-agent/issues/794)).
 
 ## [3.44.2] - 2026-10-17
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -448,6 +499,9 @@ their own. See [RELEASING.md](RELEASING.md).
 - An automation step that applies a scene with `scene.apply` and gives the entities in `data_template` instead of `data` is now checked for the Critical Action PIN. Home Assistant uses the `data_template` entities, but only `data` was read, so such a step could unlock a door with no PIN. Likewise, a step whose `data` or `target` has a templated key (which Home Assistant renders into `entities` or `entity_id` when the step runs) is now treated as unreadable and held.
 
 ## [3.44.1] - 2026-10-16
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -460,6 +514,9 @@ their own. See [RELEASING.md](RELEASING.md).
 - New option **House notification cooldown** (`video_analyzer_house_notification_cooldown_s`, 0 = off, up to 60 seconds, in Global Options) for the video analyzer ([#721](https://github.com/goruck/home-generative-agent/issues/721)). The camera notification cooldown works per camera, so one event seen by several cameras, such as people walking past the house, still made every camera's first notification sound a second or two apart. With the house cooldown set, a camera notification that sounds starts a short window for all cameras: notifications from other cameras inside it still post their own card, with their own description and image, but quietly. A camera made quiet this way then stays quiet for its own camera cooldown (or the house cooldown, if longer), counted from the sound that covered it; with the camera cooldown off, every camera, including the one that sounded, is quiet for the house cooldown. With face recognition on, the first Unknown Person in the window still sounds, once, whichever camera sees it. It works with the per-camera cooldown on or off, needs a single companion-app notify service (`notify.mobile_app_*`), is verified on iOS only (on Android a quiet card may still sound), and is a time window only, so two unrelated events on different cameras within it sound once. Start around 15 seconds: each camera's clip is analyzed separately, so on slower vision hardware one event reaches the cameras' notification decisions 10 to 30 seconds apart, and the reporter's setup grouped nothing at 5 seconds and every walk-past at 15; see [House notification cooldown](docs/camera-entities.md#house-notification-cooldown).
 
 - The Sentinel proposals card now follows your Home Assistant profile language: Czech when the profile is set to Czech, English otherwise (other languages fall back to English). Section titles, buttons, field labels, progress and error messages, the dedupe reasons, and the known proposal statuses are translated at display time; unknown statuses and reasons are shown as they are. Candidate titles and summaries are shown as the discovery model wrote them, untranslated, and the text pre-filled into a GitHub rule request stays English. Long candidate ids now wrap inside the card instead of overflowing a narrow panel. The browser caches the card for up to a month, so after updating, bump the query string on the card's dashboard resource URL (or hard-refresh) to see the change ([#697](https://github.com/goruck/home-generative-agent/pull/697), [#714](https://github.com/goruck/home-generative-agent/pull/714), @hruba202).
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -498,6 +555,9 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [3.43.4] - 2026-10-10
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - A model provider that failed its health check when Home Assistant started stayed disabled until the integration was reloaded. On a busy boot the checks' 2-second timeouts can fire late and together, so working cloud providers were marked down, and with the primary (for example a local Ollama) really down, every turn answered "I'm sorry, I was unable to respond in time" for the whole session. A provider that a model category uses (as primary or fallback) and that failed its check is now checked again once Home Assistant has started, then after 30 seconds, 1, 2 and 5 minutes, and every 5 minutes while it stays down; when it answers, the integration reloads itself to use it. This also switches back to a primary that comes back online later, which used to need a manual reload. These reloads happen at most once every 5 minutes, backing off to once an hour if a reload does not fix the provider, so a provider that answers only some of the time cannot reload the integration in a loop. A provider whose key is rejected is checked once more and then left alone. The health-check warnings now name the cause, such as `TimeoutError` or `HTTP 503`, instead of ending in an empty message ([#711](https://github.com/goruck/home-generative-agent/issues/711)).
@@ -505,6 +565,9 @@ their own. See [RELEASING.md](RELEASING.md).
 - An Ollama model provider used only as a fallback, at an address other than the default `http://localhost:11434`, was never checked or set up, so its fallback did nothing: if the primary (for example OpenAI or Gemini) failed, there was nothing to fall back to, and nothing was logged above debug level. Every Ollama provider in a fallback chain is now health-checked at its own address and used for chat, vision, summarization and embeddings like a primary, and one that is down at startup is re-checked like any other provider. A fallback Ollama server embeds with the configured Ollama embedding model, so its vectors stay comparable with the ones already stored. The startup Ollama diagnostics (loaded models, shared servers) now cover only servers a model category uses and that answered, instead of probing the unused `localhost` default when Ollama is only a fallback (its health check still runs and logs a warning, as before); Ollama addresses in these and other log lines no longer show a username or password; and a malformed saved Ollama address fails its health check instead of stopping the integration from starting ([#749](https://github.com/goruck/home-generative-agent/issues/749)).
 
 ## [3.43.3] - 2026-10-08
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -514,11 +577,17 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [3.43.2] - 2026-10-03
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - A fallback chain that mixes providers failed the turn when it failed over, instead of answering from the fallback. With a local primary (Ollama) and Gemini as the fallback, an unreachable primary produced "Invalid argument provided to Gemini: 400 ... any_of[0].required: only allowed for OBJECT type": tool schemas were shaped for the primary provider only and the same list was handed to every provider in the chain. The same happened, along with a log warning per tool ("Key 'additionalProperties' is not supported in schema"), when the primary was already down at startup and the fallback was selected at setup. Each provider now gets tool schemas shaped for it (Gemini, OpenAI, OpenAI-compatible and Anthropic fallbacks are all covered). The safety net that drops a tool a provider rejects also now recognises Gemini's real error text, which it previously missed ([#712](https://github.com/goruck/home-generative-agent/pull/712)).
 
 ## [3.43.1] - 2026-10-03
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -569,6 +638,9 @@ their own. See [RELEASING.md](RELEASING.md).
   the conversation agent to match the entity. Field testing on OpenRouter's
   `microsoft/mai-transcribe-2` returned an approximated spelling that Assist resolved correctly
   every time. ([#610](https://github.com/goruck/home-generative-agent/issues/610))
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -621,6 +693,9 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [3.41.2] - 2026-09-12
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - Setting up an OpenAI-compatible server now fails at the setup form instead of silently at runtime when the URL does not serve an OpenAI API. The check asked the server for its model catalog (`/v1/models`) and accepted any HTTP 200 without looking at the reply, so a web UI whose catch-all route serves its own HTML page for unknown paths — [Open WebUI](https://docs.openwebui.com/) does this — reported a working endpoint. Setup succeeded and then every conversation and embedding call failed with a 405. A 200 now has to actually be a model catalog, and when it is not, HGA probes the route it would really use (`/chat/completions` for a model provider) and reports what that says. A server with an unusual but genuine catalog is still accepted, because that probe decides rather than the catalog shape. Found by [@yagui75](https://github.com/yagui75). ([#653](https://github.com/goruck/home-generative-agent/issues/653))
@@ -628,6 +703,9 @@ their own. See [RELEASING.md](RELEASING.md).
 - Two tools were offered to the model with no parameters whenever the tool index was unavailable. `upsert_memory` and `confirm_sensitive_action` take arguments that LangGraph injects at runtime rather than asking the model for, and the schema those two carry cannot be turned into JSON — so the fallback that runs when the tool index is still building or the database is unreachable gave up on them and advertised both as taking no arguments at all. The model was then invited to call the critical-action PIN gate, and the memory tool, with nothing in them. This path is hit at startup before indexing finishes and any time PostgreSQL is down, which is exactly when a working fallback matters most. The startup indexing path already got this right; both paths now share one schema extractor, so they cannot drift apart again. A tool whose schema cannot be read is now logged instead of silently becoming argument-free, one unreadable schema can no longer cost the turn every other fallback tool, and the extracted schema is cached per tool so the fallback is faster than before the fix. Contributed by [@MaestroMetty](https://github.com/MaestroMetty). ([#630](https://github.com/goruck/home-generative-agent/pull/630))
 
 ## [3.41.1] - 2026-09-12
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -647,6 +725,9 @@ their own. See [RELEASING.md](RELEASING.md).
 - Local (OpenAI-compatible) STT providers gain a **request format** option: *Multipart upload* (the default and previous behavior) or *JSON with base64 audio*. The JSON shape posts the audio inline under `input_audio` instead of uploading it as a form file, which is what OpenRouter's transcription endpoint natively speaks. This makes provider-specific options such as keyword biasing (`provider.options`) reachable — OpenRouter's multipart endpoint is an OpenAI compatibility layer that accepts only `file`, `model`, `language`, `temperature`, `response_format` and `timestamp_granularities`, so a nested `provider` block was dropped there regardless of how it was encoded. The JSON request goes through the same configured client, so the pinned timeout, no-retry policy and keyless-Authorization handling are unchanged. It has no translations endpoint, so `translate` degrades to transcription with a warning, and it does not send the `prompt` field, which is not part of that request shape (OpenRouter ignores `prompt` on multipart as well). Multipart remains the default and the only option for the OpenAI provider type, whose API accepts nothing else. ([#610](https://github.com/goruck/home-generative-agent/issues/610))
 
 ## [3.40.1] - 2026-09-12
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -669,12 +750,18 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [3.39.5] - 2026-09-11
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - Conversations on the Anthropic provider no longer block Home Assistant's event loop on every turn. Each request was constructing a fresh Anthropic SDK client on the loop, and since anthropic 0.98 that constructor reads `~/.config/anthropic/active_config` from disk to warn about environment-shadowed credentials, which Home Assistant flags as a stability problem. The cause is that the provider is wrapped in `configurable_fields`, and LangChain honours per-call configuration by rebuilding the model object on every call, which discarded the lazily cached client each time. Home Assistant reports each blocking call site once per start and then only at debug level, so the log made it look like a one-off. The client is now built once, in a worker thread, before the provider is published, and every per-request copy inherits it; the SDK's platform headers, which read `/etc/os-release` on the first request, are computed there too. If that build fails at setup the Anthropic provider is left unset and the fallback chain takes over, instead of every turn retrying the build on the loop. Thanks to [@andrewvlahopoulos](https://github.com/andrewvlahopoulos) for the report. ([#618](https://github.com/goruck/home-generative-agent/issues/618), [#587](https://github.com/goruck/home-generative-agent/issues/587))
 - The test suite cannot observe this behaviour: the development environment resolves anthropic 0.97.0, the last release without the credential-discovery module, while a fresh install resolves 0.125.0. The fix was verified against 0.125.0 directly; pinning or CI-testing the newest allowed SDK is filed as a follow-up in `TODOS.md`.
 
 ## [3.39.4] - 2026-09-10
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -684,11 +771,17 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [3.39.3] - 2026-09-10
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - Ollama chat, ad-hoc image analysis, and conversation summarization no longer send `num_predict: -2` (Ollama's "fill context" sentinel). A model served by Ollama Cloud rejects it with `max_tokens must be positive, got: -2`, which failed every request on such a setup. The three agent-path output limits (`CHAT_MODEL_MAX_TOKENS`, `VLM_NUM_PREDICT`, `SUMMARIZATION_MODEL_PREDICT`) are now unset, so the option is omitted from the request and the server applies its own default. On a local Ollama server that is the same behaviour as before: `-2`, `-1`, and no value all stop at the same runner limit (verified against Ollama 0.32.13). On Ollama Cloud the model's own default applies. The video pipeline's fixed caps (`VIDEO_VLM_NUM_PREDICT`, `VIDEO_SUMMARY_NUM_PREDICT`) are unchanged. Thanks to [@hruba202](https://github.com/hruba202) for the report and the fix. ([#614](https://github.com/goruck/home-generative-agent/issues/614), [#620](https://github.com/goruck/home-generative-agent/pull/620))
 
 ## [3.39.2] - 2026-09-09
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -696,6 +789,9 @@ their own. See [RELEASING.md](RELEASING.md).
 - When the agent has no tools at all, the system prompt no longer collapses to just the exposed-entity context: an operator-precedence slip made the whole instruction block conditional on tools rather than only the tool-error rule.
 
 ## [3.39.1] - 2026-09-09
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -713,6 +809,9 @@ their own. See [RELEASING.md](RELEASING.md).
 
 - The home-state snapshot is now schema version 2: every entity carries its entity-registry `platform`, and the snapshot has a `network` section built from capability-declaring adapters (`snapshot/network.py`). Both additions are optional at the schema level, so persisted audit records and older fixtures remain valid.
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - Sentinel's exposed-entity rule no longer lets the Critical Action PIN silence Assist exposure when an Assist pipeline runs on another conversation agent (the built-in agent or another LLM integration), which the PIN never covered; such agents are named in the finding.
@@ -726,6 +825,9 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [3.38.1] - 2026-09-04
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **No more device-registry deprecation warning on Home Assistant 2026.9.** Home Assistant 2026.9 deprecated using the device registry's `devices` collection as a mapping and removes that use in 2027.9. The home-state snapshot looked devices up that way while resolving entity areas, so the first snapshot build after startup logged a deprecation warning against this integration. The snapshot now resolves devices through the registry's public lookup, which is supported on every Home Assistant release the integration runs on. No behavior or configuration changes.
@@ -735,6 +837,9 @@ their own. See [RELEASING.md](RELEASING.md).
 ### Added
 
 - **Built-in text-to-speech.** A new **+ TTS Provider** subentry gives Assist pipelines a TTS engine backed by the OpenAI speech API (`gpt-4o-mini-tts`, `tts-1`, `tts-1-hd`) or by any local server exposing the OpenAI `/v1/audio/speech` endpoint — such as the same [Speaches](https://speaches.ai/) container that already serves speech-to-text, voicing replies with Kokoro or piper voices. Together with the local STT provider this keeps the whole voice pipeline on your network. The flow mirrors the STT one: reuse an OpenAI model provider's key or enter a separate one, or point at a local server URL (a missing `/v1` is added; a blank key means no `Authorization` header is sent); then pick a model, voice, speed, and — for OpenAI's `gpt-4o-mini-tts` models — optional voice instructions. The configured voice becomes the pipeline's default and the OpenAI voice list is offered in the pipeline's voice picker. Audio containers are negotiated per backend (Speaches has no opus/aac) and Home Assistant converts to whatever the satellite needs, so a Voice PE works with either provider. Setup and Speaches notes — including why an old CPU should pick a piper voice over Kokoro — are in the [configuration guide](https://github.com/goruck/home-generative-agent/blob/main/docs/configuration.md#text-to-speech-tts).
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -746,6 +851,9 @@ their own. See [RELEASING.md](RELEASING.md).
 - The STT and TTS provider flows share one implementation of the OpenAI-compatible endpoint handling (URL normalization, validation, keyless servers), and both platforms share one runtime for key resolution and the cached OpenAI client. No stored settings change.
 
 ## [3.37.1] - 2026-09-03
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -759,6 +867,9 @@ their own. See [RELEASING.md](RELEASING.md).
 
 - **Fully local speech-to-text.** The STT provider's **Local (OpenAI-compatible)** option — shown as "coming soon" since STT shipped — now works. Point it at any server exposing the OpenAI `/v1/audio/transcriptions` endpoint, such as [Speaches](https://speaches.ai/) running faster-whisper on the same GPU box as Ollama, and Assist speech-to-text runs entirely on your network with no cloud calls. Enter the server URL (a missing `/v1` suffix is added automatically; the endpoint is validated when you submit the form) and an optional API key — leave it blank for keyless servers, and no `Authorization` header is sent at all. The model name is free text (recommended: `Systran/faster-whisper-large-v3-turbo`), and **Translate to English** works with every local whisper model, not just `whisper-1`; a local non-whisper model falls back to plain transcription the way the OpenAI path always has. Setup instructions and a ready-to-use Speaches `docker-compose` example are in the [configuration guide](https://github.com/goruck/home-generative-agent/blob/main/docs/configuration.md#speech-to-text-stt).
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Switching an STT provider between types no longer carries the old type's settings across.** Reconfiguring an OpenAI STT entry to Local used to pre-fill the local server's optional key field with the stored OpenAI API key — a password field of dots that read as a remembered value, and submitting would have sent that key to a plaintext LAN endpoint. The old type's model name and default title also leaked into the new type's form. Changing the provider type now starts from clean settings, the right model default, and a title matching the new type (a name you typed yourself is kept).
@@ -766,6 +877,9 @@ their own. See [RELEASING.md](RELEASING.md).
 - **Translate plus a configured language no longer fails every utterance.** The translations endpoint has no language parameter, so a `whisper-1` configuration with both **Translate to English** and a language set failed with an unhelpful log entry on every single utterance. The language is now dropped on the translation path (its output is always English anyway).
 
 ## [3.36.1] - 2026-09-02
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -785,6 +899,9 @@ their own. See [RELEASING.md](RELEASING.md).
 
 - **Per-model thinking configuration and budget.** The Conversation feature's model form now has a **Thinking / reasoning** setting for every chat provider, plus a **Thinking budget (tokens)** field for providers whose API supports one (OpenAI-compatible servers such as llama.cpp, Gemini, Anthropic). Settings are **remembered per model name**, so switching the chat model from, say, Gemma (thinking on, budget 512) to Qwen (thinking off) and back restores each model's configuration automatically — the conversation itself is untouched. Each choice maps to what the provider actually understands: Ollama's `reasoning` field (with effort pass-through for gpt-oss), `reasoning_effort` and `chat_template_kwargs.enable_thinking` for OpenAI-compatible servers, `reasoning_effort` for cloud OpenAI, `thinking_budget` for Gemini, and extended thinking with `budget_tokens` for Anthropic (budget clamped and `max_tokens`/temperature adjusted as the API requires). Entering a budget with the select at Provider default counts as turning thinking on. Full per-provider details are in the new "Per-Model Thinking / Reasoning" section of the [configuration guide](https://github.com/goruck/home-generative-agent/blob/main/docs/configuration.md). Requested by [@krishgcek](https://github.com/krishgcek) ([#580](https://github.com/goruck/home-generative-agent/issues/580)).
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **llama.cpp reasoning could not be controlled through HGA.** The OpenAI-compatible provider previously sent no reasoning fields at all, so neither `--reasoning on` nor system-prompt instructions had any effect while the llama.cpp WebUI worked with the same model and server. HGA now sends the same per-request fields the WebUI uses. Note: a `--reasoning-budget` set on the server command line still overrides the per-request budget. Reported by [@krishgcek](https://github.com/krishgcek) ([#580](https://github.com/goruck/home-generative-agent/issues/580)).
@@ -797,6 +914,9 @@ their own. See [RELEASING.md](RELEASING.md).
 - **Tools you choose can now always reach the model.** Tool retrieval ranks tools by how similar their description is to your message, and that ranking systematically misses general-purpose tools on exactly the questions they exist for — "Who won the FIFA World Cup?" shares no vocabulary with a `web_search` tool's description, so the tool was filtered out before the model ever saw the list, and no system-prompt instruction could reach it. A new **Always-included tools** picker in the Options flow, beside the excluded-tools picker, lists the same tools across every selected LLM API (MCP servers included); anything you tick is appended after retrieval, on top of the retrieval limit, so it never crowds out a ranked tool. The model still decides whether to actually call it. An exclusion always beats an inclusion — the form refuses a tool ticked in both lists, and the runtime enforces the same rule — and an inclusion binds only while its API is active and the server actually advertises the tool. Requested by [@krishgcek](https://github.com/krishgcek) ([#579](https://github.com/goruck/home-generative-agent/issues/579)).
 
 ## [3.33.5] - 2026-08-30
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -814,6 +934,9 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [3.33.4] - 2026-08-29
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Two Sentinel suggestions about one low battery are now recognised as one idea.** When the discovery model wrote a suggestion for a battery it names only in passing — "`low_battery_sensor_0xffffaa67127301f8`", with the address in the text but no sensor actually cited — nothing tied that card to the properly-worked-out suggestion about the very same sensor, so both sat in the Proposals list forever looking like two different ideas. The address is now resolved against your own battery sensors and the sensor is attached to the suggestion, which makes the two cards match and collapse into one, whichever arrives first. Reported by [@hruba202](https://github.com/hruba202) ([#571](https://github.com/goruck/home-generative-agent/issues/571)).
@@ -825,6 +948,9 @@ The address is only used when exactly one of your battery sensors carries it, so
 
 ## [3.33.3] - 2026-08-29
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **The agent no longer learns to stop controlling your home.** When a command was handled by another assistant sharing the conversation — Home Assistant's own built-in one, for instance — the agent read that turn back as if the assistant had simply *said* "Turned on the light" without doing anything. That is a perfect example of the wrong behaviour, and the model copied it: the next command got a confident spoken reply and no action, which was then read back as another example, and so on. Nothing in the log looked wrong, because from the agent's side nothing failed. The whole of a turn that used tools is now kept out of the history rather than just the part that names the tool, so a reply that no longer shows its actions can't be mistaken for one that never needed any ([#588](https://github.com/goruck/home-generative-agent/issues/588)).
@@ -832,6 +958,9 @@ The address is only used when exactly one of your battery sensors carries it, so
   This is more likely to bite smaller local models, which follow the shape of a conversation more readily than the large cloud ones. **Conversations that already went wrong stay wrong** — the old messages are saved with the conversation. Start a new one and it will be clean.
 
 ## [3.33.2] - 2026-08-28
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -850,6 +979,9 @@ Note on temperature: Google recommends running the Gemini 3 family at its defaul
 
 ## [3.33.0] - 2026-08-27
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **A Gemini conversation no longer dies because Google declined to count its tokens.** Before each reply the integration asks Gemini how large the conversation is, so it knows how much history to trim. When that call failed — an unavailable model, a rejected key, an unreachable Google — nothing caught it and the failure took the entire reply down with it, leaving `Unexpected error in streaming task` in the log and no answer on screen. Counting now falls back to an estimate and the conversation carries on. The exact counter is then set aside for five minutes, because it is called many times per message and a failing endpoint would otherwise be re-dialled on each one. Reported by [@Xornop](https://github.com/Xornop) ([#575](https://github.com/goruck/home-generative-agent/issues/575)).
@@ -863,6 +995,9 @@ Note on temperature: Google recommends running the Gemini 3 family at its defaul
 - **Gemini 3 models can be selected** for chat, image analysis, and summarization: `gemini-3.7-flash`, `gemini-3.5-flash`, `gemini-3.5-flash-lite`, and `gemini-3.1-flash-lite`, alongside the 2.5 models already offered. Defaults are unchanged. Google does not grant every account access to every model, so if one reports "not found", choose another from the list.
 
 ## [3.32.1] - 2026-08-27
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -887,6 +1022,9 @@ Note: [#571](https://github.com/goruck/home-generative-agent/issues/571) stays o
 
 ## [3.31.3] - 2026-08-25
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Low-battery suggestions for different sensors no longer hide each other.** When the model proposed a low-battery idea without citing a machine-readable entity — common when it names the device only in prose — every such proposal was filed under one identical internal label, regardless of which sensor it was about. The first one through claimed the slot and later ones for *other* sensors were silently discarded as duplicates, so a second device's dying battery could simply never reach you. Those proposals are now told apart by their own wording, so proposals that name their sensor stay separate. Two proposals worded identically still count as one, and re-proposals whose text carries a changing reading ("battery at 12%", then "11%") can still show up more than once — both are being tracked for a follow-up. Reported by [@hruba202](https://github.com/hruba202) ([#571](https://github.com/goruck/home-generative-agent/issues/571)); fix contributed by [@hruba202](https://github.com/hruba202).
@@ -896,12 +1034,18 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 ## [3.31.2] - 2026-08-24
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **The options page can be saved again after an MCP server is removed.** Deleting an MCP server integration left its LLM API id stored in the Home Generative Agent configuration; the **Control Home Assistant** selector rejected the now-unknown id on save with "value must be one of […]", leaving the whole settings form permanently unsaveable ([#568](https://github.com/goruck/home-generative-agent/issues/568)). Unavailable ids now stay selected and appear in the list as `<id> (no longer available)`, so the form always saves and the new server can be selected — while your selection is never dropped behind your back: removing a dead entry is always an explicit deselection, and a server that is merely reloading when you open the form keeps its place. Reported by [@krishgcek](https://github.com/krishgcek).
 - **Corrupted or legacy LLM API values can no longer break the integration.** A stored `None`, empty string, or non-string list element — reachable through programmatic options updates or old config versions — could crash the options form build or block the conversation entity from loading at startup. All readers now share one normalizer that quietly drops the degenerate shapes.
 
 ## [3.31.1] - 2026-08-23
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -917,11 +1061,17 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 - **Sentinel notifications now speak your Home Assistant language.** The fixed parts of every Sentinel notification — the title (`Security Alert` / `Home Alert` / `Home Update`), the subtitle, finding-type labels, the burst-batch summary, the daily digest, and the permanent-snooze confirmation prompt — now follow the Home Assistant server language (**Settings → System → General**), currently in English and Czech with automatic fallback to English. This is independent of the `sentinel_response_language` option, which only affects the LLM-written explanation text. The deterministic security message bodies deliberately stay English: they quote exact cameras, entries, and times that a translation could blur. Contributed by [@hruba202](https://github.com/hruba202) ([#565](https://github.com/goruck/home-generative-agent/pull/565)).
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Notification delivery can no longer be broken by unexpected stored data.** The daily digest now tolerates malformed audit records and findings with a missing severity, and a bad placeholder in any localized string degrades gracefully to the English text instead of raising on the alert path.
 
 ## [3.30.11] - 2026-08-22
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -944,6 +1094,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 - **Home Assistant now refuses a second copy of the integration.** The integration has always been designed around a single config entry — its services, database, and Sentinel are one-per-home — but nothing stopped adding a second entry, and a second copy would have silently competed for the same service names and face-gallery uploads. The manifest now declares `single_config_entry`, so the UI simply won't offer a second one. No existing installation is affected.
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Reloading before Home Assistant finishes starting can no longer resurrect camera entities belonging to the removed copy.** When no cameras exist yet at setup, the camera image entities and recognized-people sensors wait for startup to finish and then discover cameras — but unloading the integration during that window did not call off the wait, so the old copy's entities were added anyway, tied to configuration that no longer existed. This is the same leak fixed for the background engines in 3.30.8; these two platform listeners were the sites that release explicitly documented as still open. Both now cancel on unload, and a discovery that lands while the entry is mid-teardown is refused rather than honored.
@@ -961,11 +1114,17 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 - The **Critical Action PIN** documentation is much clearer about what the PIN does and does not cover. It still tells you to turn off "Prefer handling commands locally" — that instruction was correct — but now explains why, and adds the two other paths that bypass the PIN no matter what you do with that setting: sentence triggers you write yourself, which Home Assistant runs before any conversation agent, and anything that is not the conversation agent at all, such as dashboard buttons and scripts. If a lock or cover should never be voice-operable, the reliable control is to stop exposing it to Assist rather than to rely on the PIN.
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **The integration no longer under-reports what it can do when no model API is explicitly selected.** Deselecting every model API stores no setting at all, which the rest of the integration reads as "use the recommended default" — so the Assist API stayed active while the conversation agent told Home Assistant it had no entity control. The practical effect was small (Home Assistant answered "is the door locked?" from its own sentence matcher instead of asking the agent, which has live state access and answers better), but the two disagreed, and one shared definition now settles it for every part of the integration that reads the setting.
 
 ## [3.30.8] - 2026-08-19
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -977,12 +1136,18 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 ## [3.30.7] - 2026-08-19
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Reloading the integration after Home Assistant has finished starting no longer dumps a listener traceback into the log.** When the integration set up before Home Assistant finished starting, it deferred the video analyzer's start to the `homeassistant_started` event and registered a cancel so a reload could not leave an orphaned analyzer armed. A one-time event listener already unsubscribes itself when it fires, though, so on any later reload that cancel ran against a listener that was no longer there and Home Assistant logged `Unable to remove unknown job listener` with a full traceback. The cancel now runs only while the listener is still armed. (#559)
 - **An entry that unloads while Home Assistant is still starting can no longer leave a second video analyzer running.** Two orderings could resurrect the analyzer belonging to the entry that was going away. The deferred start ran on a worker thread rather than the event loop, so it could land after the entry had been torn down and its runtime data deleted — the analyzer would come up with no configuration to read, and where it did come up it brought its own capture loop and its own retention deque, which deletes snapshot files. And because Home Assistant runs an entry's cancel callbacks only after the unload itself returns, the start event could fire during the unload and beat the cancel to it. The start now runs on the event loop in the same step that consumes the listener, and stopping an analyzer permanently retires it, so a start arriving from any direction after the entry is gone is refused rather than honored. Users on a busy or slow-starting system are the ones who would have seen this, as duplicate camera analysis and snapshots disappearing earlier than the retention setting should allow. (#559)
 
 ## [3.30.6] - 2026-08-17
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -994,11 +1159,17 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 ## [3.30.5] - 2026-08-16
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Voice transcription no longer blocks Home Assistant at the start of every utterance.** OpenAI speech-to-text built a brand-new API client for each audio stream, and building one reads the bundled certificate-authority file from disk — synchronous file I/O landing on the event loop at the most latency-sensitive moment of a voice interaction, between the end of the recording and the start of transcription. Home Assistant's blocking-call detector reported it on every voice command (`Detected blocking call to load_verify_locations ... stt.py, line 285`). The integration now hands the OpenAI SDK the shared HTTP client Home Assistant has already built off the event loop, so no certificate context is created during a voice turn at all, and it keeps one client per speech-to-text entity instead of one per utterance — so utterances close together reuse a pooled connection instead of repeating the TLS handshake, and the per-utterance client objects (each of which carried its own close-on-garbage-collection finalizer) are gone. Re-entering the API key still takes effect on the next utterance without a restart, whether that key lives on the speech-to-text entry itself or on a linked model provider. The request timeout is now pinned at 120 seconds, matching the chat provider, rather than inherited from Home Assistant's shared client where a future Home Assistant change could have silently retimed transcription; a failure while building the client now fails that one utterance instead of raising into the assist pipeline. Translation, response formats, error handling and the empty-audio guard are unchanged. (#556)
 
 ## [3.30.4] - 2026-08-15
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1008,17 +1179,26 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 ## [3.30.3] - 2026-08-15
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Environmental discovery proposals no longer advertise occupancy or time-of-day conditioning the rule doesn't have.** Field validation caught the discovery model decorating every environmental statistical candidate with context the prompt explicitly bans ("Garage Temperature Statistical Deviation While Away During Day", "iPhone Pressure Baseline Deviation During Daytime Home"): the rule that Approve activates was always the context-free baseline detector, but the approval card showed the decorated title, summary, and evidence — and approving would mint a rule permanently named `..._away_day`. Candidates are now sanitized deterministically at ingestion and again at the promote, approve, and preview boundaries (so candidates stored before this fix can't mint decorated drafts): occupancy/night evidence paths come off in every spelling the canonical parser recognizes, pure-decoration clauses and parentheticals are removed from prose while substantive wording ("home temperature", "Home Assistant", "the 7-day average") always survives, trailing context tokens are dropped from the ID that seeds the rule name, and a sanitized candidate must derive exactly the same dedup key as the original or the change is reverted wholesale. Candidates with numeric-threshold prose — whose night/occupancy conditions are real rule parameters — pass through untouched, hostile oversized prose can no longer stall Home Assistant in the stripping pass, and the honesty guards that drop hallucinated-entity candidates still judge the model's original output.
 
 ## [3.30.2] - 2026-08-14
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Frame captions can no longer invent a second person from the previous frame's text.** Field validation of v3.30.1 caught the last phantom-person channel: each frame's caption request includes the previous frame's description as motion context, and the captioner could describe the current frame's person as "another man ..." relative to that text — inventing a cross-frame distinction no single image can actually show. The batch summarizer then faithfully narrated two people ("A person stands on a porch ... while another man in dark shirt and light pants descends"), and the invented "another" also falsely tripped the single-person statement's contrast-cue veto, withholding the v3.30.1 fix exactly when it was needed. The captioner now describes each person from the current image alone, using the previous text for motion and continuity only; "another person" wording is reserved for a single image that itself shows two or more people at once.
 
 ## [3.30.1] - 2026-08-14
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1031,6 +1211,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 - **One person no longer becomes two in camera notifications.** When someone walks through a camera's view, face recognition can identify them in some frames and return "Unknown Person" in others (face turned, motion blur, distance) — so summaries reported things like "Nico walks toward the entrance while an unknown person is present nearby" when only Nico was there. The video analyzer now consolidates identities within each batch: an "Unknown Person" face is renamed to the batch's known person, but only under strict conditions — exactly one known person appears in the batch, no frame shows two or more detected faces (a companion detected in the same frame always blocks the merge, including frames whose scene analysis failed after recognition succeeded), and the known person is the face's *nearest* enrolled match within a cosine distance of 0.85 (`VIDEO_ANALYZER_FACE_MERGE_THRESHOLD`). Anything short of all three keeps both identities. The merged result flows to summaries, notifications, `sensor.*_recognized_people`, and Sentinel evidence; Sentinel's unknown-person rules are unaffected by design, since they fire only when the camera's recognized list is empty — and a merge renames an existing entry, it never empties or fills the list. Documented in Camera Entities → Face Recognition, including a note for automations that key on the literal `"Unknown Person"` string.
 - **Merge decisions are observable and tunable.** Five per-camera counters in the hourly video-analyzer metrics report (`unknown_merged` plus four refusal reasons: same-frame co-occurrence, distance/nearest-match, multiple known names, and no-usable-lookup), with DEBUG logs carrying the measured distances. Face debug crops keep raw pre-merge names, so the threshold can be tuned from real data.
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1045,6 +1228,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 ## [3.29.1] - 2026-08-13
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Sentinel settings no longer shows "Translation error: MALFORMED_ARGUMENT" under the advanced exclusions field.** Two different template engines read the integration's translation strings and disagree about braces: hassfest validates them with `str.format` semantics, where a literal brace is doubled (`{{`), while the Home Assistant frontend renders the same strings through ICU MessageFormat, where `{{` is not an escape at all but a malformed argument. The advanced-exclusions help text carried a literal JSON example, so it could satisfy one engine or the other but never both — v3.29.0 shipped the spelling that passes CI and fails to render. The JSON examples are now written as prose, which both engines accept. The same defect is fixed in the two "must be a JSON object..." validation errors for camera entry links and rule entity exclusions, which have carried it longer and would have replaced the message explaining a bad entry with the same render error. A test now rejects literal braces in any translation value, in either spelling, across `strings.json` and all four translation files.
@@ -1055,6 +1241,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 - **An entity picker for the common "ignore this everywhere" exclusion.** Excluding a phantom entry point — an ESPHome touch panel's template lock that only mirrors a real lock elsewhere — previously meant hand-typing raw JSON (`{"*": ["lock.x"]}`) into a single-line text field. The Sentinel settings form now has an **Exclude entities from all Sentinel rules** picker for that case, and the JSON field is relabelled **Advanced** for what the picker cannot express: per-rule keys and glob patterns. Both write to the same stored map with the same shape, so hand-edited storage and the documented JSON examples keep working. The picker's help text now also states the consequence the docs already carried: an excluded entity stops waking Sentinel, so anomalies involving it are caught on the next poll rather than instantly.
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **`camera_entry_unsecured` now honors entity exclusions for the unsecured lock or door.** That rule names only the camera in its triggering entities and carries the unsecured entity in its evidence, so the engine's generic exclusion filter — which inspects triggering entities — could never suppress it, and excluding a phantom lock had no effect no matter how it was configured. The rule now applies the exclusion itself, before the entity becomes evidence, for both same-area entities and cross-area `camera_entry_links` entities. A co-located *real* unsecured entry still alerts; only the excluded entity is dropped.
@@ -1062,6 +1251,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 - **A glob exclusion under `"*"` no longer makes the Sentinel settings form unsubmittable.** Home Assistant's entity picker rejects anything that is not a literal entity ID, and voluptuous validates a field's default even when the field is untouched, so a stored `{"*": ["camera.map_*"]}` — a configuration `docs/sentinel.md` recommends — would have rejected every submission of the whole form, with the offending value invisible in both fields. The form now splits the stored map on entry shape rather than on the map key: literal entity IDs go to the picker, globs stay in the advanced JSON field where they can still be edited.
 - **Picker entries are validated the same way JSON entries are.** The picker accepts a bare entity-registry UUID, which the engine silently discards at load because it has no dot. Such entries are now rejected by the form instead of being persisted as an exclusion that never takes effect.
 ## [3.28.1] - 2026-08-12
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1074,11 +1266,17 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 - **Sentinel discovery now sees environmental sensors** ([#541](https://github.com/goruck/home-generative-agent/issues/541)). Temperature, humidity, pressure, CO₂, CO, particulate/air-quality, soil-moisture, and illuminance readings were invisible to the discovery model — wanting to monitor an attic sensor, it could only reach the device's battery entity and produced physically-wrong "power consumption anomaly" cards. Environmental sensors now appear in the discovery snapshot (with readings rounded to whole numbers to save prompt tokens; rules still evaluate full precision), baseline-ready ones are surfaced as monitoring gaps, and their candidates promote to real rules: statistical prose registers a baseline-deviation rule, an explicit numeric threshold ("above 95") registers a threshold rule that keeps its night/occupancy conditions, and illuminance uses the per-hour time-of-day template so routine dawn and dusk swings don't trip rolling-average alerts. Because environmental readings follow weather and HVAC rather than occupancy, the prompt bans conditioning them on who is home, and statistical variants share one context-free dedup key that matches the promoted rule — the same anti-pile-up discipline applied to battery candidates in v3.27.1.
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Environmental candidates cannot hijack or be hijacked by neighboring rule shapes.** Adversarial review of the new routing surfaced and closed four edges before release: a stale-sensor candidate ("has not updated in over 12 hours") keeps registering a dead-sensor staleness rule instead of misreading "over 12" as a 12-degree threshold; common names like `sensor.outdoor_temperature` no longer key as door candidates (which made an approved rule unable to suppress re-proposals of itself); incidental prose like "may mean a window was left open" no longer breaks that same dedup; and a fleet of frequently-reporting environmental sensors can no longer systematically crowd idle door contacts and locks out of the discovery snapshot. Two of the hardening fixes reach beyond environmental sensors: numeric-threshold parsing (comma thousands like "1,000", locale decimals like "20,5", and duration phrases like "over 2 hours" that must never read as value thresholds) and signal-bearing target selection (the rule registers on the sensor that carries the power or environmental signal, not the alphabetically-first cited entity) apply to power candidates too.
 
 ## [3.27.1] - 2026-08-10
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1093,6 +1291,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 - **Critical-action PIN prompts and confirmation messages now follow the Home Assistant server language**, contributed by [@hruba202](https://github.com/hruba202) ([#537](https://github.com/goruck/home-generative-agent/pull/537)). The PIN flow added in v3.26.0 returns its user-facing text — confirmation prompts, PIN validation errors, pending-action expiry notices — as fixed strings straight from Python, so it never passes through Home Assistant's translation files and a Czech-configured instance saw the whole flow in English. These strings are deterministic security copy, not model output, so they are translated by a static English/Czech lookup table (`agent/pin_messages.py`) resolved from the server language (**Settings → System → General**; region suffixes like `cs-CZ` resolve to their base language). Any other language falls back to English, and diagnostic log lines stay English deliberately. Maintainer hardening on top of the contribution restored a missing English string (one error path replied with its raw message id instead of a sentence), routed the remaining PIN-flow error messages through the same table, and added parity tests so every language must carry the complete key set with matching placeholders — adding a language is a single new table entry.
 
 ## [3.26.1] - 2026-08-09
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1115,6 +1316,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 - **An automation cannot be installed while the PIN is enabled but unset.** The direct-command guard allows a call in that state with a logged warning; this path refuses instead and tells the user to set a PIN, because an automation persists and keeps firing rather than acting once.
 - The rule-matching semantics behind both gates live in one shared helper so the direct-command guard and the automation screen cannot drift apart. The test that pins them now asserts an absolute expected verdict on each side rather than merely that the two agree — the earlier version stayed green with the shared matcher stubbed out entirely.
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **A confirmed automation is claimed before it is written**, so two confirmations of the same action in one concurrent tool batch cannot install it twice.
@@ -1128,6 +1332,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 - A blueprint-based automation is stored as a `use_blueprint:` reference and re-substituted by Home Assistant on every reload, so the PIN attests to what the blueprint did **at approval time**. Editing that blueprint file afterwards changes what the approved automation runs without a fresh prompt. Plain YAML automations are written exactly as screened.
 
 ## [3.25.1] - 2026-08-03
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1145,6 +1352,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 - **A threshold or entry rule citing `derived.anyone_home` with no other occupancy signal now scopes to occupied hours** instead of defaulting to while-away semantics — the structured path is trusted as the model's stated intent (proposals still require your approval before any rule activates). English away wording still overrides a bare positive path, so existing English candidates keep their meaning.
 - **An always-on unavailable-sensors rule now covers its while-home variant in dedup** — without this, the structured keying would re-propose the occupancy-scoped version of a rule you already approved, and approving the duplicate would double-alert on every occupied-hours outage. Coverage is deliberately limited to the unavailable family: templates whose firing condition lives outside the dedup key (motion-without-camera, alarm-disarmed entry) are never treated as supersets, so genuinely distinct night/away ideas still surface. Some previously seen candidates may be re-proposed once after upgrading while their stored dedup keys migrate to the structured form; they dedup normally afterwards.
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Proposals card severity now recognizes structured away candidates** — the severity heuristic only matched English prose, so a candidate citing `not derived.anyone_home` with no English wording under-reported as medium while the server registered the higher-value away rule. The card's context detection, rule-id preview, and GitHub issue prefill now share the same canonicalized evidence handling as the server (including identical whitespace and quoting behavior; canonicalization test vectors pin the server resolver's behavior the JS mirror is written against).
@@ -1158,6 +1368,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 ## [3.23.1] - 2026-08-01
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Locale-language battery proposals can now be approved** — [@hruba202](https://github.com/hruba202)'s Czech-prose discovery proposal for a door-lock battery ([#522](https://github.com/goruck/home-generative-agent/issues/522)) was marked *unsupported* for three stacked reasons, all fixed: the `entities[sensor.x].state` evidence format is now parsed (index-based brackets still resolve nothing), the English low-battery signal is read from the machine-generated candidate ID when the title/summary are written in the home's language (matched on whole slug tokens, and scoped to battery routing only, so it can never change a proposal's night/occupancy coverage), and a single unambiguous locale-named sensor (Czech `baterie`) is promoted as the battery sensor. Thresholds now parse comma decimals ("pod 20,5 %" → 20.5) and candidate-ID-embedded values (`…_battery_below_10` → 10%), with an explicit percent in the summary taking precedence.
@@ -1169,6 +1382,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 ### Added
 
 - **Sentinel can now alert on motion detected while nobody is home, at any hour** — a new deterministic rule template, `motion_detected_while_away`, proposed by [@hruba202](https://github.com/hruba202) in [#518](https://github.com/goruck/home-generative-agent/issues/518). It is the day-agnostic sibling of `motion_detected_at_night_while_away` (v3.22.0): same any-of sensor semantics, same departure/arrival grace suppression, same advisory *check camera* action (a motion finding has no specific door or window to close, so nothing is actuated). It defaults to low severity — daytime motion while away has more benign explanations (cleaners, deliveries, pets) than night motion — and the same pet/outdoor-VMD noise caveat applies: scope it to interior sensors pets can't reach, or snooze per rule.
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1188,6 +1404,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 - **Sentinel can now alert on motion detected at night while nobody is home** — a new deterministic rule template, `motion_detected_at_night_while_away`, proposed by [@hruba202](https://github.com/hruba202) in [#516](https://github.com/goruck/home-generative-agent/issues/516). Discovery candidates matching this pattern were previously marked unsupported; they now normalize into an approvable rule that fires when any of its motion sensors reports ON at night with everyone away. The rule suggests the advisory *check camera* action (a motion finding has no specific door or window to close, so nothing is actuated), is suppressed during a resident's departure/arrival grace window so walking out the door at night doesn't page you, and keeps working when one of several configured sensors is renamed or removed — the remaining sensors still alert, with the missing ones recorded in the finding evidence. Note: PIR sensors tripped by pets and outdoor camera VMD entities can make this rule noisy; scope it to interior sensors pets can't reach, or snooze per rule.
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Candidates phrased "nobody is home" or "no one is home" now route to away templates** — the away-phrase matcher only recognized "nobody home"/"no one home", so the most natural phrasing silently failed to normalize. All away-scoped templates benefit.
@@ -1198,6 +1417,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 - **Discovery no longer re-proposes an already-approved away rule** — candidates that express absence only through the `not derived.anyone_home` evidence path (no away wording) now produce the same semantic key as their activated rule, so they deduplicate instead of reappearing every discovery cycle.
 
 ## [3.21.3] - 2026-07-29
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1215,6 +1437,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 ## [3.21.2] - 2026-07-28
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **"Multiple occupancy sensors unavailable" is now a supported Sentinel proposal** — discovery candidates whose evidence cites `binary_sensor.*` entities (occupancy and presence sensors) with an unavailability pattern were rejected as unsupported, because rule normalization only accepted `sensor.*` entity IDs for the unavailable-sensors templates. Both domains are accepted now, so approving such a candidate registers an `unavailable_sensors` rule that alerts when every listed sensor is simultaneously unavailable — a likely hub or network outage — and stays quiet while any of them is still reporting. Diagnostics for availability candidates that remain unsupported now correctly reflect which entity kinds were recognized. Requested by [@hruba202](https://github.com/hruba202) in [#514](https://github.com/goruck/home-generative-agent/issues/514).
@@ -1224,6 +1449,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 - **Approving a second while-home availability proposal no longer collides with the first** — every `unavailable_sensors_while_home` rule shared one hardcoded rule ID, so a proposal for one batch of sensors marked any later proposal for different sensors as already covered. Rule IDs now derive from the candidate, matching the presence-agnostic variant.
 
 ## [3.21.1] - 2026-07-27
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1235,6 +1463,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 - **"Window open at night" is now a supported Sentinel rule** — a new `open_entry_at_night` template alerts when a door or window is open during night hours, whether or not anyone is home. Previously, night-time entry candidates with unknown occupancy were forced into the "while away" template, which never fires for someone asleep at home with a bedroom window open. Requested by [@hruba202](https://github.com/hruba202) in [#504](https://github.com/goruck/home-generative-agent/issues/504).
 - **Discovery proposals now work with entity names in any language** — rule candidates for sensors named in the user's locale (e.g. Czech `binary_sensor.bedroom_loznice_okno`, where "okno" means window) were rejected as unsupported because entry detection only recognized English "door"/"window"/"entry" tokens in the entity ID. When the candidate's English description names a door or window, matching binary sensors and covers are now promoted to entry sensors — with word-boundary matching so "indoor", "outdoor", and "doorbell" don't count, and with sensor kinds that are never door/window contacts (motion, occupancy, smoke, gas, leak, battery, tamper, and similar) never promoted. Lock and alarm candidates keep their original routing. Quote-wrapped entity IDs in LLM evidence paths (`entities[entity_ids contains 'binary_sensor.x']`) are also accepted now, across normalization, camera matching, and duplicate detection.
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1251,11 +1482,17 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 ## [3.20.2] - 2026-07-24
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Creating automations from chat works reliably again** — asking for an automation in plain English ("Always turn on the garage light when the garage door is unlocked and send a notification") could silently fail: the tool selector ranked entity-control tools above the automation tool, so the agent either replied that it can't create automations or just acted directly. The automation tool is now guaranteed to be available whenever a message signals automation intent — explicit wording ("automate", "remind me every 30 minutes", "every morning"), conditional phrasings ("turn on the porch light when motion is detected"), and notify-me requests ("tell me when the front door opens", "let me know when the washing machine finishes", "warn me if the basement gets wet"). It also stays available through short follow-ups like "yes" or "make it persistent and use mobile notification" — counted in user turns so long tool-heavy exchanges don't break the chain, and surviving conversation summarization. Read-only questions ("check if the garage door is open") deliberately do not trigger it, intent detection is capped against pathologically long messages, and schema-first YAML mode is unaffected. Intent phrases are English-only for now; other languages fall back to the previous similarity-ranking behavior. Field-validated on a local qwen3.5:35b edge deployment, including the original demo phrase and a two-turn create-then-refine flow.
 
 ## [3.20.1] - 2026-07-23
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1270,6 +1507,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 ## [3.19.1] - 2026-07-20
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **The "snapshot appears frozen" warning no longer sends you chasing a crash that never happened** — field testing on battery Ring cameras ([@andymcmanus](https://github.com/andymcmanus) in [#466](https://github.com/goruck/home-generative-agent/issues/466)) proved that ring-mqtt's `Auto` (default) and `Motion` snapshot modes never request snapshots from battery cameras at all (also filed upstream at the time as tsightler/ring-mqtt#1103, since deleted by that project): nothing froze, and restarting the add-on doesn't help in those modes. The stale-snapshot warning now names both possible causes and the matching remedy — switch the camera's snapshot mode to `Interval`, or add a small automation that presses the camera's take-snapshot button on each Ring event. The [camera documentation](docs/camera-entities.md) now tells the full battery-camera snapshot story, including a copy-paste automation example with the guard condition that keeps it from waking every camera after a Home Assistant or MQTT restart, what happens to the previous event's leftover frame, and the side effects to expect on quiet or very busy cameras.
@@ -1280,11 +1520,17 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 - **Czech translation** — the entire configuration UI (setup flows, Sentinel options, error messages, selectors) is now available in Czech. The new `cs` translation has full key parity with the English source, verified by tests that also guard every translation file against key drift, placeholder mismatches, and formatting Home Assistant would reject. Contributed by [@hruba202](https://github.com/hruba202). Closes [#494](https://github.com/goruck/home-generative-agent/issues/494).
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **The Basic/Advanced setup step can now actually be localized** — the "Basic setup"/"Advanced setup" choice labels and the "already configured — Basic setup will overwrite your settings" warning on the Feature and Sentinel setup screens were hardcoded English strings in Python, so they stayed English in every language even though the title and description on the very same form translated correctly. The labels now go through Home Assistant's standard selector translation mechanism (each language's frontend shows its own labels), and the warning text is loaded from the integration's translation files following the server-configured language, falling back to English if a translation is missing. Reported, diagnosed, and drafted by [@hruba202](https://github.com/hruba202) in [#494](https://github.com/goruck/home-generative-agent/issues/494).
 
 ## [3.18.2] - 2026-07-19
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1292,6 +1538,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 - **A stale reload can no longer run a second copy of the video analyzer** — if the integration was reloaded before Home Assistant finished starting, a leftover startup listener could start the previous analyzer instance alongside the new one (duplicate capture loops, and with the new cleanup, two bookkeepers deleting files independently). The listener is now cancelled when the integration unloads.
 
 ## [3.18.1] - 2026-07-18
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1303,12 +1552,18 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 - **Static camera scenes no longer get the full environment re-described on every frame** — when a frame shows the same static setting as the previous one (no people, no animals, nothing moved), the VLM now replies with a short `Scene unchanged.` sentinel instead of restating the porch, the railing, and the parked car for the tenth time. The analyzer detects the sentinel tolerantly (models drift from mandated phrasing, so variants like "The scene is unchanged." or "Nothing has changed." also count), but only replies that explicitly claim equality with the previous frame qualify — stillness-only phrases such as "No activity." never do, because a newly delivered package is "no activity" yet a changed scene. Qualifying frames are dropped from the summary input, so multi-frame summaries of quiet events stay anchored on the one real description instead of a pile of near-duplicates. The previous frame's *full* description always remains the comparison anchor — a sentinel never becomes context for later frames, so a slow real change (a package appearing, a car leaving) is still caught against actual scene content. If face recognition spots a person the VLM missed ("Unknown Person" or a known name), the frame is kept regardless, so an unrecognized visitor can never be suppressed by a no-change reply. Dropped frames are counted in a new per-camera `sentinel_dropped` metric and logged at debug level for diagnosability. A model that never emits the sentinel simply behaves exactly as before. Idea and prompt draft by [@hruba202](https://github.com/hruba202). Closes [#493](https://github.com/goruck/home-generative-agent/issues/493).
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Frame-description deduplication now actually merges duplicates** — `dedupe_desc()` compared descriptions with their `t+<n>s.` timestamp prefix included, which differs on every frame, so byte-identical descriptions at different offsets never collapsed and the function was effectively inert. The prefix is now stripped before comparison; identities recognized only on a dropped duplicate frame are merged into the kept entry so no face result is lost, and the merge no longer mutates caller-owned face lists.
 - **A failed VLM call can no longer leak its error text into summaries, notifications, or the vector store** — the literal `Error analyzing image with VLM model.` caption returned on a model failure was previously appended to the frame list like a real description (and, with dedupe now live, an all-error batch would have collapsed to that single caption and shipped it as the event's mobile notification). Error and empty captions are now skipped, matching how every other per-frame error path already behaves, and they can never become the previous-frame context injected into later VLM prompts; the one exception is a frame where face recognition detected a person — that frame is kept under a neutral caption ("A person is present; scene analysis unavailable.") so a failed VLM reply can no longer erase a real detection, while the raw error text stays out of camera event summaries and notifications.
 
 ## [3.17.1] - 2026-07-17
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1331,6 +1586,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 - **Battery-powered Ring cameras now trigger proactive video analysis reliably via ring-mqtt's `event_select` entity** — battery Ring hardware (e.g. Ring Battery Doorbell Plus) often doesn't push `binary_sensor.*_motion` promptly or at all over MQTT, so motion events were missed entirely unless users built workaround automations. The video analyzer now also listens for `eventId` attribute changes on `select.<camera>_event_select` entities, which ring-mqtt publishes for every Ring event. When the `eventId` changes, the camera is resolved through the same three-tier lookup as motion sensors (override map → device registry → name heuristics, including the `camera.<name>_snapshot` variant) and the standard motion snapshot loop starts — no configuration needed. Because `event_select` has no "event over" signal, the loop ends on a fixed 30-second window that each new `eventId` extends, capped at 5 minutes total so continuous events can't defer the analysis flush indefinitely. The window only ever governs loops it started: a loop the motion binary sensor started (or takes over by firing `on`) is immune to the timer and runs until motion returns to `off`, exactly as before, so hybrid cameras with both signals keep their full motion window. Retained-state replays are ignored — an `eventId` that appears when the entity leaves `unknown`/`unavailable` (HA restart, MQTT broker reconnect, ring-mqtt add-on restart) belongs to the previous event and no longer risks a spurious burst of snapshots on every camera at once. Thanks [@andymcmanus](https://github.com/andymcmanus) for identifying the `event_select` signal during #460 testing. Closes [#466](https://github.com/goruck/home-generative-agent/issues/466).
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **A camera leaving the `recording` state no longer flushes a motion-triggered analysis batch mid-event** — when a motion (or event_select) loop owned a camera whose entity also toggled through `recording`, the recording-exit handler flushed the held frames early, splitting one event into two analysis batches. The flush is now skipped while a motion loop owns the camera; the motion lifecycle flushes the whole window as one batch.
@@ -1344,11 +1602,17 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 ## [3.14.35] - 2026-07-14
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Appliance power-duration findings now measure how long the appliance has actually been drawing power** — the `appliance_power_duration` rule compared the current time against the sensor's `last_changed`, which Home Assistant only advances when the reported *value* changes. For steady or quantized readings (e.g. an estimated compressor power that sits on one value for hours) the reported `duration_min` was really "minutes since the number last changed", and for real-power sensors whose wattage fluctuates every few seconds the clock reset constantly, so the rule could stay silent even though the recorder-history enrichment added in 3.14.24 usually corrected the timestamp before rules ran. The rule now tracks the rising edge itself — remembering when each sensor was first observed at or above the power threshold across evaluation cycles — and reports exactly that observed running time, independent of recorder availability. This also removes a false-positive path where an appliance idling between 10 W and the 100 W threshold (so the recorder enrichment considered it "on" the whole time) could fire instantly on a brief spike with a duration of up to 30 days. Dropping below the threshold, going unavailable, or disappearing from the snapshot ends the episode and starts a fresh clock; after a restart an already-running appliance is re-detected once it has been observed above the threshold for the full duration. Repeated findings for one ongoing episode now also share one anomaly identity instead of minting a new one each evaluation cycle, so snoozing works for the whole episode. Thanks [@andymcmanus](https://github.com/andymcmanus) for the detailed report with audit-trail evidence. Closes [#461](https://github.com/goruck/home-generative-agent/issues/461).
 
 ## [3.14.34] - 2026-07-14
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1356,11 +1620,17 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 ## [3.14.33] - 2026-07-14
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Sentinel quiet hours can now be enabled from the UI** — the quiet-hours options (`sentinel_quiet_hours_start`, `sentinel_quiet_hours_end`, `sentinel_quiet_hours_severities`) were fully implemented in the suppression engine but never exposed in the Sentinel settings form, and the runtime option resolver didn't pass them through even if stored, so the feature was unreachable. The Sentinel subentry's Advanced settings now offer start/end hour dropdowns (with a Disabled option) and a severity multi-select (default: low only); setting only one of start/end or an out-of-range hour returns a form error instead of saving a broken window. While wiring this up, the newly reachable engine seam was hardened so a corrupted stored value (hand-edited `.storage`, bad restore) degrades to "quiet hours off" instead of raising inside the Sentinel run loop, unknown severity values are filtered on save and at runtime, an invalid timezone now logs a warning on the UTC fallback, and start = end is defined as a full 24-hour window (previously a silent no-op, and all-day suppression was inexpressible). Documented in the Sentinel guide under Notification Behavior. Thanks [@andymcmanus](https://github.com/andymcmanus) for the report. Closes [#463](https://github.com/goruck/home-generative-agent/issues/463).
 
 ## [3.14.32] - 2026-07-13
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1368,11 +1638,17 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 ## [3.14.31] - 2026-07-13
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Video analyzer no longer delays Home Assistant startup when cameras are already active** — motion/recording snapshot loops could start during HGA config-entry setup, so Home Assistant counted long-lived `_motion_snapshot_loop()` tasks and in-flight `camera.snapshot` calls as startup work. On busy camera systems this produced bootstrap warnings and delayed startup until HA timed out waiting on those tasks. The video analyzer now starts after `EVENT_HOMEASSISTANT_STARTED`, and its snapshot loops/workers are created as HA background tasks so they do not block startup accounting. Runtime motion/recording behavior after startup is unchanged.
 
 ## [3.14.30] - 2026-07-13
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1394,6 +1670,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 - **Separate embedding endpoints** — chat and embeddings can now run on different servers. Assigning the Embeddings feature to a second OpenAI-compatible provider (e.g. a dedicated llama.cpp embedding instance) or an Ollama provider on another host propagates that provider's own base URL, API key, and dims into the embedding client, without clobbering the chat provider's base URL. Ollama embedding endpoints get their own health probe instead of piggybacking on the global Ollama URL.
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **`AttributeError: 'list' object has no attribute 'data'` with llama.cpp embeddings** — OpenAI-compatible base URLs are now normalized to end with `/v1` before being handed to the OpenAI SDK. The SDK appends bare paths (`/embeddings`, `/chat/completions`) to the base URL, and the config flow validated URLs *without* the `/v1` prefix — so embedding requests hit llama-server's native `/embeddings` route, which returns a raw JSON list instead of the OpenAI `{"data": [...]}` shape and crashed the tool index build and semantic search. Chat only worked by accident because llama-server aliases `/chat/completions` in OpenAI format. Base URLs may now be entered with or without a trailing `/v1`. Root cause of the incompatibility previously documented (and worked around) in #394.
@@ -1410,6 +1689,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 - **Event-driven recording state loop for UniFi Protect and similar cameras** — cameras that expose a `recording` HA state (e.g. UniFi Protect) now start a snapshot loop on `recording` entry and flush the collected batch on exit, replacing the previous 1.5s polling loop. If a motion binary sensor fires for the same camera while a recording loop is already running, the motion loop takes ownership and controls the queue flush.
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Ring-MQTT cameras triggered phantom notifications from interior PIR sensors** — `_resolve_camera_from_motion` matched `binary_sensor.front_door_motion` (a Ring Alarm wall PIR that stays ON for up to 3 minutes) to the doorbell camera instead of the doorbell's own motion sensor (`binary_sensor.front_door_motion_3`). This caused up to 62 snapshot-analysis cycles and mobile notifications per motion event on the wrong subject. Root cause: name heuristics could not distinguish two sensors that share a name prefix but belong to different physical devices.
@@ -1425,17 +1707,26 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 ## [3.14.26] - 2026-06-27
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Sentinel discovery proposed unsupported candidates for cumulative energy sensors** — the baseline DB tracks all numeric entities, including kWh energy counters (`_energy` suffix). These appeared in the `unmonitored_baseline_entities` list injected into the discovery prompt, causing the LLM to propose appliance anomaly candidates (microwave, washing machine, fridge, dishwasher) that referenced cumulative sensors. Normalization correctly rejects them (`reason_code=cumulative_energy_sensor`) because a monotonically increasing counter cannot produce a meaningful rolling-average baseline, but the proposals showed as "unsupported" in the UI with no actionable path. Fix: added `_is_cumulative_energy_entity()` to filter cumulative sensors from the unmonitored list before prompt injection, and added an `ENERGY SENSOR RULE` hint to the discovery prompt directing the LLM to use `_power` (instantaneous Watts) sensors in `evidence_paths` instead of `_energy` (cumulative kWh) sensors. Corrected proposals map to the existing `baseline_deviation` or `time_of_day_anomaly` templates without any further code changes.
 
 ## [3.14.25] - 2026-06-25
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Video analyzer sent burst notifications from near-camera motion artifacts (e.g. spider webs)** — a spider web in front of a camera repeatedly triggers the motion sensor, causing the video analyzer to generate multiple notifications for the same static background scene. The LLM-generated captions described the same empty scene with slightly different phrasing (e.g. "paved patio enclosed by a white picket gate" vs "paved patio with a white picket fence"), scoring ~0.87 cosine similarity — just below the old 0.89 suppress threshold — so each one fired a mobile notification. Fix: lower `VIDEO_ANALYZER_SIMILARITY_THRESHOLD` from 0.89 to 0.85, catching "same scene, different wording" duplicates within the existing 30-minute dedup window. Genuine events with semantically different content (person arriving, vehicle with headlights) still score below 0.85 against empty-scene captions and correctly notify.
 
 ## [3.14.24] - 2026-06-24
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1450,6 +1741,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 ## [3.14.23] - 2026-06-19
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Sentinel: `alarm_disarmed_open_entry` notifications were confusing and showed the wrong timestamp** — the notification subtitle was derived from the raw rule ID ("Alarm disarmed open entry alarm control panel home alarm") and the message body showed the window sensor's `last_changed` time instead of when the alarm was actually disarmed. Fixes:
@@ -1459,6 +1753,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
   - Added direct regression tests for the new mobile copy, subtitle, LLM-bypass routing, and the binary_sensor vs cover Ask Agent prompt branches.
 
 ## [3.14.22] - 2026-06-19
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1478,6 +1775,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 ## [3.14.21] - 2026-06-15
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Entity staleness alert falsely reported as resolved after Execute** — after tapping Execute on a person tracking staleness alert, the agent incorrectly replied that the alert had resolved ("the person is no longer in a stale state") even though the person never came home. The generic execute prompt did not define what "resolved" means for staleness findings, so the agent treated `state = not_home` from `GetLiveContext` as a definitive non-stale state. A specialized execute prompt for `entity_staleness` findings now tells the agent the alert resolves only if the person is home (`state = 'home'`); if still away, it must acknowledge the staleness and advise the user to check whether the person's phone is on and reachable. Follows up on the incomplete fix in [#417](https://github.com/goruck/home-generative-agent/pull/417).
@@ -1491,6 +1791,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 ### Added
 
 - **Basic and Advanced setup modes** — Feature setup and Sentinel setup now offer a mode selector. **Basic** enables all features (Conversation, Camera Image Analysis, Conversation Summary) with recommended defaults in a single screen and auto-creates the database subentry with no database prompt. **Advanced** steps through each feature individually, lets you assign providers, models, and fallback chains, and includes an explicit database configuration step. Closes [#433](https://github.com/goruck/home-generative-agent/issues/433).
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1508,11 +1811,17 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 ## [3.14.19] - 2026-06-07
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Sentinel Baseline: cyclical-load sustained gate default too short** — the default `sentinel_baseline_sustained_minutes` of 20 minutes matched the length of a normal fridge/freezer compressor off-cycle, causing a notification on every idle cycle. Raised to 45 minutes, which filters normal off-cycles (20–40 min) while still catching genuine malfunctions (door left open, failed compressor) that sustain for hours. The setting is now documented in `docs/sentinel.md` with tuning guidance.
 
 ## [3.14.18] - 2026-06-07
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1521,6 +1830,9 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 - **Discovery semantic coverage helper import** — moved the rule-vs-candidate semantic-key coverage helper into `sentinel/discovery_semantic.py` so runtime code and semantic tests import it from the same module. This fixes the Pyright error from importing `_rule_key_covers_candidate_key` from the integration entrypoint.
 
 ## [3.14.17] - 2026-06-06
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1542,11 +1854,17 @@ Note: after upgrading, low-battery suggestions you had already dismissed may rea
 
 ## [3.14.16] - 2026-06-01
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Sentinel daily digest never fires** — `_apply_sentinel_options()` in `core/subentry_resolver.py` propagates sentinel subentry settings into the runtime options dict by iterating over an explicit `sentinel_defaults` allowlist. Six keys were missing from that list, so user-configured values were silently replaced by their built-in defaults at every integration load. The most user-visible impact was `CONF_SENTINEL_DAILY_DIGEST_ENABLED`, whose default is `False`; the digest timer was therefore never registered regardless of what was set in the config flow. Also fixed silent misconfiguration of `CONF_SENTINEL_BASELINE_SUSTAINED_MINUTES`, `CONF_SENTINEL_BASELINE_WEEKLY_PATTERNS`, `CONF_SENTINEL_BASELINE_DOW_MIN_SAMPLES`, and `CONF_SENTINEL_CAMERA_ENTRY_LINKS`. Closes [#431](https://github.com/goruck/home-generative-agent/pull/431).
 
 ## [3.14.15] - 2026-05-31
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1579,6 +1897,9 @@ Thanks to [Alex Ultra](https://github.com/alex-mextner) for contributing the ori
 - **Fallback models use their own configured defaults** — chat, VLM, and summarization fallbacks now preserve provider-specific model settings and category defaults from `const.py`, including Ollama tuning options when a provider does not override them.
 - **Fallback chat retry happens at the model-call boundary** — fallback chat chains no longer expose provider-level `astream`, avoiding mixed responses where a failed provider starts streaming partial text and a fallback provider finishes with different content.
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Embedding fallback no longer leaves stale vector indexes active** — when the active embedding provider changes, HGA marks the tool index stale, rebuilds it on the next indexing pass, and discards retrieval results if the index becomes stale during search.
@@ -1589,6 +1910,9 @@ Thanks to [Alex Ultra](https://github.com/alex-mextner) for contributing the ori
 - **Tool retrieval fallback diagnostics are safer** — known vector-store mismatch errors degrade to keyword-filtered tool selection or recency-based memory retrieval instead of surfacing repeated tracebacks during provider switches.
 
 ## [3.14.12] - 2026-05-19
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1630,6 +1954,9 @@ Thanks to [Alex Ultra](https://github.com/alex-mextner) for contributing the ori
   serialized in `as_dict()`. Downstream consumers (audit trail, action prompts)
   can now reference the precise detection time.
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Removed global LangChain in-memory LLM cache** — `set_llm_cache(InMemoryCache())`
@@ -1637,6 +1964,9 @@ Thanks to [Alex Ultra](https://github.com/alex-mextner) for contributing the ori
   caching is now left to LangChain's default behaviour (no global cache).
 
 ## [3.14.10] - 2026-05-17
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1654,6 +1984,9 @@ Thanks to [Alex Ultra](https://github.com/alex-mextner) for contributing the ori
 
 ## [3.14.9] - 2026-05-17
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Read-only open-state queries are more reliable across local tool-calling
@@ -1670,6 +2003,9 @@ Thanks to [Alex Ultra](https://github.com/alex-mextner) for contributing the ori
 
 ## [3.14.8] - 2026-05-16
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **`NullChat` fallback no longer crashes with `TypeError` when a provider is
@@ -1684,6 +2020,9 @@ Thanks to [Alex Ultra](https://github.com/alex-mextner) for contributing the ori
   [#410](https://github.com/goruck/home-generative-agent/issues/410).
 
 ## [3.14.7] - 2026-05-15
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1710,6 +2049,9 @@ Thanks to [Alex Ultra](https://github.com/alex-mextner) for contributing the ori
   application-level guard fires well before the LangGraph backstop.
 
 ## [3.14.6] - 2026-05-13
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1740,6 +2082,9 @@ Thanks to [Alex Ultra](https://github.com/alex-mextner) for contributing the ori
 
 ## [3.14.3] - 2026-05-11
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Appliance duration alerts now name the actual appliance** — Notifications for
@@ -1755,6 +2100,9 @@ Thanks to [Alex Ultra](https://github.com/alex-mextner) for contributing the ori
   [#391](https://github.com/goruck/home-generative-agent/issues/391).
 
 ## [3.14.2] - 2026-05-11
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1788,6 +2136,9 @@ Thanks to [Alex Ultra](https://github.com/alex-mextner) for contributing the ori
 
 ## [3.14.1] - 2026-05-10
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Anthropic API rejects tools with missing `input_schema.type`** — Tools whose
@@ -1807,6 +2158,9 @@ Thanks to [Alex Ultra](https://github.com/alex-mextner) for contributing the ori
   `CaptionNoveltyDecision` result type carries the suppression reason and match
   details, enabling structured debug logging and future metadata storage.
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Caption novelty used weakest vector match** — `_is_anomaly` treated any
@@ -1824,6 +2178,9 @@ Thanks to [Alex Ultra](https://github.com/alex-mextner) for contributing the ori
   Replaced with the correct infinitive forms: `arrive`, `leave`, `drive`, `move`.
 
 ## [3.13.1] - 2026-05-05
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1864,6 +2221,9 @@ Thanks to [Alex Ultra](https://github.com/alex-mextner) for contributing the ori
   addition to plain strings. This fixes triage, discovery, and explain responses
   when Anthropic returns structured content blocks.
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Sentinel triage with Anthropic provider** — `_parse_response` used `str(content)`
@@ -1886,6 +2246,9 @@ Thanks to [Alex Ultra](https://github.com/alex-mextner) for contributing the ori
   inside the success path.
 
 ## [3.12.6] - 2026-05-03
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1910,6 +2273,9 @@ Thanks to [Alex Ultra](https://github.com/alex-mextner) for contributing the ori
 
 ## [3.12.5] - 2026-04-29
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Sentinel discovery snapshot stays within 20 k-char (~5 k token) budget** —
@@ -1931,6 +2297,9 @@ Thanks to [Alex Ultra](https://github.com/alex-mextner) for contributing the ori
     and cap, camera-count cap, budget compliance, and each of the four trim passes.
 
 ## [3.12.4] - 2026-04-28
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -1956,6 +2325,9 @@ Thanks to [Alex Ultra](https://github.com/alex-mextner) for contributing the ori
   `build_model_deployments` (ollama→edge, openai→cloud, empty providers).
 
 ## [3.12.3] - 2026-04-26
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -2004,6 +2376,9 @@ Thanks to [Alex Ultra](https://github.com/alex-mextner) for contributing the ori
 
 ## [3.12.2] - 2026-04-24
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Chat streaming no longer hangs under heavy VLM load** — `_invoke_model` now
@@ -2025,6 +2400,9 @@ Thanks to [Alex Ultra](https://github.com/alex-mextner) for contributing the ori
   chat UI always shows something actionable.
 
 ## [3.12.1] - 2026-04-24
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -2090,6 +2468,9 @@ The tables are recreated automatically on the next startup.
   streaming UI shows the complete response. Empty chat logs on mid-stream error
   now produce a safe fallback instead of crashing the turn.
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - HA intent-tool results containing `response_type` dict structures no longer
@@ -2154,6 +2535,9 @@ The tables are recreated automatically on the next startup.
 - **`tool_retrieval_limit` and `tool_relevance_threshold` options** — configurable in the
   Options flow. Retrieval limit (default `5`) sets the maximum tools per turn; relevance
   threshold (default `0.15`) sets the cosine similarity cutoff.
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -2224,6 +2608,9 @@ The tables are recreated automatically on the next startup.
   single-API configurations migrate automatically; the behaviour is identical when only one
   API is selected.
 
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
+
 ### Fixed
 
 - **Crash when no APIs configured** — `_async_handle_message` no longer raises `KeyError`
@@ -2250,6 +2637,9 @@ The tables are recreated automatically on the next startup.
 - **Feedback-trained cooldown wired for snooze and dismiss** — `record_cooldown_feedback`
   is now called from both the snooze action (notifier) and the dismiss action (actions),
   completing the feedback loop so per-entity cooldown multipliers actually accumulate.
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
@@ -2300,6 +2690,9 @@ The tables are recreated automatically on the next startup.
   post-grouping pass prevents off-area findings from being bundled into a
   `CompoundFinding` by transitive union-find bridging. A finding in *Garage* can no
   longer appear in a compound alert anchored to the *Front* camera.
+
+### Changed
+- HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
 
