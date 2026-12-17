@@ -188,6 +188,7 @@ from .telegram import EVENTS as TELEGRAM_EVENTS
 from .telegram import TelegramChat
 from .tv import TvAgent, tv_line
 from .tvapp import TvAppAgent
+from .tvscene import TvSceneAgent
 from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id, utcnow
 from .watch import INTERVAL_S, START_GRACE_S, FaultWatch
 from .water import WaterWatch
@@ -1480,6 +1481,29 @@ def _start_orchestrator(  # noqa: PLR0915
             tv_app.wants,
             tv_app.run,
             priority=9,  # before music (10), which also answers to "pusti"
+        )
+    )
+    async def stop_music_for_tv() -> tuple[bool, str] | None:
+        adapter_ = runtime.music_adapter
+        agent_ = runtime.music
+        if adapter_ is None or agent_ is None:
+            return None
+        if not any(p.playing for p in adapter_.players()):
+            return None
+        reply = await agent_.handle("zaustavi muziku")
+        runtime.notify()
+        return bool(reply.ok), reply.text
+
+    tv_scene = TvSceneAgent(hass, runtime.gateway, stop_music_for_tv)
+    orch.register(
+        AgentSpec(
+            "tv_scene",
+            PermissionLevel.CONTROLLED_EXECUTION,
+            "'Gledam televizor': stops the music, living-room lamps low, picture "
+            "and main light off, through the Tool Gateway, without a model.",
+            tv_scene.wants,
+            tv_scene.run,
+            priority=8,
         )
     )
     arrival = ArrivalAgent(lambda: runtime.insight)

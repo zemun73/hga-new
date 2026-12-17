@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- Voice "gledam televizor" / "gledamo film" (also written in Cyrillic): the music stops if it plays, the living-room lamps go to 15 %, the picture light and the main light go off, all through the Tool Gateway and without a model. The answer says what the gateway really returned; before, a cloud model planned the lamps in the background and the answer "done" came before anything happened (and never, when the model timed out).
+
 - Voice "pusti Netflix" / "otvori YouTube": starts the app on the Samsung television at once, without a model. The Samsung integrations' launch command is ignored by the user's UE55AU7022, so HGA asks the set directly over its local port 8001 (answer 200 = started). Netflix verified on the set; the YouTube id is the standard Tizen one. A switched-off set is reported, not woken.
 - `hga_tv_app` service (test, admin only): asks a Samsung set over its own local port 8001 to start an app and returns exactly what the set answered. First step towards a voice "pusti Netflix" for sets where the Samsung integrations' app launch is ignored.
 - Humidifier: HGA now notices when the Xiaomi humidifier stops by itself while the room is still dry (the device does not report an empty tank), and says "probably no water" on the satellites (07:00-22:00), in Telegram and in Home Assistant, every 30 minutes until it runs again. It is the brain's own watch, not an automation.
