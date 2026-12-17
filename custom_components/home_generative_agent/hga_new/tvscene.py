@@ -71,12 +71,14 @@ class TvSceneAgent:
         gateway: ToolGateway,
         stop_music: Callable[[], Awaitable[tuple[bool, str] | None]],
         kitchen: Callable[[], Any] | None = None,
+        music_states: Callable[[], set[str]] | None = None,
     ) -> None:
         """Keep the handles."""
         self._hass = hass
         self._gateway = gateway
         self._stop_music = stop_music
         self._kitchen = kitchen or (lambda: None)
+        self._music_states = music_states or (lambda: set())  # noqa: PLW0108
         self._before: dict[str, tuple[str, dict[str, Any]]] = {}
         self._paused_at: float | None = None
         self._watching_at: float | None = None
@@ -89,6 +91,8 @@ class TvSceneAgent:
         tv = find_tv(self._hass)
         if tv is None or tv.state != "on":
             return False  # the set is off: "pauza" is something else (the music)
+        if "playing" in self._music_states():
+            return False  # the music plays (the set is muted): "pauza" is its
         return bool(_PAUSE.search(t)) and not _NOT_FILM.search(t)
 
     def _resuming(self, t: str) -> bool:
@@ -98,7 +102,12 @@ class TvSceneAgent:
         tv = find_tv(self._hass)
         if tv is None or tv.state != "on":
             return False  # the set is off: "pusti ..." is something else
-        return bool(_THING.search(t) or _BARE_PLAY.search(t))
+        if _THING.search(t):
+            return True
+        # a bare "play" belongs to the music when it plays or waits paused
+        return bool(_BARE_PLAY.search(t)) and not (
+            self._music_states() & {"playing", "paused"}
+        )
 
     def wants(self, text: str) -> bool:
         """Return whether the sentence is "gledam televizor", "pauza" or "nastavi"."""
