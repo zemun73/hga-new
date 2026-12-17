@@ -60,7 +60,7 @@ async def test_it_stops_music_and_dims_the_lamps(hass) -> None:
 
     reply = await TvSceneAgent(hass, gateway, stop).run("gledam televizor")
     assert reply.ok
-    assert "muzika ugašena" in reply.text
+    assert reply.text == "Gotovo."
     assert gateway.calls[0] == (
         "turn_on",
         ["light.lampa1", "light.lampa2", "light.lampa_3"],
