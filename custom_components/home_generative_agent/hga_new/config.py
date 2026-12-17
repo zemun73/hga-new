@@ -22,8 +22,18 @@ RESERVE_KEY_FIELDS: dict[str, str] = {
     "groq": CONF_RESERVE_GROQ_KEY,
     "openrouter": CONF_RESERVE_OPENROUTER_KEY,
 }
+# FreeLLMAPI (the user's own OpenAI-compatible router of free providers).
+# It is an address plus a key, and two model names: "auto" for quick answers
+# and a stronger one (a named chain, e.g. "auto:smart") for planning.
+CONF_FREELLMAPI_URL = "freellmapi_url"
+CONF_FREELLMAPI_KEY = "freellmapi_key"
+CONF_FREELLMAPI_PLAN_MODEL = "freellmapi_plan_model"
+FREELLMAPI_PROVIDER = "freellmapi"
+DEFAULT_FREELLMAPI_MODEL = "auto"
 # Typed into a key field when reconfiguring: removes the stored key.
 CLEAR_KEY_MARK = "-"
+# Every key field of the subentry: stored as typed, never shown again.
+SECRET_KEY_FIELDS: tuple[str, ...] = (*RESERVE_KEY_FIELDS.values(), CONF_FREELLMAPI_KEY)
 
 
 def reserve_keys(data: dict[str, Any]) -> dict[str, str]:
@@ -36,6 +46,16 @@ def reserve_keys(data: dict[str, Any]) -> dict[str, str]:
     return out
 
 
+def freellmapi_settings(data: dict[str, Any]) -> tuple[str, str, str] | None:
+    """Return (base URL, key, planning model) when FreeLLMAPI is set up."""
+    url = str(data.get(CONF_FREELLMAPI_URL) or "").strip().rstrip("/")
+    key = str(data.get(CONF_FREELLMAPI_KEY) or "").strip()
+    if not url or not key or key == CLEAR_KEY_MARK:
+        return None
+    plan = str(data.get(CONF_FREELLMAPI_PLAN_MODEL) or "").strip()
+    return url, key, plan or DEFAULT_FREELLMAPI_MODEL
+
+
 DEFAULT_PRIMARY_MODEL = "iceman-free"
 DEFAULT_FALLBACK_MODEL = "big-pickle"
 DEFAULT_MAX_ACTIONS_PER_HOUR = 30
@@ -45,6 +65,7 @@ STATE_STORAGE_KEY = "home_generative_agent.hga_new_state"
 STATE_STORAGE_VERSION = 1
 
 SERVICE_ICEMAN_RUN = "hga_iceman_run"
+SERVICE_SCENE = "hga_scene"
 SERVICE_APPROVE = "hga_approve"
 SERVICE_REJECT = "hga_reject"
 SERVICE_KILL_SWITCH = "hga_kill_switch"

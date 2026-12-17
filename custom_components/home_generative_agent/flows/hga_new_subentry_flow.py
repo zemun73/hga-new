@@ -26,17 +26,20 @@ from homeassistant.helpers.selector import (
 from ..hga_new.config import (  # noqa: TID252
     CLEAR_KEY_MARK,
     CONF_FALLBACK_MODEL,
+    CONF_FREELLMAPI_PLAN_MODEL,
+    CONF_FREELLMAPI_URL,
     CONF_MAX_ACTIONS_PER_HOUR,
     CONF_OPENCODE_PASSWORD,
     CONF_OPENCODE_URL,
     CONF_PRIMARY_MODEL,
     CONF_SKIP_CONNECTION_TEST,
     DEFAULT_FALLBACK_MODEL,
+    DEFAULT_FREELLMAPI_MODEL,
     DEFAULT_MAX_ACTIONS_PER_HOUR,
     DEFAULT_PRIMARY_MODEL,
     ENV_FIELDS,
     MAX_ACTIONS_PER_HOUR_LIMIT,
-    RESERVE_KEY_FIELDS,
+    SECRET_KEY_FIELDS,
     SUBENTRY_TYPE_HGA_NEW,
 )
 from ..hga_new.iceman import OpenCodeClient  # noqa: TID252
@@ -92,8 +95,18 @@ def _schema(defaults: dict[str, Any], *, has_password: bool) -> vol.Schema:
                 vol.Optional(conf_key): TextSelector(
                     TextSelectorConfig(type=TextSelectorType.PASSWORD)
                 )
-                for conf_key in RESERVE_KEY_FIELDS.values()
+                for conf_key in SECRET_KEY_FIELDS
             },
+            vol.Optional(
+                CONF_FREELLMAPI_URL,
+                description={"suggested_value": defaults.get(CONF_FREELLMAPI_URL)},
+            ): TextSelector(TextSelectorConfig(type=TextSelectorType.URL)),
+            vol.Optional(
+                CONF_FREELLMAPI_PLAN_MODEL,
+                default=defaults.get(
+                    CONF_FREELLMAPI_PLAN_MODEL, DEFAULT_FREELLMAPI_MODEL
+                ),
+            ): TextSelector(),
             vol.Required(
                 CONF_MAX_ACTIONS_PER_HOUR,
                 default=defaults.get(
@@ -122,7 +135,7 @@ def _merge_reserve_keys(
     data: dict[str, Any], user_input: dict[str, Any], stored: dict[str, Any]
 ) -> None:
     """Typed key replaces, empty keeps the stored one, "-" removes it."""
-    for conf_key in RESERVE_KEY_FIELDS.values():
+    for conf_key in SECRET_KEY_FIELDS:
         typed = str(user_input.get(conf_key) or "").strip()
         data.pop(conf_key, None)
         if typed == CLEAR_KEY_MARK:
@@ -193,8 +206,8 @@ class HgaNewSubentryFlow(ConfigSubentryFlow):
                 )
         defaults = {**stored, **(user_input or {})}
         defaults.pop(CONF_OPENCODE_PASSWORD, None)  # never echo the password
-        for conf_key in RESERVE_KEY_FIELDS.values():
-            defaults.pop(conf_key, None)  # nor any reserve key
+        for conf_key in SECRET_KEY_FIELDS:
+            defaults.pop(conf_key, None)  # nor any reserve or router key
         return self.async_show_form(
             step_id="reconfigure" if current is not None else "user",
             data_schema=_schema(defaults, has_password=bool(stored)),

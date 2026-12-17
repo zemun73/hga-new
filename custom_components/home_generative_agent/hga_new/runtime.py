@@ -76,6 +76,7 @@ from .config import (
     SERVICE_REJECT,
     SERVICE_REPORT_PREVIEW,
     SERVICE_RULES,
+    SERVICE_SCENE,
     SERVICE_SET_MODE,
     SERVICE_SHADOW,
     SERVICE_STATUS,
@@ -83,6 +84,7 @@ from .config import (
     STATE_STORAGE_KEY,
     STATE_STORAGE_VERSION,
     SUBENTRY_TYPE_HGA_NEW,
+    freellmapi_settings,
     reserve_keys,
 )
 from .environment import EnvEntities, EnvironmentEngine
@@ -136,7 +138,7 @@ from .model_router import (
     ProviderError,
     QuotaTracker,
 )
-from .model_router.defaults import build_specs
+from .model_router.defaults import build_specs, freellmapi_specs
 from .model_router.discovery import discover_reserve_models
 from .model_router.router import ModelSpec, TaskProfile
 from .music.adapter import MusicAssistantAdapter, MusicAssistantError
@@ -164,6 +166,7 @@ from .orchestrator import (
 from .overview import OverviewAgent
 from .planning import Planner, TrendTracker
 from .report import REPORT_HOUR, RETRY_S, DailyReporter
+from .scenes import SceneManager, lamp_candidates
 from .situation import SituationAgent
 from .spots import SpotsAgent
 from .tasks import Incident, IncidentManager, Task, TaskEngine
@@ -199,6 +202,7 @@ class HgaNewRuntime:
     opencode_url: str
     memory: MemoryStore
     environment: EnvironmentEngine | None = None
+    scenes: SceneManager | None = None
     lights: LightEngine | None = None
     kitchen: KitchenLightEngine | None = None
     picture_light: PictureLightEngine | None = None
@@ -405,14 +409,19 @@ def model_specs(data: dict[str, Any]) -> list[ModelSpec]:
     if fallback and fallback != primary:
         overrides.append({"provider": "opencode", "model": fallback, "priority": 1})
     reserves = set(reserve_keys(data))
+    free_router = freellmapi_settings(data)
+    # FreeLLMAPI counts as a reserve: with it set, OpenCode is the last resort.
+    ahead = reserves | ({"freellmapi"} if free_router else set())
     specs = build_specs(
         {"opencode", *reserves},
         overrides,
-        reserve_providers=reserves,
+        reserve_providers=ahead,
         reserves_first=True,
     )
     wanted = {primary, fallback} - {""}
     out = []
+    if free_router:
+        out.extend(freellmapi_specs(free_router[2]))
     for spec in specs:
         if spec.provider != "opencode":
             out.append(spec)  # a reserve: listed only when its key is set
@@ -493,6 +502,10 @@ async def async_setup_hga_new(  # noqa: PLR0915
     adapters: dict[str, Any] = {"opencode": client}
     for provider, key in reserve_keys(data).items():
         adapters[provider] = OpenAICompatibleAdapter(provider, key, transport)
+    if free_router := freellmapi_settings(data):
+        adapters["freellmapi"] = OpenAICompatibleAdapter(
+            "freellmapi", free_router[1], transport, base_url=free_router[0]
+        )
     router = ModelRouter(adapters, model_specs(data), QuotaTracker())
     if len(adapters) > 1:
         entry.async_create_background_task(
@@ -538,6 +551,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
     except (TypeError, ValueError) as err:
         LOGGER.warning("HGA NEW: saved rules ignored (%s)", err)
         policy, rules = AirPolicy(), {}
+    runtime.scenes = SceneManager(hass, runtime.agent, gateway)
     runtime.rules = dict(rules)
     remember_rules(
         memory, policy, source=RULES_SOURCE if not rules else "korisnik (hga_rules)"
@@ -1727,6 +1741,24 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
         rt.notify()
         return out
 
+    async def scene(call: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        mgr = rt.scenes
+        if mgr is None:
+            msg = "HGA NEW scenes are not ready."
+            raise HomeAssistantError(msg)
+        if call.data["action"] == "restore":
+            out = await mgr.async_restore()
+        else:
+            ids = list(call.data.get("entity_id") or [])
+            if not ids:
+                ids = [s.entity_id for s in hass.states.async_all("light")]
+            out = await mgr.async_apply(
+                call.data["request"], lamp_candidates(ids), call.data.get("language")
+            )
+        rt.notify()
+        return out
+
     async def approve(call: ServiceCall) -> ServiceResponse:
         rt = runtime()
         user = await _require_admin(hass, call, SERVICE_APPROVE)
@@ -2221,6 +2253,23 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
                 vol.Optional("notes", default=[]): vol.All(
                     cv.ensure_list, [vol.All(cv.string, vol.Length(max=500))]
                 ),
+            }
+        ),
+        SupportsResponse.OPTIONAL,
+    )
+    reg(
+        SERVICE_SCENE,
+        scene,
+        vol.Schema(
+            {
+                vol.Optional("action", default="apply"): vol.In(["apply", "restore"]),
+                vol.Optional("request", default=""): vol.All(
+                    cv.string, vol.Length(max=500)
+                ),
+                vol.Optional("entity_id"): vol.All(
+                    cv.entity_ids, vol.Length(min=1, max=20)
+                ),
+                vol.Optional("language"): vol.In(["sr", "en"]),
             }
         ),
         SupportsResponse.OPTIONAL,

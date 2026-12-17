@@ -8,6 +8,11 @@ their own. See [RELEASING.md](RELEASING.md).
 ## [Unreleased]
 
 ### Added
+- HGA NEW can use a FreeLLMAPI router (address, key and a planning model such as `auto:pametan` in the
+  HGA NEW settings). With it set, ICEMAN asks FreeLLMAPI first and OpenCode is the last resort.
+- New service `hga_scene`: ICEMAN plans a lighting scene in one request to the planning model and
+  runs it through the Tool Gateway (WiZ lights stay protected). The lamps' state is saved first;
+  `action: restore` puts them back exactly as they were.
 - HGA NEW can use free-tier providers for ICEMAN: Gemini, Groq and OpenRouter (its free `:free`
   models are found automatically). Each is optional and off until its API key is entered in the
   HGA NEW settings (empty keeps the stored key, `-` removes it). Once one has a key, the free

@@ -131,6 +131,58 @@ def build_specs(
     return specs
 
 
+FREELLMAPI_PRIORITY = 5  # before the direct reserves (10 and up)
+_QUICK_PROFILES = frozenset(
+    {
+        TaskProfile.FAST,
+        TaskProfile.CLASSIFY,
+        TaskProfile.SUMMARIZE,
+        TaskProfile.TOOL_CALLING,
+    }
+)
+_PLANNING_PROFILES = frozenset({TaskProfile.PLAN, TaskProfile.REASONING})
+
+
+def freellmapi_specs(plan_model: str, quick_model: str = "auto") -> list[ModelSpec]:
+    """
+    Return the FreeLLMAPI models: one for quick answers, one for planning.
+
+    The user's own router picks the real model behind each name. Planning may
+    take a long time with a strong model, so it gets a long timeout; quick
+    answers must be fast, so they get a short one. With one name for both, a
+    single model serves every profile.
+    """
+    if plan_model == quick_model:
+        return [
+            ModelSpec(
+                provider="freellmapi",
+                model=quick_model,
+                profiles=ALL,
+                priority=FREELLMAPI_PRIORITY,
+                supports_tools=True,
+                timeout_s=120.0,
+            )
+        ]
+    return [
+        ModelSpec(
+            provider="freellmapi",
+            model=quick_model,
+            profiles=_QUICK_PROFILES,
+            priority=FREELLMAPI_PRIORITY,
+            supports_tools=True,
+            timeout_s=30.0,
+        ),
+        ModelSpec(
+            provider="freellmapi",
+            model=plan_model,
+            profiles=_PLANNING_PROFILES,
+            priority=FREELLMAPI_PRIORITY,
+            supports_tools=True,
+            timeout_s=150.0,
+        ),
+    ]
+
+
 def openrouter_free_specs(
     models: list[ModelInfo], *, limit: int = 5, base_priority: int = 20
 ) -> list[ModelSpec]:

@@ -1014,3 +1014,39 @@ weather_warnings_simulate:
       example: Beograd
       selector:
         text:
+
+hga_scene:
+  name: HGA NEW - Lighting scene
+  description: >-
+    ICEMAN plans a lighting scene in one request to the planning model (it may
+    take a while, so call it in the background) and runs it through the Tool
+    Gateway. The lamps' state is saved first; action restore puts them back.
+    WiZ lights stay protected.
+  fields:
+    action:
+      name: Action
+      description: apply (default) builds the scene, restore undoes the last one.
+      default: apply
+      selector:
+        select:
+          options: [apply, restore]
+    request:
+      name: Scene
+      description: The scene in plain words (apply only).
+      example: "Mirna topla atmosfera za čitanje"
+      selector:
+        text:
+          multiline: true
+    entity_id:
+      name: Lamps
+      description: The lights the scene may use. Empty means all lamps (indicators and screens are skipped).
+      selector:
+        entity:
+          multiple: true
+          domain: light
+    language:
+      name: Language
+      description: sr or en.
+      selector:
+        select:
+          options: [sr, en]

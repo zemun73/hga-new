@@ -24,8 +24,8 @@ async def discover_reserve_models(
     that cannot be reached is left as configured: its calls fail over anyway.
     """
     for provider, adapter in adapters.items():
-        if provider == "opencode":
-            continue
+        if provider in ("opencode", "freellmapi"):
+            continue  # FreeLLMAPI names routes ("auto"), not models it lists
         try:
             models = await adapter.list_models()
         except Exception as err:  # noqa: BLE001 - discovery must never break setup
