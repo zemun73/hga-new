@@ -1483,6 +1483,7 @@ def _start_orchestrator(  # noqa: PLR0915
             priority=9,  # before music (10), which also answers to "pusti"
         )
     )
+
     async def stop_music_for_tv() -> tuple[bool, str] | None:
         adapter_ = runtime.music_adapter
         agent_ = runtime.music
@@ -1494,7 +1495,9 @@ def _start_orchestrator(  # noqa: PLR0915
         runtime.notify()
         return bool(reply.ok), reply.text
 
-    tv_scene = TvSceneAgent(hass, runtime.gateway, stop_music_for_tv)
+    tv_scene = TvSceneAgent(
+        hass, runtime.gateway, stop_music_for_tv, lambda: runtime.kitchen
+    )
     orch.register(
         AgentSpec(
             "tv_scene",

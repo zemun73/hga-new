@@ -58,9 +58,25 @@ async def test_it_stops_music_and_dims_the_lamps(hass) -> None:
     async def stop():
         return True, "Zaustavljeno."
 
-    reply = await TvSceneAgent(hass, gateway, stop).run("gledam televizor")
+    class Engine:
+        def __init__(self) -> None:
+            self.marked = 0
+            self.tv: bool | None = None
+
+        def mark_command(self) -> None:
+            self.marked += 1
+
+        def set_tv_mode(self, *, on: bool) -> None:
+            self.tv = on
+
+    engine = Engine()
+    reply = await TvSceneAgent(hass, gateway, stop, lambda: engine).run(
+        "gledam televizor"
+    )
     assert reply.ok
     assert reply.text == "Prijatno gledanje."
+    assert engine.marked == 1
+    assert engine.tv is True  # the kitchen engine keeps the low look
     assert gateway.calls[0] == (
         "turn_on",
         ["light.lampa1", "light.lampa2", "light.lampa_3"],

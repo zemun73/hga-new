@@ -56,6 +56,22 @@ def ctx(**kw: Any) -> KitchenContext:
 # -- the reasoning, with no Home Assistant ---------------------------------
 
 
+def test_television_look_holds_in_and_out_of_the_kitchen() -> None:
+    for present in (True, False):
+        plan = decide(
+            ctx(tv=True, present=present, lights_on=True, brightness_pct=30), P
+        )
+        assert plan.action == "dim"
+        assert plan.look == P.tv
+    low = decide(ctx(tv=True, lights_on=True, brightness_pct=10), P)
+    assert low.action == "none"
+    dark = decide(ctx(tv=True, lights_on=False, lux=20.0), P)
+    assert dark.action == "on"
+    assert dark.look == P.tv
+    gone = decide(ctx(tv=True, present=False, lights_on=False, lux=20.0), P)
+    assert gone.action == "none"
+
+
 def test_dark_with_nobody_switches_on_soft_and_with_somebody_bright() -> None:
     soft = decide(ctx(present=False), P)
     assert soft.action == "on"

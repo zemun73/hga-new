@@ -60,11 +60,13 @@ class TvSceneAgent:
         hass: HomeAssistant,
         gateway: ToolGateway,
         stop_music: Callable[[], Awaitable[tuple[bool, str] | None]],
+        kitchen: Callable[[], Any] | None = None,
     ) -> None:
         """Keep the handles."""
         self._hass = hass
         self._gateway = gateway
         self._stop_music = stop_music
+        self._kitchen = kitchen or (lambda: None)
 
     def wants(self, text: str) -> bool:
         """Return whether the sentence is "gledam televizor" or like it."""
@@ -118,6 +120,10 @@ class TvSceneAgent:
             )
         else:
             failed.append("lampe se ne javljaju")
+        engine = self._kitchen()
+        if engine is not None:
+            engine.mark_command()  # our own change, not a hand on the switch
+            engine.set_tv_mode(on=True)  # and the kitchen keeps the low look
         kitchen = self._live(_KITCHEN[2], only_on=True)
         if kitchen:
             ok, msg = await self._light(

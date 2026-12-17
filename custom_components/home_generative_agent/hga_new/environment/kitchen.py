@@ -43,6 +43,7 @@ from homeassistant.core import EVENT_STATE_CHANGED, callback
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
+from ..tv import find_tv  # noqa: TID252
 from ..types import ExecutionOutcome, ToolCall, new_task_id  # noqa: TID252
 from .lights import AGENT, BUDGET_POOL
 
@@ -106,6 +107,9 @@ class KitchenPolicy:
     ambient: Look = Look(30, 3200)  # dark and nobody there, and after leaving
     active: Look = Look(60, 5600)  # somebody is in the kitchen
     away: Look = Look(30, 3200)  # the soft level after leaving
+    tv: Look = Look(10, 2700)  # "gledam televizor": warm and low, in and out
+    tv_max_s: float = 21600.0  # the television mode ends by itself after 6 hours
+    tv_grace_s: float = 600.0  # the set may still be starting when the mode begins
     night_mode: Look = Look(10, 3200)  # "Laku noć": the soft light for a night visit
     night_off_after_s: float = 120.0  # nobody for this long: off (night mode)
     night_manual_hold_s: float = 300.0  # switched off by hand: not on again at once
@@ -161,6 +165,7 @@ class KitchenContext:
     morning_hold: bool = False  # switched off by hand for the night
     night: bool = False  # "Laku noć" night mode is on (until 07:00)
     fresh_entry: bool = False  # somebody walked in after the night mode began
+    tv: bool = False  # "gledam televizor" is on: the low warm look, coming or going
 
 
 @dataclass
@@ -232,6 +237,31 @@ def decide_night(ctx: KitchenContext, policy: KitchenPolicy) -> KitchenPlan:  # 
     )
 
 
+def _decide_tv(ctx: KitchenContext, policy: KitchenPolicy) -> KitchenPlan:
+    """While the television is watched the kitchen keeps its low warm look."""
+    tv = policy.tv
+    if not ctx.lights_on:
+        if ctx.present and ctx.lux is not None and ctx.lux < policy.on_below_lux:
+            return KitchenPlan(
+                "on",
+                tv,
+                [
+                    "gledanje televizora, neko je u kuhinji",
+                    f"{tv.brightness}% / {tv.kelvin} K",
+                ],
+            )
+        return KitchenPlan(
+            "none", reasons=["gledanje televizora: kuhinja ostaje kako je"]
+        )
+    if (ctx.brightness_pct or 0) > tv.brightness + 3:
+        return KitchenPlan(
+            "dim",
+            tv,
+            [f"gledanje televizora: kuhinja na {tv.brightness}% / {tv.kelvin} K"],
+        )
+    return KitchenPlan("none", reasons=["gledanje televizora: svetlo je već nisko"])
+
+
 def decide(ctx: KitchenContext, policy: KitchenPolicy) -> KitchenPlan:  # noqa: PLR0911, PLR0912
     """Pure decision with reasons; no side effects."""
     if ctx.night:
@@ -265,6 +295,8 @@ def decide(ctx: KitchenContext, policy: KitchenPolicy) -> KitchenPlan:  # noqa: 
             "off",
             reasons=[f"dovoljno dnevnog svetla (preko {limit:g} lx): gasim svetlo"],
         )
+    if ctx.tv:
+        return _decide_tv(ctx, policy)
     present = bool(ctx.present)  # a missing presence sensor means: nobody
     want = policy.active if present else policy.ambient
     if not ctx.lights_on:
@@ -397,6 +429,7 @@ class KitchenLightEngine:
         self._manual_at: float | None = None
         self._manual_off_at: float | None = None
         self._brain_on_at: float | None = None
+        self._tv_since: float | None = None
         self._rejections: list[float] = []
         self._manual_looks: list[tuple[float, str, int, int | None]] = []
         self._unsubs: list[Callable[[], None]] = []
@@ -425,6 +458,25 @@ class KitchenLightEngine:
             )
         )
         self._hass.async_create_task(self.async_evaluate())
+
+    def set_tv_mode(self, *, on: bool) -> None:
+        """Start or end the television look ("gledam televizor")."""
+        self._tv_since = self._wall() if on else None
+        if on:
+            self._hass.async_create_task(self.async_evaluate())
+
+    def _tv_active(self) -> bool:
+        """Return whether the television look still holds; end it when it is over."""
+        since = self._tv_since
+        if since is None:
+            return False
+        age = self._wall() - since
+        tv = find_tv(self._hass)
+        off = tv is None or tv.state != "on"
+        if age > self.policy.tv_max_s or (off and age > self.policy.tv_grace_s):
+            self._tv_since = None  # the set is off (or it was long ago): normal rules
+            return False
+        return True
 
     def mark_command(self) -> None:
         """Say that a command from the brain itself is about to change the bulbs."""
@@ -685,6 +737,8 @@ class KitchenLightEngine:
         learned = self._learned()
         night_since = self.night_since()
         night = night_since is not None
+        if night:
+            self._tv_since = None  # "Laku noć" ends the television look
         guards = [g for g in self.guards if self._state(g) == "on"]
         if night:  # a sleeping house is what the night mode is for
             guards = [g for g in guards if not g.endswith("sleep_mode")]
@@ -715,6 +769,7 @@ class KitchenLightEngine:
             learned=learned,
             morning_hold=self._morning_hold(),
             night=night,
+            tv=self._tv_active(),
             fresh_entry=night
             and self._presence_on_at is not None
             and night_since is not None
