@@ -1479,7 +1479,7 @@ def _start_orchestrator(  # noqa: PLR0915
             "own local door; the set is only asked to open the app.",
             tv_app.wants,
             tv_app.run,
-            priority=21,
+            priority=9,  # before music (10), which also answers to "pusti"
         )
     )
     arrival = ArrivalAgent(lambda: runtime.insight)

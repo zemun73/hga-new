@@ -85,6 +85,11 @@ _VERB = re.compile(
     r"\b(pusti|pustiti|pokreni|pokrenuti|otvori|otvoriti|upali|stavi|daj|ukljuci|"
     r"prebaci|hocu|zelim|gledam|gledati|idemo)\b"
 )
+# "pusti pesmu sa youtube-a" is music, not the television app.
+_MUSIC = re.compile(
+    r"\b(muzik\w*|pesm\w*|pesama|album\w*|song\w*|track\w*|plejlist\w*|"
+    r"playlist|radio|plejer\w*|kembridz|strimer\w*)\b"
+)
 _WORD = re.compile(r"[a-z0-9]+")
 _DOWN = {"unavailable", "unknown"}
 _OK = {200, 201}
@@ -118,7 +123,7 @@ class TvAppAgent:
     def wants(self, text: str) -> bool:
         """Return whether the sentence asks to start a known TV app."""
         t = fold(text)
-        return bool(_VERB.search(t)) and _app_in(t) is not None
+        return bool(_VERB.search(t)) and _app_in(t) is not None and not _MUSIC.search(t)
 
     async def run(self, text: str) -> BrainReply:
         """Start the app and say what happened, in one short sentence."""
