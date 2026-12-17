@@ -159,7 +159,7 @@ class TvSceneAgent:
         sent = res.outcome.value in ("executed", "verified", "verification_failed")
         return sent, str(res.detail or res.outcome.value)
 
-    async def _pause(self) -> BrainReply:  # noqa: PLR0912
+    async def _pause(self) -> BrainReply:
         """Pause: the film stops and the lights are as before the television."""
         failed: list[str] = []
         key = self._hass.async_create_task(self._tv_key("media_pause"))
@@ -167,41 +167,37 @@ class TvSceneAgent:
         engine = self._kitchen()
         if engine is not None:
             engine.mark_command()  # our own change, not a hand on the switch
+        said: list[str] = []
         if self._before:
             for eid, (state, data) in self._before.items():
                 if self._hass.states.get(eid) is None:
                     continue
-                ok, msg = await self._light(
+                await self._step(
                     task_id,
                     [eid],
                     "turn_off" if state == "off" else "turn_on",
                     data,
+                    "",
+                    f"{eid} nije prošlo",
+                    said,
+                    failed,
                 )
-                if not ok:
-                    failed.append(f"{eid} nije prošlo ({msg})")
         else:  # no memory of it (restart in the middle of the film)
-            lamps = self._live(_LIVING[2])
-            if lamps:
-                ok, msg = await self._light(
-                    task_id, lamps, "turn_on", {"brightness_pct": PAUSE_PCT}
-                )
-                if not ok:
-                    failed.append(f"lampe nisu prošle ({msg})")
-            kitchen = self._live(_KITCHEN[2])
-            if kitchen:
-                ok, msg = await self._light(
-                    task_id,
-                    kitchen,
-                    "turn_on",
+            usual = (
+                (_LIVING[2], {"brightness_pct": PAUSE_PCT}, "lampe nisu prošle"),
+                (
+                    _KITCHEN[2],
                     {"brightness_pct": 30, "color_temp_kelvin": 3200},
-                )
-                if not ok:
-                    failed.append(f"kuhinja nije prošla ({msg})")
-            pic = self._live(_PICTURE[2])  # the usual evening light
-            if pic:
-                ok, msg = await self._light(task_id, pic, "turn_on", {})
-                if not ok:
-                    failed.append(f"svetlo slika nije prošlo ({msg})")
+                    "kuhinja nije prošla",
+                ),
+                (_PICTURE[2], {}, "svetlo slika nije prošlo"),  # the evening light
+            )
+            for eids, data, label in usual:
+                live = self._live(eids)
+                if live:
+                    await self._step(
+                        task_id, live, "turn_on", data, "", label, said, failed
+                    )
         if engine is not None:
             engine.set_tv_mode(on=False)  # the kitchen goes back to its usual rules
         self._paused_at = time.monotonic()
@@ -246,6 +242,25 @@ class TvSceneAgent:
         res = await self._gateway.async_execute(AGENT, call)
         return bool(res.ok), str(res.detail or res.outcome.value)
 
+    async def _step(  # noqa: PLR0913
+        self,
+        task_id: str,
+        eids: list[str],
+        service: str,
+        data: dict[str, Any],
+        done: str,
+        failed_as: str,
+        said: list[str],
+        failed: list[str],
+    ) -> None:
+        """Do one light call and note what it said, or why it failed."""
+        ok, msg = await self._light(task_id, eids, service, data)
+        if ok:
+            if done:
+                said.append(done)
+        else:
+            failed.append(f"{failed_as} ({msg})")
+
     async def run(self, text: str) -> BrainReply:
         """Do the scene (or the pause) and report exactly what happened."""
         t = _plain(text)
@@ -257,9 +272,7 @@ class TvSceneAgent:
             self._paused_at = None
         return await self._scene(stop_music=not was_paused, play=resume)
 
-    async def _scene(  # noqa: PLR0912
-        self, *, stop_music: bool, play: bool = False
-    ) -> BrainReply:
+    async def _scene(self, *, stop_music: bool, play: bool = False) -> BrainReply:
         said: list[str] = []
         failed: list[str] = []
         key = self._hass.async_create_task(self._tv_key("media_play")) if play else None
@@ -275,11 +288,15 @@ class TvSceneAgent:
         task_id = new_task_id()
         lamps = self._live(_LIVING[2])
         if lamps:
-            ok, msg = await self._light(
-                task_id, lamps, "turn_on", {"brightness_pct": LAMP_PCT}
-            )
-            (said if ok else failed).append(
-                f"lampe na {LAMP_PCT} posto" if ok else f"lampe nisu prošle ({msg})"
+            await self._step(
+                task_id,
+                lamps,
+                "turn_on",
+                {"brightness_pct": LAMP_PCT},
+                f"lampe na {LAMP_PCT} posto",
+                "lampe nisu prošle",
+                said,
+                failed,
             )
         else:
             failed.append("lampe se ne javljaju")
@@ -287,28 +304,34 @@ class TvSceneAgent:
         if engine is not None:
             engine.mark_command()  # our own change, not a hand on the switch
             engine.set_tv_mode(on=True)  # and the kitchen keeps the low look
-        kitchen = self._live(_KITCHEN[2], only_on=True)
-        if kitchen:
-            ok, msg = await self._light(
-                task_id, kitchen, "turn_on", {"brightness_pct": KITCHEN_PCT}
-            )
-            (said if ok else failed).append(
-                f"kuhinja na {KITCHEN_PCT} posto"
-                if ok
-                else f"kuhinja nije prošla ({msg})"
-            )
-        pic = self._live(_PICTURE[2], only_on=True)
-        if pic:
-            ok, msg = await self._light(task_id, pic, "turn_off", {})
-            (said if ok else failed).append(
-                "svetlo slika ugašeno" if ok else f"svetlo slika nije prošlo ({msg})"
-            )
-        main = self._live(MAIN_LIGHTS, only_on=True)
-        if main:
-            ok, msg = await self._light(task_id, main, "turn_off", {})
-            (said if ok else failed).append(
-                "glavno svetlo ugašeno" if ok else f"glavno svetlo nije prošlo ({msg})"
-            )
+        dim = (
+            (
+                self._live(_KITCHEN[2], only_on=True),
+                "turn_on",
+                {"brightness_pct": KITCHEN_PCT},
+                f"kuhinja na {KITCHEN_PCT} posto",
+                "kuhinja nije prošla",
+            ),
+            (
+                self._live(_PICTURE[2], only_on=True),
+                "turn_off",
+                {},
+                "svetlo slika ugašeno",
+                "svetlo slika nije prošlo",
+            ),
+            (
+                self._live(MAIN_LIGHTS, only_on=True),
+                "turn_off",
+                {},
+                "glavno svetlo ugašeno",
+                "glavno svetlo nije prošlo",
+            ),
+        )
+        for eids, service, data, done, failed_as in dim:
+            if eids:
+                await self._step(
+                    task_id, eids, service, data, done, failed_as, said, failed
+                )
         if key is not None:
             ok, msg = await key
             if not ok:
