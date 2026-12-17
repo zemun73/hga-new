@@ -12,7 +12,9 @@ their own. See [RELEASING.md](RELEASING.md).
   HGA NEW settings). With it set, ICEMAN asks FreeLLMAPI first and OpenCode is the last resort.
 - New service `hga_scene`: ICEMAN plans a lighting scene in one request to the planning model and
   runs it through the Tool Gateway (WiZ lights stay protected). The lamps' state is saved first;
-  `action: restore` puts them back exactly as they were.
+  `action: restore` puts them back exactly as they were. By default a scene covers the living room
+  lamps and the kitchen (the kitchen is part of the living room), including the four WiZ kitchen
+  bulbs, which are exempted for ICEMAN by exact id only.
 - HGA NEW can use free-tier providers for ICEMAN: Gemini, Groq and OpenRouter (its free `:free`
   models are found automatically). Each is optional and off until its API key is entered in the
   HGA NEW settings (empty keeps the stored key, `-` removes it). Once one has a key, the free

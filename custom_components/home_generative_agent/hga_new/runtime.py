@@ -552,6 +552,9 @@ async def async_setup_hga_new(  # noqa: PLR0915
         LOGGER.warning("HGA NEW: saved rules ignored (%s)", err)
         policy, rules = AirPolicy(), {}
     runtime.scenes = SceneManager(hass, runtime.agent, gateway)
+    # The user's decision (2026-12-17): the kitchen is part of the living room,
+    # so ICEMAN's scenes may use the four kitchen WiZ bulbs (exact ids only).
+    gateway.exempt_protected("iceman", list(KITCHEN_BULBS))
     runtime.rules = dict(rules)
     remember_rules(
         memory, policy, source=RULES_SOURCE if not rules else "korisnik (hga_rules)"
