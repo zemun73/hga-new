@@ -11,10 +11,12 @@ answer says what really happened, from what the Tool Gateway returned.
 from __future__ import annotations
 
 import re
+import time
 from typing import TYPE_CHECKING, Any
 
 from .lightcmd import AGENT, BUDGET_POOL, GROUPS
 from .orchestrator import BrainReply
+from .tv import find_tv
 from .tvapp import _plain, asks_for_tv_app
 from .types import ToolCall, new_task_id
 
@@ -27,6 +29,7 @@ if TYPE_CHECKING:
 
 LAMP_PCT = 15
 KITCHEN_PCT = 10  # only the brightness: the colour the bulbs have stays
+PAUSE_PCT = 100  # the lamps while the film is paused
 MAIN_LIGHTS = ("light.glavno_svetlo_dnevna_soba",)
 _BAD = {"unknown", "unavailable", "none", ""}
 _LIVING = next(g for g in GROUPS if g[0] == "living")
@@ -38,6 +41,13 @@ _WATCH = re.compile(
     r"hocu da gledam|hocemo da gledamo)\b"
 )
 _THING = re.compile(r"\b(televizor\w*|televizij\w*|tv|film\w*|serij\w*|utakmic\w*)\b")
+_PAUSE = re.compile(r"\b(pauza|pauziraj|pauziran\w*|zastani|stani|stop)\b")
+_RESUME = re.compile(
+    r"\b(nastavi|nastavljam|nastavljamo|nastavite|pusti|pustam|play|plej|dalje)\b"
+)
+_PAUSE_LIMIT_S = 10800.0  # a pause older than this is forgotten
+_WATCH_LIMIT_S = 21600.0  # "pauza" belongs to the film for 6 hours after the scene
+_NOT_FILM = re.compile(r"\b(muzik\w*|pesm\w*|radio|album\w*|netflix|youtube)\b")
 _QUESTION = re.compile(r"\b(da li|dal|jel|je li|koliko|zasto|sta|zar|ima li)\b")
 
 
@@ -67,10 +77,67 @@ class TvSceneAgent:
         self._gateway = gateway
         self._stop_music = stop_music
         self._kitchen = kitchen or (lambda: None)
+        self._switched_off: list[str] = []  # lights the scene put out
+        self._paused_at: float | None = None
+        self._watching_at: float | None = None
+
+    def _pausing(self, t: str) -> bool:
+        if self._watching_at is None or self._paused_at is not None:
+            return False
+        if time.monotonic() - self._watching_at > _WATCH_LIMIT_S:
+            return False
+        tv = find_tv(self._hass)
+        if tv is None or tv.state != "on":
+            return False  # the set is off: "pauza" is something else (the music)
+        return bool(_PAUSE.search(t)) and not _NOT_FILM.search(t)
+
+    def _resuming(self, t: str) -> bool:
+        if self._paused_at is None:
+            return False
+        if time.monotonic() - self._paused_at > _PAUSE_LIMIT_S:
+            self._paused_at = None
+            return False
+        return (
+            bool(_RESUME.search(t))
+            and not _NOT_FILM.search(t)
+            and not _QUESTION.search(t)
+        )
 
     def wants(self, text: str) -> bool:
-        """Return whether the sentence is "gledam televizor" or like it."""
-        return asks_for_tv_scene(text)
+        """Return whether the sentence is "gledam televizor", "pauza" or "nastavi"."""
+        t = _plain(text)
+        return asks_for_tv_scene(text) or self._pausing(t) or self._resuming(t)
+
+    async def _pause(self) -> BrainReply:
+        """Pause: every light the scene changed shines normally again."""
+        failed: list[str] = []
+        task_id = new_task_id()
+        lamps = self._live(_LIVING[2])
+        if lamps:
+            ok, msg = await self._light(
+                task_id, lamps, "turn_on", {"brightness_pct": PAUSE_PCT}
+            )
+            if not ok:
+                failed.append(f"lampe nisu prošle ({msg})")
+        back = self._live(tuple(self._switched_off))
+        if back:
+            ok, msg = await self._light(task_id, back, "turn_on", {})
+            if not ok:
+                failed.append(f"svetlo nije prošlo ({msg})")
+        engine = self._kitchen()
+        if engine is not None:
+            engine.set_tv_mode(on=False)  # the kitchen goes back to its usual rules
+        self._paused_at = time.monotonic()
+        out = "Pauza."
+        if failed:
+            out += " Nije prošlo: " + "; ".join(failed) + "."
+        return BrainReply(
+            handled=True,
+            text=out,
+            agent="tv_scene",
+            ok=not failed,
+            data={"paused": True, "failed": failed},
+        )
 
     def _live(self, eids: tuple[str, ...], *, only_on: bool = False) -> list[str]:
         out = []
@@ -99,11 +166,23 @@ class TvSceneAgent:
         res = await self._gateway.async_execute(AGENT, call)
         return bool(res.ok), str(res.detail or res.outcome.value)
 
-    async def run(self, text: str) -> BrainReply:  # noqa: ARG002
-        """Do the scene and report exactly what happened."""
+    async def run(self, text: str) -> BrainReply:
+        """Do the scene (or the pause) and report exactly what happened."""
+        t = _plain(text)
+        if self._pausing(t):
+            return await self._pause()
+        resume = self._resuming(t)
+        if resume:
+            self._paused_at = None
+        return await self._scene(stop_music=not resume)
+
+    async def _scene(self, *, stop_music: bool) -> BrainReply:
         said: list[str] = []
         failed: list[str] = []
-        stopped = await self._stop_music()
+        self._watching_at = time.monotonic()
+        self._paused_at = None
+        self._switched_off = []
+        stopped = await self._stop_music() if stop_music else None
         if stopped is not None:
             ok, msg = stopped
             (said if ok else failed).append(
@@ -137,12 +216,16 @@ class TvSceneAgent:
         pic = self._live(_PICTURE[2], only_on=True)
         if pic:
             ok, msg = await self._light(task_id, pic, "turn_off", {})
+            if ok:
+                self._switched_off += pic
             (said if ok else failed).append(
                 "svetlo slika ugašeno" if ok else f"svetlo slika nije prošlo ({msg})"
             )
         main = self._live(MAIN_LIGHTS, only_on=True)
         if main:
             ok, msg = await self._light(task_id, main, "turn_off", {})
+            if ok:
+                self._switched_off += main
             (said if ok else failed).append(
                 "glavno svetlo ugašeno" if ok else f"glavno svetlo nije prošlo ({msg})"
             )

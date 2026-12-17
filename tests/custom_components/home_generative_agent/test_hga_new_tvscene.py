@@ -99,3 +99,50 @@ async def test_a_failure_is_said_not_hidden(hass) -> None:
     reply = await TvSceneAgent(hass, _Gateway(ok=False), stop).run("gledam televizor")
     assert not reply.ok
     assert reply.text.startswith("Nije prošlo")
+
+
+async def test_pause_gives_normal_light_and_resume_the_cinema_look(hass) -> None:
+    _lights(hass)
+    gateway = _Gateway()
+
+    async def stop():
+        return None
+
+    class Engine:
+        def __init__(self) -> None:
+            self.tv: bool | None = None
+
+        def mark_command(self) -> None:
+            return None
+
+        def set_tv_mode(self, *, on: bool) -> None:
+            self.tv = on
+
+    hass.states.async_set("media_player.tv", "on", {"device_class": "tv"})
+    engine = Engine()
+    agent = TvSceneAgent(hass, gateway, stop, lambda: engine)
+    assert not agent.wants("pauza")  # nothing is watched yet
+    assert not agent.wants("pusti film")
+    await agent.run("gledam televizor")
+    hass.states.async_set("light.svetlo_slika", "off")  # the scene put it out
+    assert agent.wants("pauza")
+    assert not agent.wants("pauza muzike")
+    assert not agent.wants("nastavi film")  # not paused yet
+    gateway.calls.clear()
+    reply = await agent.run("Пауза")
+    assert reply.text == "Pauza."
+    assert gateway.calls[0] == (
+        "turn_on",
+        ["light.lampa1", "light.lampa2", "light.lampa_3"],
+        {"brightness_pct": 100},
+    )
+    assert gateway.calls[1] == ("turn_on", ["light.svetlo_slika"], {})
+    assert engine.tv is False
+    assert agent.wants("pusti film")
+    assert agent.wants("nastavi film")
+    assert not agent.wants("pusti muziku")
+    gateway.calls.clear()
+    reply = await agent.run("pusti film")
+    assert reply.text == "Prijatno gledanje."
+    assert engine.tv is True
+    assert gateway.calls[0][2] == {"brightness_pct": 15}

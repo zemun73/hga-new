@@ -462,8 +462,7 @@ class KitchenLightEngine:
     def set_tv_mode(self, *, on: bool) -> None:
         """Start or end the television look ("gledam televizor")."""
         self._tv_since = self._wall() if on else None
-        if on:
-            self._hass.async_create_task(self.async_evaluate())
+        self._hass.async_create_task(self.async_evaluate())
 
     def _tv_active(self) -> bool:
         """Return whether the television look still holds; end it when it is over."""
