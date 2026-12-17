@@ -73,6 +73,11 @@ SCENE_NOTES: dict[str, list[str]] = {
         "Nikada bljeskanje ni brzo treptanje. Samo stalna, mirna svetla.",
         "Samo svetla. Ne diraj muziku, klimu, prečišćivač ni bilo šta drugo.",
         "Lampu koja ne treba za scenu ostavi kako jeste ili je ugasi.",
+        "Svetlo slika (light.svetlo_slika) je samo uključi/isključi: za film, TV, "
+        "horor, spavanje i mrak ga ugasi; pali ga samo za čitanje, večeru, "
+        "opuštanje i društvo.",
+        "Za film i TV drži kuhinjska svetla vrlo slaba (jačina ispod 30) ili ih "
+        "ugasi, a radno svetlo u kuhinji ugasi.",
     ],
     "en": [
         "This is a scene: plan everything at once, one call for each lamp.",
@@ -82,6 +87,11 @@ SCENE_NOTES: dict[str, list[str]] = {
         "Never flashing or quick blinking. Only steady, calm light.",
         "Lights only. Do not touch music, climate, the purifier or anything else.",
         "A lamp the scene does not need stays as it is, or goes off.",
+        "The picture light (light.svetlo_slika) is on/off only: turn it off for "
+        "movies, TV, horror, sleep and darkness; on only for reading, dinner, "
+        "relaxing and company.",
+        "For movies and TV keep the kitchen lights very low (brightness below 30) "
+        "or off, and the kitchen work light off.",
     ],
 }
 
