@@ -333,7 +333,10 @@ class PlaybackOrchestrator:
             ok, outcome, detail = await self._call(
                 "media_player", svc, group, {}, f"muzika: {action} na {player.name}"
             )
-            if not ok:
+            # A receiver that cannot stop answers the pause with "on", not
+            # "paused": the command ran, so that is not a failure.
+            fallback = action == "stop" and svc == "media_pause"
+            if not ok and not (fallback and outcome == "verification_failed"):
                 return self._refused(outcome, detail)
         state = await self._await_state(eid, want)
         if state in want:
