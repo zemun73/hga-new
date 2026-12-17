@@ -49,6 +49,9 @@ DEFAULT_RULES: dict[str, ToolRule] = {
     # the da/ne buttons under a Telegram proposal (a message, nothing else)
     "telegram_bot.send_message": ToolRule(P.RECOMMENDATION, Risk.LOW),
     "persistent_notification.create": ToolRule(P.RECOMMENDATION, Risk.LOW),
+    "persistent_notification.dismiss": ToolRule(P.RECOMMENDATION, Risk.LOW),
+    # a spoken warning on a satellite (a sentence, nothing is switched)
+    "assist_satellite.announce": ToolRule(P.RECOMMENDATION, Risk.LOW),
     "scene.turn_on": _CONTROL_MED,
     "select.select_option": _CONTROL_MED,
     "cover.*": _APPROVAL_HIGH,

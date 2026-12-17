@@ -185,6 +185,7 @@ from .telegram import TelegramChat
 from .tv import TvAgent, tv_line
 from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id, utcnow
 from .watch import INTERVAL_S, START_GRACE_S, FaultWatch
+from .water import WaterWatch
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -240,6 +241,7 @@ class HgaNewRuntime:
     music_monitor: MusicMonitor | None = None
     music_adapter: MusicAssistantAdapter | None = None
     call_ducker: CallDucker | None = None
+    water_watch: WaterWatch | None = None
     tasks: TaskEngine | None = None
     health: HealthSupervisor | None = None
     grace_mode: str = "shadow"
@@ -579,6 +581,12 @@ async def async_setup_hga_new(  # noqa: PLR0915
         runtime.environment.listeners.append(runtime.notify)
         runtime.environment.async_start()
         entry.async_on_unload(runtime.environment.async_stop)
+        if env.humidifier:
+            runtime.water_watch = WaterWatch(
+                hass, runtime, runtime.environment, env.humidifier
+            )
+            runtime.water_watch.async_start()
+            entry.async_on_unload(runtime.water_watch.async_stop)
     _start_lights(hass, entry, runtime, data, env)
     _start_kitchen(hass, entry, runtime, data)
     _start_picture_light(hass, entry, runtime)

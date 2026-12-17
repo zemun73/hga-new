@@ -280,6 +280,11 @@ class EnvironmentEngine:
         self._last_probe_at = None
         self._last_running_at = None
 
+    def recently_commanded(self, eid: str, within_s: float) -> bool:
+        """Return whether this engine commanded ``eid`` in the last ``within_s``."""
+        at = self._acted.get(eid)
+        return at is not None and 0 <= self._wall() - at < within_s
+
     def _mark(self, call: ToolCall) -> None:
         for eid in call.entity_ids:
             self._acted[eid] = self._wall()
