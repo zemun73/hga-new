@@ -187,6 +187,7 @@ from .tasks import Incident, IncidentManager, Task, TaskEngine
 from .telegram import EVENTS as TELEGRAM_EVENTS
 from .telegram import TelegramChat
 from .tv import TvAgent, tv_line
+from .tvapp import TvAppAgent
 from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id, utcnow
 from .watch import INTERVAL_S, START_GRACE_S, FaultWatch
 from .water import WaterWatch
@@ -1467,6 +1468,18 @@ def _start_orchestrator(  # noqa: PLR0915
             tv_agent.wants,
             tv_agent.run,
             priority=24,
+        )
+    )
+    tv_app = TvAppAgent(hass)
+    orch.register(
+        AgentSpec(
+            "tv_app",
+            PermissionLevel.CONTROLLED_EXECUTION,
+            "Starts an app on the television (Netflix, YouTube) over the set's "
+            "own local door; the set is only asked to open the app.",
+            tv_app.wants,
+            tv_app.run,
+            priority=21,
         )
     )
     arrival = ArrivalAgent(lambda: runtime.insight)
