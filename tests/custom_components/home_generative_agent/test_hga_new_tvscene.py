@@ -19,7 +19,9 @@ class _Gateway:
     async def async_execute(self, _agent, call):
         self.calls.append((call.service, list(call.entity_ids), dict(call.data)))
         return SimpleNamespace(
-            ok=self._ok, detail="", outcome=SimpleNamespace(value="failed")
+            ok=self._ok,
+            detail="",
+            outcome=SimpleNamespace(value="executed" if self._ok else "failed"),
         )
 
 
@@ -128,7 +130,7 @@ async def test_pause_gives_back_the_lights_as_they_were(hass) -> None:
     engine = Engine()
     agent = TvSceneAgent(hass, gateway, stop, lambda: engine)
     assert not agent.wants("pauza")  # nothing is watched yet
-    assert not agent.wants("pusti film")
+    assert agent.wants("pusti film")  # the set is on: play, in the cinema look
     await agent.run("gledam televizor")
     hass.states.async_set("light.svetlo_slika", "off")  # the scene put it out
     hass.states.async_set("light.lampa1", "on", {"brightness": 38})
@@ -145,6 +147,8 @@ async def test_pause_gives_back_the_lights_as_they_were(hass) -> None:
         {"brightness": 120, "color_temp_kelvin": 2700},
     ) in gateway.calls
     assert ("turn_on", ["light.svetlo_slika"], {}) in gateway.calls
+    tv = ["media_player.tv"]
+    assert ("media_pause", tv, {}) in gateway.calls  # the film stops too
     assert engine.tv is False
     assert agent.wants("pusti film")
     assert agent.wants("nastavi film")
@@ -153,4 +157,9 @@ async def test_pause_gives_back_the_lights_as_they_were(hass) -> None:
     reply = await agent.run("pusti film")
     assert reply.text == "Prijatno gledanje."
     assert engine.tv is True
-    assert gateway.calls[0][2] == {"brightness_pct": 15}
+    assert ("media_play", tv, {}) in gateway.calls
+    assert (
+        "turn_on",
+        ["light.lampa1", "light.lampa2", "light.lampa_3"],
+        {"brightness_pct": 15},
+    ) in gateway.calls

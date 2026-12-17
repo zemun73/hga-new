@@ -45,7 +45,7 @@ _PAUSE = re.compile(r"\b(pauza|pauziraj|pauziran\w*|zastani|stani|stop)\b")
 _RESUME = re.compile(
     r"\b(nastavi|nastavljam|nastavljamo|nastavite|pusti|pustam|play|plej|dalje)\b"
 )
-_PAUSE_LIMIT_S = 10800.0  # a pause older than this is forgotten
+_BARE_PLAY = re.compile(r"\b(play|plej)\b")
 _WATCH_LIMIT_S = 21600.0  # "pauza" belongs to the film for 6 hours after the scene
 _NOT_FILM = re.compile(r"\b(muzik\w*|pesm\w*|radio|album\w*|netflix|youtube)\b")
 _QUESTION = re.compile(r"\b(da li|dal|jel|je li|koliko|zasto|sta|zar|ima li)\b")
@@ -92,16 +92,13 @@ class TvSceneAgent:
         return bool(_PAUSE.search(t)) and not _NOT_FILM.search(t)
 
     def _resuming(self, t: str) -> bool:
-        if self._paused_at is None:
+        """Return whether the sentence says: the film goes on ("pusti film")."""
+        if not _RESUME.search(t) or _NOT_FILM.search(t) or _QUESTION.search(t):
             return False
-        if time.monotonic() - self._paused_at > _PAUSE_LIMIT_S:
-            self._paused_at = None
-            return False
-        return (
-            bool(_RESUME.search(t))
-            and not _NOT_FILM.search(t)
-            and not _QUESTION.search(t)
-        )
+        tv = find_tv(self._hass)
+        if tv is None or tv.state != "on":
+            return False  # the set is off: "pusti ..." is something else
+        return bool(_THING.search(t) or _BARE_PLAY.search(t))
 
     def wants(self, text: str) -> bool:
         """Return whether the sentence is "gledam televizor", "pauza" or "nastavi"."""
@@ -136,9 +133,29 @@ class TvSceneAgent:
                 return abs(pct - LAMP_PCT) <= 1
         return False
 
+    async def _tv_key(self, service: str) -> tuple[bool, str]:
+        """Press play or pause on the set itself (the set reports no such state)."""
+        tv = find_tv(self._hass)
+        if tv is None:
+            return False, "televizor se ne javlja"
+        call = ToolCall(
+            "media_player",
+            service,
+            [tv.entity_id],
+            task_id=new_task_id(),
+            reason="Gledam televizor: " + service,
+            origin="voice-light",
+            budget_pool=BUDGET_POOL,
+        )
+        res = await self._gateway.async_execute(AGENT, call)
+        # the set never shows "paused", so a missing confirmation is not a failure
+        sent = res.outcome.value in ("executed", "verified", "verification_failed")
+        return sent, str(res.detail or res.outcome.value)
+
     async def _pause(self) -> BrainReply:
-        """Pause: the lights are as they were before the television."""
+        """Pause: the film stops and the lights are as before the television."""
         failed: list[str] = []
+        key = self._hass.async_create_task(self._tv_key("media_pause"))
         task_id = new_task_id()
         if self._before:
             for eid, (state, data) in self._before.items():
@@ -164,6 +181,9 @@ class TvSceneAgent:
         if engine is not None:
             engine.set_tv_mode(on=False)  # the kitchen goes back to its usual rules
         self._paused_at = time.monotonic()
+        ok, msg = await key
+        if not ok:
+            failed.append(f"televizor nije primio pauzu ({msg})")
         out = "Pauza."
         if failed:
             out += " Nije prošlo: " + "; ".join(failed) + "."
@@ -208,13 +228,17 @@ class TvSceneAgent:
         if self._pausing(t):
             return await self._pause()
         resume = self._resuming(t)
+        was_paused = self._paused_at is not None
         if resume:
             self._paused_at = None
-        return await self._scene(stop_music=not resume)
+        return await self._scene(stop_music=not was_paused, play=resume)
 
-    async def _scene(self, *, stop_music: bool) -> BrainReply:
+    async def _scene(  # noqa: PLR0912
+        self, *, stop_music: bool, play: bool = False
+    ) -> BrainReply:
         said: list[str] = []
         failed: list[str] = []
+        key = self._hass.async_create_task(self._tv_key("media_play")) if play else None
         self._watching_at = time.monotonic()
         self._paused_at = None
         if stop_music and not (self._before and self._already_cinema()):
@@ -262,6 +286,12 @@ class TvSceneAgent:
             (said if ok else failed).append(
                 "glavno svetlo ugašeno" if ok else f"glavno svetlo nije prošlo ({msg})"
             )
+        if key is not None:
+            ok, msg = await key
+            if not ok:
+                failed.append(f"televizor nije primio play ({msg})")
+            else:
+                said.append("play")
         if not said:
             return BrainReply(
                 handled=True,
