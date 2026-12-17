@@ -8,6 +8,8 @@ their own. See [RELEASING.md](RELEASING.md).
 ## [Unreleased]
 
 ### Added
+
+- `hga_tv_app` service (test, admin only): asks a Samsung set over its own local port 8001 to start an app and returns exactly what the set answered. First step towards a voice "pusti Netflix" for sets where the Samsung integrations' app launch is ignored.
 - Humidifier: HGA now notices when the Xiaomi humidifier stops by itself while the room is still dry (the device does not report an empty tank), and says "probably no water" on the satellites (07:00-22:00), in Telegram and in Home Assistant, every 30 minutes until it runs again. It is the brain's own watch, not an automation.
 - HGA NEW can use a FreeLLMAPI router (address, key and a planning model such as `auto:pametan` in the
   HGA NEW settings). With it set, ICEMAN asks FreeLLMAPI first and OpenCode is the last resort.

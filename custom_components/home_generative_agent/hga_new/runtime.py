@@ -38,7 +38,7 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
-from . import quality
+from . import quality, tvapp
 from . import refs as broken_refs
 from . import shadow as shadow_mod
 from .arrival import ArrivalAgent
@@ -81,6 +81,7 @@ from .config import (
     SERVICE_SHADOW,
     SERVICE_STATUS,
     SERVICE_TASKS,
+    SERVICE_TV_APP,
     STATE_STORAGE_KEY,
     STATE_STORAGE_VERSION,
     SUBENTRY_TYPE_HGA_NEW,
@@ -2100,6 +2101,18 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
             return {"ended": rt.night.end(f"ended by {who}"), **rt.night.status()}
         return rt.night.status()
 
+    async def tv_app_service(call: ServiceCall) -> ServiceResponse:
+        await _require_admin(hass, call, SERVICE_TV_APP)
+        session = async_get_clientsession(hass)
+        host = call.data["host"]
+        if call.data["action"] == "info":
+            return {"answers": [await tvapp.info(session, host)]}
+        answers = [
+            await tvapp.launch(session, host, app_id)
+            for app_id in call.data.get("app_ids", [])
+        ]
+        return {"answers": answers}
+
     async def mcp_service(call: ServiceCall) -> ServiceResponse:
         rt = runtime()
         if rt.mcp is None:
@@ -2490,6 +2503,18 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
                 vol.Optional("action", default="status"): vol.In(
                     ["status", "start", "end"]
                 )
+            }
+        ),
+        SupportsResponse.ONLY,
+    )
+    reg(
+        SERVICE_TV_APP,
+        tv_app_service,
+        vol.Schema(
+            {
+                vol.Required("host"): str,
+                vol.Optional("action", default="info"): vol.In(["info", "launch"]),
+                vol.Optional("app_ids", default=[]): [str],
             }
         ),
         SupportsResponse.ONLY,
