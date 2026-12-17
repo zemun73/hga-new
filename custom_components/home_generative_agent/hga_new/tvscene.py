@@ -159,7 +159,7 @@ class TvSceneAgent:
         sent = res.outcome.value in ("executed", "verified", "verification_failed")
         return sent, str(res.detail or res.outcome.value)
 
-    async def _pause(self) -> BrainReply:
+    async def _pause(self) -> BrainReply:  # noqa: PLR0912
         """Pause: the film stops and the lights are as before the television."""
         failed: list[str] = []
         key = self._hass.async_create_task(self._tv_key("media_pause"))
