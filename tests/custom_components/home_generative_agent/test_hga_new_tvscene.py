@@ -185,3 +185,23 @@ async def test_music_keeps_its_own_controls(hass) -> None:
     assert not agent.wants("play")  # a paused song waits for its "play"
     assert agent.wants("nastavi film")
     assert agent.wants("pauza")
+
+
+async def test_pause_without_a_memory_uses_the_usual_evening(hass) -> None:
+    _lights(hass)
+    hass.states.async_set("light.svetlo_slika", "off")
+    hass.states.async_set("media_player.tv", "on", {"device_class": "tv"})
+    gateway = _Gateway()
+
+    async def stop():
+        return None
+
+    agent = TvSceneAgent(hass, gateway, stop)  # as after a restart
+    reply = await agent.run("pauziraj film")
+    assert reply.text == "Pauza."
+    assert (
+        "turn_on",
+        ["light.lampa1", "light.lampa2", "light.lampa_3"],
+        {"brightness_pct": 100},
+    ) in gateway.calls
+    assert ("turn_on", ["light.svetlo_slika"], {}) in gateway.calls

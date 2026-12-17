@@ -184,6 +184,11 @@ class TvSceneAgent:
                 )
                 if not ok:
                     failed.append(f"lampe nisu prošle ({msg})")
+            pic = self._live(_PICTURE[2])  # the usual evening light
+            if pic:
+                ok, msg = await self._light(task_id, pic, "turn_on", {})
+                if not ok:
+                    failed.append(f"svetlo slika nije prošlo ({msg})")
         engine = self._kitchen()
         if engine is not None:
             engine.set_tv_mode(on=False)  # the kitchen goes back to its usual rules
@@ -247,7 +252,7 @@ class TvSceneAgent:
         failed: list[str] = []
         key = self._hass.async_create_task(self._tv_key("media_play")) if play else None
         self._paused_at = None
-        if stop_music and not (self._before and self._already_cinema()):
+        if stop_music and not self._already_cinema():
             self._before = self._snapshot()  # how it was before the television
         stopped = await self._stop_music() if stop_music else None
         if stopped is not None:
