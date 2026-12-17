@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- Cyrillic speech: a sentence that speech-to-text writes in Cyrillic ("Какав је ваздух", "Угаси ТВ") is turned into Latin letters before the brain's agents read it, so every fast command (air, lights, TV, music controls, night mode) understands it, not only the ones that had their own Cyrillic handling.
+
 - Voice "gledam televizor" / "gledamo film" (also written in Cyrillic): the music stops if it plays, the living-room lamps go to 15 %, the picture light and the main light go off, all through the Tool Gateway and without a model. The answer says what the gateway really returned; before, a cloud model planned the lamps in the background and the answer "done" came before anything happened (and never, when the model timed out).
 
 - Voice "pusti Netflix" / "otvori YouTube": starts the app on the Samsung television at once, without a model. The Samsung integrations' launch command is ignored by the user's UE55AU7022, so HGA asks the set directly over its local port 8001 (answer 200 = started). Netflix verified on the set; the YouTube id is the standard Tizen one. A switched-off set is reported, not woken.

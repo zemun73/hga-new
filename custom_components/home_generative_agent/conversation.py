@@ -657,6 +657,9 @@ def _nonstreaming_text(event: Mapping[str, Any]) -> str | None:
     return None
 
 
+_CYRILLIC_RE = re.compile("[\u0400-\u04ff]")
+
+
 def _music_play_for_llm(text: str) -> bool:
     """Return True when a sentence asks to start music (left to the model)."""
     try:
@@ -2674,7 +2677,14 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
             return None
         orch = getattr(rt, "orchestrator", None)
         if orch is not None:
-            brain = await orch.handle(user_input.text, source="voice")
+            # Speech-to-text often writes Serbian in Cyrillic ("Гледам
+            # телевизор"); the agents read Latin, so the brain gets it as such.
+            heard = user_input.text
+            if _CYRILLIC_RE.search(heard):
+                from .hga_new.night_rules import CYRILLIC  # noqa: PLC0415
+
+                heard = heard.lower().translate(CYRILLIC)
+            brain = await orch.handle(heard, source="voice")
             if not brain.handled:
                 return None
             text = brain.text
