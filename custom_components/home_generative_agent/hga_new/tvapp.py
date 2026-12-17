@@ -13,6 +13,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from .memory.semantic import fold
+from .night_rules import CYRILLIC
 from .orchestrator import BrainReply
 from .tv import find_tv
 
@@ -96,8 +97,13 @@ _OK = {200, 201}
 _SAMSUNG_ENTRIES = ("samsungtv_custom", "samsungtv_smart", "samsungtv")
 
 
+def _plain(text: str) -> str:
+    """Return the sentence folded; speech-to-text often writes Cyrillic."""
+    return fold(text.lower().translate(CYRILLIC))
+
+
 def _app_in(text: str) -> str | None:
-    for word in _WORD.findall(fold(text)):
+    for word in _WORD.findall(_plain(text)):
         if word in _ALIASES:
             return _ALIASES[word]
     return None
@@ -115,7 +121,7 @@ def tv_host(hass: HomeAssistant) -> str | None:
 
 def asks_for_tv_app(text: str) -> bool:
     """Return whether the sentence asks to start a known TV app ("pusti Netflix")."""
-    t = fold(text)
+    t = _plain(text)
     return bool(_VERB.search(t)) and _app_in(t) is not None and not _MUSIC.search(t)
 
 

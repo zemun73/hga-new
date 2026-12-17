@@ -18,7 +18,12 @@ def _hass(hass, tv_state="on"):
 
 def test_wants_only_a_known_app_with_a_verb(hass) -> None:
     agent = TvAppAgent(hass)
-    for text in ("Pusti Netflix", "pusti neflix na televizoru", "otvori jutjub"):
+    for text in (
+        "Pusti Netflix",
+        "pusti neflix na televizoru",
+        "otvori jutjub",
+        "Пусти Нетфликс.",
+    ):
         assert agent.wants(text)
     for text in (
         "pusti muziku",
