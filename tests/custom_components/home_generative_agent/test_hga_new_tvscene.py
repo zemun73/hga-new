@@ -35,7 +35,12 @@ def _lights(hass) -> None:
 
 
 def test_wants_only_watching_sentences() -> None:
-    for text in ("gledam televizor", "Гледам телевизор.", "gledamo film"):
+    for text in (
+        "gledam televizor",
+        "Гледам телевизор.",
+        "gledamo film",
+        "gledam televiziju.",
+    ):
         assert asks_for_tv_scene(text)
     for text in (
         "da li gledam televizor",

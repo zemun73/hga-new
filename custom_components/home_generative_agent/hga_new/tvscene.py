@@ -37,7 +37,7 @@ _WATCH = re.compile(
     r"\b(gledam|gledamo|gledacu|gledacemo|gledati|idemo da gledamo|"
     r"hocu da gledam|hocemo da gledamo)\b"
 )
-_THING = re.compile(r"\b(televizor\w*|tv|film\w*|serij\w*|utakmic\w*)\b")
+_THING = re.compile(r"\b(televizor\w*|televizij\w*|tv|film\w*|serij\w*|utakmic\w*)\b")
 _QUESTION = re.compile(r"\b(da li|dal|jel|je li|koliko|zasto|sta|zar|ima li)\b")
 
 
