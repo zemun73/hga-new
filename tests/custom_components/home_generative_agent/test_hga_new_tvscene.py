@@ -101,8 +101,14 @@ async def test_a_failure_is_said_not_hidden(hass) -> None:
     assert reply.text.startswith("Nije prošlo")
 
 
-async def test_pause_gives_normal_light_and_resume_the_cinema_look(hass) -> None:
+async def test_pause_gives_back_the_lights_as_they_were(hass) -> None:
     _lights(hass)
+    hass.states.async_set("light.lampa1", "on", {"brightness": 200})
+    hass.states.async_set(
+        "light.lampa_3",
+        "on",
+        {"brightness": 120, "color_mode": "color_temp", "color_temp_kelvin": 2700},
+    )
     gateway = _Gateway()
 
     async def stop():
@@ -125,18 +131,20 @@ async def test_pause_gives_normal_light_and_resume_the_cinema_look(hass) -> None
     assert not agent.wants("pusti film")
     await agent.run("gledam televizor")
     hass.states.async_set("light.svetlo_slika", "off")  # the scene put it out
+    hass.states.async_set("light.lampa1", "on", {"brightness": 38})
     assert agent.wants("pauza")
     assert not agent.wants("pauza muzike")
     assert not agent.wants("nastavi film")  # not paused yet
     gateway.calls.clear()
     reply = await agent.run("Пауза")
     assert reply.text == "Pauza."
-    assert gateway.calls[0] == (
+    assert ("turn_on", ["light.lampa1"], {"brightness": 200}) in gateway.calls
+    assert (
         "turn_on",
-        ["light.lampa1", "light.lampa2", "light.lampa_3"],
-        {"brightness_pct": 100},
-    )
-    assert gateway.calls[1] == ("turn_on", ["light.svetlo_slika"], {})
+        ["light.lampa_3"],
+        {"brightness": 120, "color_temp_kelvin": 2700},
+    ) in gateway.calls
+    assert ("turn_on", ["light.svetlo_slika"], {}) in gateway.calls
     assert engine.tv is False
     assert agent.wants("pusti film")
     assert agent.wants("nastavi film")

@@ -77,7 +77,7 @@ class TvSceneAgent:
         self._gateway = gateway
         self._stop_music = stop_music
         self._kitchen = kitchen or (lambda: None)
-        self._switched_off: list[str] = []  # lights the scene put out
+        self._before: dict[str, tuple[str, dict[str, Any]]] = {}
         self._paused_at: float | None = None
         self._watching_at: float | None = None
 
@@ -108,22 +108,58 @@ class TvSceneAgent:
         t = _plain(text)
         return asks_for_tv_scene(text) or self._pausing(t) or self._resuming(t)
 
+    def _snapshot(self) -> dict[str, tuple[str, dict[str, Any]]]:
+        """Remember how the lamps and the spots are now, to give it back later."""
+        out: dict[str, tuple[str, dict[str, Any]]] = {}
+        for eid in (*_LIVING[2], *_PICTURE[2], *MAIN_LIGHTS):
+            st = self._hass.states.get(eid)
+            if st is None or st.state in _BAD:
+                continue
+            data: dict[str, Any] = {}
+            if st.state == "on":
+                at = st.attributes
+                if at.get("brightness") is not None:
+                    data["brightness"] = int(at["brightness"])
+                if at.get("color_mode") == "color_temp" and at.get("color_temp_kelvin"):
+                    data["color_temp_kelvin"] = int(at["color_temp_kelvin"])
+                elif at.get("xy_color"):
+                    data["xy_color"] = list(at["xy_color"])
+            out[eid] = (st.state, data)
+        return out
+
+    def _already_cinema(self) -> bool:
+        """Return whether the first lamp already has the cinema level."""
+        for eid in _LIVING[2]:
+            st = self._hass.states.get(eid)
+            if st is not None and st.state == "on" and st.attributes.get("brightness"):
+                pct = round(int(st.attributes["brightness"]) * 100 / 255)
+                return abs(pct - LAMP_PCT) <= 1
+        return False
+
     async def _pause(self) -> BrainReply:
-        """Pause: every light the scene changed shines normally again."""
+        """Pause: the lights are as they were before the television."""
         failed: list[str] = []
         task_id = new_task_id()
-        lamps = self._live(_LIVING[2])
-        if lamps:
-            ok, msg = await self._light(
-                task_id, lamps, "turn_on", {"brightness_pct": PAUSE_PCT}
-            )
-            if not ok:
-                failed.append(f"lampe nisu prošle ({msg})")
-        back = self._live(tuple(self._switched_off))
-        if back:
-            ok, msg = await self._light(task_id, back, "turn_on", {})
-            if not ok:
-                failed.append(f"svetlo nije prošlo ({msg})")
+        if self._before:
+            for eid, (state, data) in self._before.items():
+                if self._hass.states.get(eid) is None:
+                    continue
+                ok, msg = await self._light(
+                    task_id,
+                    [eid],
+                    "turn_off" if state == "off" else "turn_on",
+                    data,
+                )
+                if not ok:
+                    failed.append(f"{eid} nije prošlo ({msg})")
+        else:  # no memory of it (restart in the middle of the film)
+            lamps = self._live(_LIVING[2])
+            if lamps:
+                ok, msg = await self._light(
+                    task_id, lamps, "turn_on", {"brightness_pct": PAUSE_PCT}
+                )
+                if not ok:
+                    failed.append(f"lampe nisu prošle ({msg})")
         engine = self._kitchen()
         if engine is not None:
             engine.set_tv_mode(on=False)  # the kitchen goes back to its usual rules
@@ -181,7 +217,8 @@ class TvSceneAgent:
         failed: list[str] = []
         self._watching_at = time.monotonic()
         self._paused_at = None
-        self._switched_off = []
+        if stop_music and not (self._before and self._already_cinema()):
+            self._before = self._snapshot()  # how it was before the television
         stopped = await self._stop_music() if stop_music else None
         if stopped is not None:
             ok, msg = stopped
@@ -216,16 +253,12 @@ class TvSceneAgent:
         pic = self._live(_PICTURE[2], only_on=True)
         if pic:
             ok, msg = await self._light(task_id, pic, "turn_off", {})
-            if ok:
-                self._switched_off += pic
             (said if ok else failed).append(
                 "svetlo slika ugašeno" if ok else f"svetlo slika nije prošlo ({msg})"
             )
         main = self._live(MAIN_LIGHTS, only_on=True)
         if main:
             ok, msg = await self._light(task_id, main, "turn_off", {})
-            if ok:
-                self._switched_off += main
             (said if ok else failed).append(
                 "glavno svetlo ugašeno" if ok else f"glavno svetlo nije prošlo ({msg})"
             )
