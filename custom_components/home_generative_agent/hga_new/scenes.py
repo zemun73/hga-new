@@ -44,6 +44,15 @@ AGENT_ID = "iceman"
 # relays (those stay under their own automations).
 _SKIP_PARTS = ("indicator", "_screen", "status_ring", "glavno_svetlo_switch")
 _MAX_LAMPS = 12
+# The living room and the kitchen are one space. WiZ kitchen bulbs stay
+# protected by the gateway; the picture light has its own engine.
+DEFAULT_SCENE_LAMPS: tuple[str, ...] = (
+    "light.lampa1",
+    "light.lampa2",
+    "light.lampa_3",
+    "light.radno_svetlo_kuhinja",
+    "light.glavno_svetlo_kuhinja",
+)
 _MAX_SNAPSHOT_AGE_S = 12 * 3600
 _COLOR_ATTRS = ("brightness", "color_temp_kelvin", "hs_color")
 _KELVIN_MODES = {"color_temp"}

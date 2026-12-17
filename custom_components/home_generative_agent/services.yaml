@@ -1039,7 +1039,7 @@ hga_scene:
           multiline: true
     entity_id:
       name: Lamps
-      description: The lights the scene may use. Empty means all lamps (indicators and screens are skipped).
+      description: The lights the scene may use. Empty means the living room lamps and the kitchen lights (the kitchen is part of the living room).
       selector:
         entity:
           multiple: true

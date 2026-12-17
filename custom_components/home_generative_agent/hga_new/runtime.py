@@ -166,7 +166,7 @@ from .orchestrator import (
 from .overview import OverviewAgent
 from .planning import Planner, TrendTracker
 from .report import REPORT_HOUR, RETRY_S, DailyReporter
-from .scenes import SceneManager, lamp_candidates
+from .scenes import DEFAULT_SCENE_LAMPS, SceneManager, lamp_candidates
 from .situation import SituationAgent
 from .spots import SpotsAgent
 from .tasks import Incident, IncidentManager, Task, TaskEngine
@@ -1752,7 +1752,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
         else:
             ids = list(call.data.get("entity_id") or [])
             if not ids:
-                ids = [s.entity_id for s in hass.states.async_all("light")]
+                ids = list(DEFAULT_SCENE_LAMPS)
             out = await mgr.async_apply(
                 call.data["request"], lamp_candidates(ids), call.data.get("language")
             )
