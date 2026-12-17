@@ -52,7 +52,7 @@ async def test_a_switched_off_set_is_not_asked(hass, monkeypatch) -> None:
 async def test_a_refusal_by_the_set_is_said_plainly(hass, monkeypatch) -> None:
     _hass(hass)
 
-    async def fake(*_a):
+    async def fake(*_a: object):
         return SimpleNamespace(get=lambda _k: None)
 
     monkeypatch.setattr(tvapp, "launch", fake)
