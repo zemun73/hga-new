@@ -87,7 +87,9 @@ def test_reserves_are_listed_only_for_providers_with_a_key() -> None:
     assert all(s.priority < 10 for s in on if s.provider == "opencode")
 
 
-async def test_opencode_answers_first_and_a_reserve_takes_over_on_429() -> None:
+async def test_by_default_opencode_answers_first_and_a_reserve_takes_over_on_429() -> (
+    None
+):
     oc = FakeAdapter("opencode")
     gem = FakeAdapter("gemini")
     specs = build_specs({"opencode", "gemini"}, reserve_providers={"gemini"})
@@ -96,7 +98,9 @@ async def test_opencode_answers_first_and_a_reserve_takes_over_on_429() -> None:
     assert first.result.text.startswith("opencode:")
     assert gem.calls == []
 
-    oc2 = FakeAdapter("opencode", fail=RateLimitedError("daily limit", provider="opencode"))
+    oc2 = FakeAdapter(
+        "opencode", fail=RateLimitedError("daily limit", provider="opencode")
+    )
     gem2 = FakeAdapter("gemini")
     router2 = ModelRouter({"opencode": oc2, "gemini": gem2}, specs, QuotaTracker())
     second = await router2.complete(TaskProfile.FAST, MSG)
@@ -140,3 +144,34 @@ async def test_discovery_survives_an_unreachable_provider() -> None:
     router = ModelRouter({"groq": groq}, specs, QuotaTracker())
     await discover_reserve_models(router, {"groq": groq})
     assert len(router.specs) == len(specs)  # left as configured
+
+
+def test_reserves_first_puts_opencode_last_only_when_a_reserve_exists() -> None:
+    plain = build_specs({"opencode"}, reserves_first=True)
+    assert all(s.priority < 10 for s in plain)
+    both = build_specs(
+        {"opencode", "gemini", "groq"},
+        reserve_providers={"gemini", "groq"},
+        reserves_first=True,
+    )
+    free = [s.priority for s in both if s.provider != "opencode"]
+    oc = [s.priority for s in both if s.provider == "opencode"]
+    assert max(free) < min(oc)
+
+
+async def test_free_tier_answers_first_and_opencode_is_the_last_resort() -> None:
+    specs = build_specs(
+        {"opencode", "gemini"}, reserve_providers={"gemini"}, reserves_first=True
+    )
+    oc = FakeAdapter("opencode")
+    gem = FakeAdapter("gemini")
+    router = ModelRouter({"opencode": oc, "gemini": gem}, specs, QuotaTracker())
+    first = await router.complete(TaskProfile.FAST, MSG)
+    assert first.result.text.startswith("gemini:")
+    assert oc.calls == []
+
+    gem_down = FakeAdapter("gemini", fail=RateLimitedError("quota", provider="gemini"))
+    oc2 = FakeAdapter("opencode")
+    router2 = ModelRouter({"opencode": oc2, "gemini": gem_down}, specs, QuotaTracker())
+    second = await router2.complete(TaskProfile.FAST, MSG)
+    assert second.result.text.startswith("opencode:")

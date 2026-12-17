@@ -405,7 +405,12 @@ def model_specs(data: dict[str, Any]) -> list[ModelSpec]:
     if fallback and fallback != primary:
         overrides.append({"provider": "opencode", "model": fallback, "priority": 1})
     reserves = set(reserve_keys(data))
-    specs = build_specs({"opencode", *reserves}, overrides, reserve_providers=reserves)
+    specs = build_specs(
+        {"opencode", *reserves},
+        overrides,
+        reserve_providers=reserves,
+        reserves_first=True,
+    )
     wanted = {primary, fallback} - {""}
     out = []
     for spec in specs:

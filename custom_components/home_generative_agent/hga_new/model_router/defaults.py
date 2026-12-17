@@ -23,6 +23,9 @@ ALL = frozenset(TaskProfile)
 TEXT_ONLY = frozenset(TaskProfile) - {TaskProfile.TOOL_CALLING}
 
 OPENCODE_PROVIDER = "opencode"
+# Added to OpenCode's priorities when free-tier providers are configured, so
+# they answer first and OpenCode (nearly unlimited tokens) is the last resort.
+OPENCODE_LAST_SHIFT = 100
 
 DEFAULT_SPECS: list[dict[str, Any]] = [
     # OpenCode sessions for these run without tools: the agent asks for a
@@ -84,12 +87,14 @@ def build_specs(
     overrides: list[dict[str, Any]] | None = None,
     *,
     reserve_providers: set[str] | None = None,
+    reserves_first: bool = False,
 ) -> list[ModelSpec]:
     """
     Return specs for enabled providers; ``overrides`` replace by key.
 
     Reserve rows (Gemini, Groq) are added only for providers named in
-    ``reserve_providers`` — none by default.
+    ``reserve_providers`` — none by default. With ``reserves_first`` and at
+    least one reserve, OpenCode's models go after them (last resort).
     """
     reserves = reserve_providers or set()
     rows: dict[str, dict[str, Any]] = {
@@ -106,12 +111,15 @@ def build_specs(
         if row["provider"] not in enabled_providers:
             continue
         profiles = row.get("profiles", ALL)
+        priority = int(row.get("priority", 100))
+        if reserves_first and reserves and row["provider"] == OPENCODE_PROVIDER:
+            priority += OPENCODE_LAST_SHIFT
         specs.append(
             ModelSpec(
                 provider=row["provider"],
                 model=row["model"],
                 profiles=frozenset(TaskProfile(p) for p in profiles),
-                priority=int(row.get("priority", 100)),
+                priority=priority,
                 context_window=row.get("context_window"),
                 supports_tools=row.get("supports_tools"),
                 rpm=row.get("rpm"),
