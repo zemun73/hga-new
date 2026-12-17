@@ -45,13 +45,15 @@ AGENT_ID = "iceman"
 _SKIP_PARTS = ("indicator", "_screen", "status_ring", "glavno_svetlo_switch")
 _MAX_LAMPS = 12
 # The living room and the kitchen are one space (the four WiZ kitchen bulbs are
-# exempted for ICEMAN in runtime.py); the picture light has its own engine.
+# exempted for ICEMAN in runtime.py). The picture light is part of the scene too:
+# its own engine treats a change from outside as a manual one and steps aside.
 DEFAULT_SCENE_LAMPS: tuple[str, ...] = (
     "light.lampa1",
     "light.lampa2",
     "light.lampa_3",
     "light.radno_svetlo_kuhinja",
     "light.glavno_svetlo_kuhinja",
+    "light.svetlo_slika",
     "light.wiz_rgbw_tunable_fa41fc",
     "light.wiz_rgbw_tunable_fd57a4",
     "light.wiz_rgbw_tunable_fa593e",
