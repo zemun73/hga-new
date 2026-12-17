@@ -148,7 +148,7 @@ class TvSceneAgent:
                 ok=False,
                 data={"failed": failed},
             )
-        out = "Gotovo."
+        out = "Prijatno gledanje."
         if failed:
             out += " Nije prošlo: " + "; ".join(failed) + "."
         return BrainReply(
