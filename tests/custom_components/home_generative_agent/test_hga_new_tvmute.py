@@ -35,7 +35,9 @@ def _make(
         return_value=SimpleNamespace(outcome=ExecutionOutcome.EXECUTED)
     )
     adapter = MagicMock()
-    return TvMuter(hass, gw, adapter), gw, st
+    muter = TvMuter(hass, gw, adapter)
+    muter._store = MagicMock()
+    return muter, gw, st
 
 
 @pytest.mark.asyncio
@@ -67,3 +69,16 @@ async def test_off_tv_is_left_alone() -> None:
     m, gw, _ = _make(state="idle")
     await m.async_mute()
     gw.async_execute.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_a_restored_tv_is_remembered_across_a_restart(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """What was muted before a restart is given back, not stranded."""
+    m, gw, _ = _make(muted=True)
+    m.muted[TV] = mod.Muted(0.3)  # loaded from the store after a restart
+    monkeypatch.setattr(mod, "VERIFY_WAIT_S", 0)
+    await m.async_restore()
+    assert not m.muted
+    assert gw.async_execute.await_args.args[1].data == {"is_volume_muted": False}

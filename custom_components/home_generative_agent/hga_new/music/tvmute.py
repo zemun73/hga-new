@@ -14,11 +14,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.core import Event, callback
-from homeassistant.helpers.event import async_call_later
+from homeassistant.helpers.event import async_track_time_interval
+from homeassistant.helpers.storage import Store
 
 from ..types import ExecutionOutcome, ToolCall, new_task_id  # noqa: TID252
 from .playback import AGENT
@@ -35,8 +38,11 @@ LOGGER = logging.getLogger(__name__)
 
 BUDGET_POOL = "tv-mute"  # its own hourly budget (set in the runtime)
 BUDGET_POOL_LIMIT = 20
-BACK_AFTER_S = 3.0  # no music for this long (skips the gap between songs)
+BACK_AFTER_S = 5.0  # no music for this long (skips the gap between songs)
 VERIFY_WAIT_S = 1.5
+CHECK_EVERY = timedelta(seconds=5)
+STORAGE_KEY = "home_generative_agent.hga_new.tv_mute"
+STORAGE_VERSION = 1
 VOLUME_TOLERANCE = 0.015
 _TV_ON = "on"  # the working set; the idle duplicates in Home Assistant are left alone
 
@@ -65,21 +71,39 @@ class TvMuter:
         self.counters = {"muted": 0, "restored": 0, "left_alone": 0, "failed": 0}
         self.listeners: list[Callable[[], None]] = []
         self._unsub: Callable[[], None] | None = None
-        self._timer: Callable[[], None] | None = None
+        self._tick_unsub: Callable[[], None] | None = None
+        self._quiet_since: float | None = None  # no music since (monotonic)
+        self._store: Store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         self._lock = asyncio.Lock()
 
     def async_start(self) -> None:
-        """Listen to the players."""
+        """Listen to the players, and look every few seconds."""
         self._unsub = self._hass.bus.async_listen("state_changed", self._changed)
+        self._tick_unsub = async_track_time_interval(
+            self._hass, self._tick, CHECK_EVERY
+        )
+        self._hass.async_create_task(self._load())
 
     def async_stop(self) -> None:
         """Stop listening."""
         if self._unsub is not None:
             self._unsub()
             self._unsub = None
-        if self._timer is not None:
-            self._timer()
-            self._timer = None
+        if self._tick_unsub is not None:
+            self._tick_unsub()
+            self._tick_unsub = None
+
+    async def _load(self) -> None:
+        """Remember what we muted before a restart, so it is never stranded."""
+        data = await self._store.async_load()
+        if isinstance(data, dict):
+            for eid, vol in data.items():
+                self.muted.setdefault(eid, Muted(vol))
+
+    def _save(self) -> None:
+        self._store.async_delay_save(
+            lambda: {eid: m.volume for eid, m in self.muted.items()}, 1
+        )
 
     def status(self) -> dict[str, Any]:
         """Return what the muter is doing, for the status sensor."""
@@ -107,20 +131,27 @@ class TvMuter:
         old = event.data.get("old_state")
         if new is None or (old is not None and old.state == new.state):
             return  # only a real change of state, not an attribute update
+        if new.state != "playing" or (old is not None and old.state == "playing"):
+            return
         if eid not in {p.entity_id for p in self._adapter.players()}:
             return
-        if new.state == "playing" and (old is None or old.state != "playing"):
-            if self._timer is not None:
-                self._timer()
-                self._timer = None
-            self._hass.async_create_task(self.async_mute())
-        elif self.muted and not self._playing() and self._timer is None:
-            self._timer = async_call_later(self._hass, BACK_AFTER_S, self._later)
+        self._quiet_since = None
+        self._hass.async_create_task(self.async_mute())
 
     @callback
-    def _later(self, _now: Any) -> None:
-        self._timer = None
-        if not self._playing():
+    def _tick(self, _now: Any) -> None:
+        """Give the sound back once no music has played for a few seconds."""
+        if not self.muted:
+            self._quiet_since = None
+            return
+        if self._playing():
+            self._quiet_since = None
+            return
+        now = time.monotonic()
+        if self._quiet_since is None:
+            self._quiet_since = now
+        elif now - self._quiet_since >= BACK_AFTER_S:
+            self._quiet_since = None
             self._hass.async_create_task(self.async_restore())
 
     async def _call(self, entity_id: str, service: str, data: dict[str, Any]) -> bool:
@@ -158,8 +189,10 @@ class TvMuter:
                 if await self._call(eid, "volume_mute", {"is_volume_muted": True}):
                     self.muted[eid] = Muted(vol)
                     self.counters["muted"] += 1
+                    LOGGER.info("TV muted for the music: %s", eid)
                 else:
                     self.counters["failed"] += 1
+            self._save()
             self._notify()
 
     async def async_restore(self) -> None:
@@ -170,11 +203,13 @@ class TvMuter:
                 st = self._hass.states.get(eid)
                 if st is None or st.state != _TV_ON or self._is_muted(eid) is not True:
                     self.counters["left_alone"] += 1  # off, or you unmuted it
+                    LOGGER.info("TV %s left alone (off or already unmuted)", eid)
                     continue
                 if not await self._call(eid, "volume_mute", {"is_volume_muted": False}):
                     self.counters["failed"] += 1
                     continue
                 self.counters["restored"] += 1
+                LOGGER.info("TV sound given back: %s", eid)
                 await asyncio.sleep(VERIFY_WAIT_S)
                 cur = self._volume(eid)
                 if (
@@ -183,6 +218,7 @@ class TvMuter:
                     and abs(cur - m.volume) > VOLUME_TOLERANCE
                 ):
                     await self._call(eid, "volume_set", {"volume_level": m.volume})
+            self._save()
             self._notify()
 
     def _notify(self) -> None:
