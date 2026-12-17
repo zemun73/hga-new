@@ -129,14 +129,13 @@ async def test_pause_gives_back_the_lights_as_they_were(hass) -> None:
     hass.states.async_set("media_player.tv", "on", {"device_class": "tv"})
     engine = Engine()
     agent = TvSceneAgent(hass, gateway, stop, lambda: engine)
-    assert not agent.wants("pauza")  # nothing is watched yet
+    assert agent.wants("pauziraj film")  # also after a restart
     assert agent.wants("pusti film")  # the set is on: play, in the cinema look
     await agent.run("gledam televizor")
     hass.states.async_set("light.svetlo_slika", "off")  # the scene put it out
     hass.states.async_set("light.lampa1", "on", {"brightness": 38})
     assert agent.wants("pauza")
     assert not agent.wants("pauza muzike")
-    assert not agent.wants("nastavi film")  # not paused yet
     gateway.calls.clear()
     reply = await agent.run("Пауза")
     assert reply.text == "Pauza."

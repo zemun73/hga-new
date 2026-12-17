@@ -46,7 +46,6 @@ _RESUME = re.compile(
     r"\b(nastavi|nastavljam|nastavljamo|nastavite|pusti|pustam|play|plej|dalje)\b"
 )
 _BARE_PLAY = re.compile(r"\b(play|plej)\b")
-_WATCH_LIMIT_S = 21600.0  # "pauza" belongs to the film for 6 hours after the scene
 _NOT_FILM = re.compile(r"\b(muzik\w*|pesm\w*|radio|album\w*|netflix|youtube)\b")
 _QUESTION = re.compile(r"\b(da li|dal|jel|je li|koliko|zasto|sta|zar|ima li)\b")
 
@@ -81,19 +80,18 @@ class TvSceneAgent:
         self._music_states = music_states or (lambda: set())  # noqa: PLW0108
         self._before: dict[str, tuple[str, dict[str, Any]]] = {}
         self._paused_at: float | None = None
-        self._watching_at: float | None = None
 
     def _pausing(self, t: str) -> bool:
-        if self._watching_at is None or self._paused_at is not None:
-            return False
-        if time.monotonic() - self._watching_at > _WATCH_LIMIT_S:
+        """Return whether the sentence pauses the film ("pauza", "pauziraj film")."""
+        if not _PAUSE.search(t) or _NOT_FILM.search(t):
             return False
         tv = find_tv(self._hass)
         if tv is None or tv.state != "on":
             return False  # the set is off: "pauza" is something else (the music)
-        if "playing" in self._music_states():
-            return False  # the music plays (the set is muted): "pauza" is its
-        return bool(_PAUSE.search(t)) and not _NOT_FILM.search(t)
+        if _THING.search(t):
+            return True  # "pauziraj film": never the music
+        # a bare "pauza" is the music's while a song plays (the set is muted)
+        return "playing" not in self._music_states()
 
     def _resuming(self, t: str) -> bool:
         """Return whether the sentence says: the film goes on ("pusti film")."""
@@ -248,7 +246,6 @@ class TvSceneAgent:
         said: list[str] = []
         failed: list[str] = []
         key = self._hass.async_create_task(self._tv_key("media_play")) if play else None
-        self._watching_at = time.monotonic()
         self._paused_at = None
         if stop_music and not (self._before and self._already_cinema()):
             self._before = self._snapshot()  # how it was before the television
