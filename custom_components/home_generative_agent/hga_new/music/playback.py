@@ -58,6 +58,7 @@ STREAMER_PLAYERS = (
 )
 _FAN_OUT = {"pause", "resume", "stop"}
 _STOP = 4096  # MediaPlayerEntityFeature.STOP
+_PAUSE = 1  # MediaPlayerEntityFeature.PAUSE
 _LIVE = {"playing", "buffering", "paused"}
 VERIFY_STEP = 0.5
 _PLAYING = {"playing", "buffering"}
@@ -199,6 +200,16 @@ class PlaybackOrchestrator:
         except (TypeError, ValueError):
             return True
 
+    def _can_pause(self, entity_id: str) -> bool:
+        """Return whether the player supports ``media_pause`` (feature bit 1)."""
+        st = self._hass.states.get(entity_id)
+        if st is None:
+            return True
+        try:
+            return bool(int(st.attributes.get("supported_features") or 0) & _PAUSE)
+        except (TypeError, ValueError):
+            return True
+
     def _state(self, entity_id: str) -> str | None:
         st = self._hass.states.get(entity_id)
         return st.state if st else None
@@ -325,7 +336,8 @@ class PlaybackOrchestrator:
         groups = [(service, eids)]
         if action == "stop":
             can = [e for e in eids if self._can_stop(e)]
-            cannot = [e for e in eids if e not in can]
+            # a part that can neither stop nor pause is only a mirror: skipped
+            cannot = [e for e in eids if e not in can and self._can_pause(e)]
             groups = [(service, can), ("media_pause", cannot)]
         for svc, group in groups:
             if not group:
