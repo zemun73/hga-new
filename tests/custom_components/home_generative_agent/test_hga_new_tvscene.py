@@ -24,7 +24,13 @@ class _Gateway:
 
 
 def _lights(hass) -> None:
-    for eid in ("light.lampa1", "light.lampa2", "light.lampa_3", "light.svetlo_slika"):
+    for eid in (
+        "light.lampa1",
+        "light.lampa2",
+        "light.lampa_3",
+        "light.svetlo_slika",
+        "light.wiz_rgbw_tunable_fa41fc",
+    ):
         hass.states.async_set(eid, "on")
 
 
@@ -55,7 +61,12 @@ async def test_it_stops_music_and_dims_the_lamps(hass) -> None:
         ["light.lampa1", "light.lampa2", "light.lampa_3"],
         {"brightness_pct": 15},
     )
-    assert gateway.calls[1][0:2] == ("turn_off", ["light.svetlo_slika"])
+    assert gateway.calls[1] == (
+        "turn_on",
+        ["light.wiz_rgbw_tunable_fa41fc"],
+        {"brightness_pct": 10},  # brightness only, so the colour stays
+    )
+    assert gateway.calls[2][0:2] == ("turn_off", ["light.svetlo_slika"])
 
 
 async def test_a_failure_is_said_not_hidden(hass) -> None:

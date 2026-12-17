@@ -26,10 +26,12 @@ if TYPE_CHECKING:
     from .gateway.gateway import ToolGateway
 
 LAMP_PCT = 15
+KITCHEN_PCT = 10  # only the brightness: the colour the bulbs have stays
 MAIN_LIGHTS = ("light.glavno_svetlo_dnevna_soba",)
 _BAD = {"unknown", "unavailable", "none", ""}
 _LIVING = next(g for g in GROUPS if g[0] == "living")
 _PICTURE = next(g for g in GROUPS if g[0] == "picture")
+_KITCHEN = next(g for g in GROUPS if g[0] == "kitchen")
 
 _WATCH = re.compile(
     r"\b(gledam|gledamo|gledacu|gledacemo|gledati|idemo da gledamo|"
@@ -116,6 +118,16 @@ class TvSceneAgent:
             )
         else:
             failed.append("lampe se ne javljaju")
+        kitchen = self._live(_KITCHEN[2], only_on=True)
+        if kitchen:
+            ok, msg = await self._light(
+                task_id, kitchen, "turn_on", {"brightness_pct": KITCHEN_PCT}
+            )
+            (said if ok else failed).append(
+                f"kuhinja na {KITCHEN_PCT} posto"
+                if ok
+                else f"kuhinja nije prošla ({msg})"
+            )
         pic = self._live(_PICTURE[2], only_on=True)
         if pic:
             ok, msg = await self._light(task_id, pic, "turn_off", {})
