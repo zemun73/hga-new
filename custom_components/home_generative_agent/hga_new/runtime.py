@@ -102,7 +102,7 @@ from .environment.lights import (
 )
 from .environment.lights import LightEngine
 from .environment.picture_light import PictureLightEngine
-from .environment.policy import RULES_SOURCE, AirPolicy
+from .environment.policy import RULES_SOURCE, AirPolicy, air_label_sr
 from .gateway import AgentRegistry, AuditLog, ToolGateway, ToolPolicy
 from .grounding import Grounding
 from .ha_adapter import HomeAssistantAdapter
@@ -1330,7 +1330,12 @@ def _start_orchestrator(  # noqa: PLR0915
             if last.purifier_pct is not None
             else None,
         ]
-        text = ", ".join(p for p in parts if p) + f". Kvalitet: {last.air}."
+        if last.outdoor_pm25 is not None:
+            parts.append(f"napolju PM2.5 {last.outdoor_pm25:.0f}")
+        text = (
+            ", ".join(p for p in parts if p)
+            + f". Vazduh unutra je {air_label_sr(last.air)}."
+        )
         return BrainReply(handled=True, text=text, data=last.as_dict())
 
     orch.register(

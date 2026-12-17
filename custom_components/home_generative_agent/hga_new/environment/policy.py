@@ -301,3 +301,17 @@ def category(pm: float) -> str:
     if pm < 100:  # noqa: PLR2004
         return "very_poor"
     return "hazardous"
+
+
+AIR_LABEL_SR = {
+    "good": "dobar",
+    "fair": "umeren",
+    "poor": "loš",
+    "very_poor": "veoma loš",
+    "hazardous": "opasan",
+}
+
+
+def air_label_sr(key: str | None) -> str:
+    """Serbian word for an air-quality category key."""
+    return AIR_LABEL_SR.get(key or "", "nepoznat")

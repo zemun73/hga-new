@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.util import dt as dt_util
 
+from .environment.policy import air_label_sr
 from .gateway.audit import redact_text
 from .model_router import TaskProfile
 
@@ -58,6 +59,17 @@ def _nums(text: str) -> set[str]:
     return set(_NUMBERS.findall(text))
 
 
+_DAYS_SR = (
+    "ponedeljak",
+    "utorak",
+    "sreda",
+    "četvrtak",
+    "petak",
+    "subota",
+    "nedelja",
+)
+
+
 class ChatAgent:
     """Answer a free sentence from the brain's own facts, never acting."""
 
@@ -74,7 +86,10 @@ class ChatAgent:
         """Return what the brain knows right now, as short lines."""
         rt = self._rt
         st = rt.status()
-        lines = [f"Sada je {dt_util.now().strftime('%d.%m.%Y. %H:%M')}."]
+        now = dt_util.now()
+        lines = [
+            f"Sada je {_DAYS_SR[now.weekday()]}, {now.strftime('%d.%m.%Y. %H:%M')}."
+        ]
         env = st.get("environment") or {}
         if env:
             lines.append(
@@ -84,7 +99,7 @@ class ChatAgent:
                     out=_round(env.get("outdoor_pm25")),
                     t=env.get("temperature"),
                     h=env.get("humidity"),
-                    air=env.get("air"),
+                    air=air_label_sr(env.get("air")),
                     pur=env.get("purifier_pct"),
                 )
             )
