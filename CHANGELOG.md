@@ -24,6 +24,7 @@ their own. See [RELEASING.md](RELEASING.md).
   switched off. What ICEMAN sends to a free provider goes to it, and its free tier may keep it.
 
 ### Fixed
+- HGA NEW: the daily Telegram report has its own hourly budget (4 a hour), so busy light engines can no longer use up the shared budget and deny it (seen on 2026-12-13), and a restart between 20:00 and 23:00 still sends today's report (was 21:00).
 - The light engine kept every brightness the person set by hand (about 40 near-identical
   memories, some contradicting each other). It now keeps the newest three per lamp and time
   of day; the latest choice still wins, so behaviour does not change, only the clutter.

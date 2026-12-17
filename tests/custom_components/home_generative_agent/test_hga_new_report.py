@@ -226,13 +226,13 @@ async def test_no_telegram_entity_means_no_send_and_a_reason(hass) -> None:
     assert gw.calls == []
 
 
-async def test_due_only_between_20_and_21(hass) -> None:
+async def test_due_only_between_20_and_23(hass) -> None:
     rep, _ = make(hass, FakeGateway())
     d = datetime(2026, 12, 11, tzinfo=UTC)
     assert not rep.due(d.replace(hour=19, minute=59))
     assert rep.due(d.replace(hour=20, minute=0))
-    assert rep.due(d.replace(hour=20, minute=59))
-    assert not rep.due(d.replace(hour=21, minute=0))
+    assert rep.due(d.replace(hour=22, minute=59))
+    assert not rep.due(d.replace(hour=23, minute=0))
 
 
 async def test_the_sent_mark_survives_a_restart(hass) -> None:

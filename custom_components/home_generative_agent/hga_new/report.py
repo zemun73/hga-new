@@ -36,7 +36,9 @@ LOGGER = logging.getLogger(__name__)
 STORAGE_KEY = "home_generative_agent.hga_new_daily_report"
 STORAGE_VERSION = 1
 REPORT_HOUR = 20
-CATCH_UP_MIN = 60  # after a restart, still send today's report until 21:00
+CATCH_UP_MIN = 180  # after a restart, still send today's report until 23:00
+REPORT_BUDGET_POOL = "daily-report"  # its own hourly budget (set in the runtime)
+REPORT_POOL_LIMIT = 4
 RETRY_S = 600.0  # one retry after a failed send
 WINDOW_H = 24.0
 IDENTITY = AgentIdentity("reporter", PermissionLevel.RECOMMENDATION)
@@ -354,7 +356,7 @@ class DailyReporter:
         return compose_fit(self.facts(now))
 
     def due(self, now: datetime) -> bool:
-        """Return whether today's report is still to be sent (20:00-21:00)."""
+        """Return whether today's report is still to be sent (20:00-23:00)."""
         if self.state.get("last_sent") == now.date().isoformat():
             return False
         start = now.replace(hour=REPORT_HOUR, minute=0, second=0, microsecond=0)
@@ -383,6 +385,7 @@ class DailyReporter:
                     {"title": TITLE, "message": text},
                     task_id=new_task_id(),
                     reason="daily report",
+                    budget_pool=REPORT_BUDGET_POOL,
                 ),
             )
             if not res.ok:

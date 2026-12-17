@@ -165,7 +165,13 @@ from .orchestrator import (
 )
 from .overview import OverviewAgent
 from .planning import Planner, TrendTracker
-from .report import REPORT_HOUR, RETRY_S, DailyReporter
+from .report import (
+    REPORT_BUDGET_POOL,
+    REPORT_HOUR,
+    REPORT_POOL_LIMIT,
+    RETRY_S,
+    DailyReporter,
+)
 from .scenes import DEFAULT_SCENE_LAMPS, SceneManager, lamp_candidates
 from .situation import SituationAgent
 from .spots import SpotsAgent
@@ -528,6 +534,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
         pool_limits={
             BUDGET_POOL: BUDGET_POOL_LIMIT,
             LIGHT_BUDGET_POOL: LIGHT_BUDGET_POOL_LIMIT,
+            REPORT_BUDGET_POOL: REPORT_POOL_LIMIT,
         },
     )
     if saved.get("killed"):
