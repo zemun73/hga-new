@@ -146,6 +146,7 @@ async def test_pause_gives_back_the_lights_as_they_were(hass) -> None:
         {"brightness": 120, "color_temp_kelvin": 2700},
     ) in gateway.calls
     assert ("turn_on", ["light.svetlo_slika"], {}) in gateway.calls
+    assert ("turn_on", ["light.wiz_rgbw_tunable_fa41fc"], {}) in gateway.calls
     tv = ["media_player.tv"]
     assert ("media_pause", tv, {}) in gateway.calls  # the film stops too
     assert engine.tv is False
@@ -205,3 +206,8 @@ async def test_pause_without_a_memory_uses_the_usual_evening(hass) -> None:
         {"brightness_pct": 100},
     ) in gateway.calls
     assert ("turn_on", ["light.svetlo_slika"], {}) in gateway.calls
+    assert (
+        "turn_on",
+        ["light.wiz_rgbw_tunable_fa41fc"],
+        {"brightness_pct": 30, "color_temp_kelvin": 3200},
+    ) in gateway.calls

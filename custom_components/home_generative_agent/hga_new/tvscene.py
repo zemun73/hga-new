@@ -115,7 +115,7 @@ class TvSceneAgent:
     def _snapshot(self) -> dict[str, tuple[str, dict[str, Any]]]:
         """Remember how the lamps and the spots are now, to give it back later."""
         out: dict[str, tuple[str, dict[str, Any]]] = {}
-        for eid in (*_LIVING[2], *_PICTURE[2], *MAIN_LIGHTS):
+        for eid in (*_LIVING[2], *_KITCHEN[2], *_PICTURE[2], *MAIN_LIGHTS):
             st = self._hass.states.get(eid)
             if st is None or st.state in _BAD:
                 continue
@@ -164,6 +164,9 @@ class TvSceneAgent:
         failed: list[str] = []
         key = self._hass.async_create_task(self._tv_key("media_pause"))
         task_id = new_task_id()
+        engine = self._kitchen()
+        if engine is not None:
+            engine.mark_command()  # our own change, not a hand on the switch
         if self._before:
             for eid, (state, data) in self._before.items():
                 if self._hass.states.get(eid) is None:
@@ -184,12 +187,21 @@ class TvSceneAgent:
                 )
                 if not ok:
                     failed.append(f"lampe nisu prošle ({msg})")
+            kitchen = self._live(_KITCHEN[2])
+            if kitchen:
+                ok, msg = await self._light(
+                    task_id,
+                    kitchen,
+                    "turn_on",
+                    {"brightness_pct": 30, "color_temp_kelvin": 3200},
+                )
+                if not ok:
+                    failed.append(f"kuhinja nije prošla ({msg})")
             pic = self._live(_PICTURE[2])  # the usual evening light
             if pic:
                 ok, msg = await self._light(task_id, pic, "turn_on", {})
                 if not ok:
                     failed.append(f"svetlo slika nije prošlo ({msg})")
-        engine = self._kitchen()
         if engine is not None:
             engine.set_tv_mode(on=False)  # the kitchen goes back to its usual rules
         self._paused_at = time.monotonic()
