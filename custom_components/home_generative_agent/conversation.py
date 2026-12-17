@@ -675,6 +675,17 @@ def _music_play_for_llm(text: str) -> bool:
         return False
 
 
+_WEEKDAYS_SR = (
+    "ponedeljak",
+    "utorak",
+    "sreda",
+    "četvrtak",
+    "petak",
+    "subota",
+    "nedelja",
+)
+
+
 class VoiceAck(NamedTuple):
     """The configured acknowledgement for this turn and when to speak it."""
 
@@ -1773,7 +1784,8 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
         if getattr(self.entry.runtime_data, "hga_new", None) is not None:
             stable_parts.append(HOUSE_NOTES)
 
-        return "\n".join(stable_parts), volatile.strip()
+        weekday = _WEEKDAYS_SR[dt_util.now().weekday()]
+        return "\n".join(stable_parts), f"{volatile.strip()} Day of week: {weekday}."
 
     async def _async_speaker(self, device_id: str | None) -> Speaker | None:
         """

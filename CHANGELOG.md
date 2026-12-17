@@ -24,7 +24,7 @@ their own. See [RELEASING.md](RELEASING.md).
   switched off. What ICEMAN sends to a free provider goes to it, and its free tier may keep it.
 
 ### Fixed
-- Voice: the quick answers now know the weekday (it used to guess it, e.g. "sreda" on a Thursday), and the
+- Voice: the answers now know the weekday (the model used to guess it, e.g. "sreda" on a Thursday), and the
   air answer speaks Serbian ("opasan" instead of "hazardous") and includes the outdoor PM2.5.
 - HGA NEW: the daily Telegram report has its own hourly budget (4 a hour), so busy light engines can no longer use up the shared budget and deny it (seen on 2026-12-13), and a restart between 20:00 and 23:00 still sends today's report (was 21:00).
 - The light engine kept every brightness the person set by hand (about 40 near-identical
