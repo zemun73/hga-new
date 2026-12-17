@@ -24,6 +24,7 @@ their own. See [RELEASING.md](RELEASING.md).
   switched off. What ICEMAN sends to a free provider goes to it, and its free tier may keep it.
 
 ### Changed
+- "Laku noć": the audit log and `hga_night status` now say which sentence started the night mode and what was playing at the time, so a false start from the TV can be traced.
 - HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
