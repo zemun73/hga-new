@@ -57,6 +57,7 @@ STREAMER_PLAYERS = (
     "media_player.dnevna_soba_kembridz_strimer",
 )
 _FAN_OUT = {"pause", "resume", "stop"}
+_STOP = 4096  # MediaPlayerEntityFeature.STOP
 _LIVE = {"playing", "buffering", "paused"}
 VERIFY_STEP = 0.5
 _PLAYING = {"playing", "buffering"}
@@ -188,6 +189,16 @@ class PlaybackOrchestrator:
             return True, out.value, res.detail
         return False, out.value, res.detail
 
+    def _can_stop(self, entity_id: str) -> bool:
+        """Return whether the player supports ``media_stop`` (feature bit 4096)."""
+        st = self._hass.states.get(entity_id)
+        if st is None:
+            return True
+        try:
+            return bool(int(st.attributes.get("supported_features") or 0) & _STOP)
+        except (TypeError, ValueError):
+            return True
+
     def _state(self, entity_id: str) -> str | None:
         st = self._hass.states.get(entity_id)
         return st.state if st else None
@@ -309,11 +320,21 @@ class PlaybackOrchestrator:
             return PlayResult(
                 True, "already", "Već svira.", player=player, state=before
             )
-        ok, outcome, detail = await self._call(
-            "media_player", service, eids, {}, f"muzika: {action} na {player.name}"
-        )
-        if not ok:
-            return self._refused(outcome, detail)
+        # A player that cannot stop (the Cambridge streamer only pauses) is
+        # paused instead: "stop" would be refused for the whole call.
+        groups = [(service, eids)]
+        if action == "stop":
+            can = [e for e in eids if self._can_stop(e)]
+            cannot = [e for e in eids if e not in can]
+            groups = [(service, can), ("media_pause", cannot)]
+        for svc, group in groups:
+            if not group:
+                continue
+            ok, outcome, detail = await self._call(
+                "media_player", svc, group, {}, f"muzika: {action} na {player.name}"
+            )
+            if not ok:
+                return self._refused(outcome, detail)
         state = await self._await_state(eid, want)
         if state in want:
             return PlayResult(True, "done", player=player, state=state)

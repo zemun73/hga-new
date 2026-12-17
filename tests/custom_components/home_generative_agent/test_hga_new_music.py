@@ -180,7 +180,7 @@ class FakeMA:
         attrs.update(
             {
                 "friendly_name": name or attrs.get("friendly_name", eid),
-                "supported_features": 512 | 4 | 16384,
+                "supported_features": 512 | 4 | 16384 | 4096,
                 "active_queue": eid,
             }
         )
@@ -539,6 +539,22 @@ async def test_the_streamer_is_one_device_in_three_players_and_stops_as_one(
     stops = [c for c in ma.calls if c.service == "media_stop"]
     assert len(stops) == 1  # one command to all three, not three commands
     assert sorted(stops[0].data["entity_id"]) == sorted(STREAMER_PARTS)
+
+
+async def test_a_part_that_cannot_stop_is_paused_instead(hass, ma) -> None:
+    _three_streamer_players(ma)
+    odd = STREAMER_PARTS[1]
+    st = hass.states.get(odd)
+    attrs = dict(st.attributes)
+    attrs["supported_features"] = 512 | 4 | 16384  # no STOP
+    hass.states.async_set(odd, "playing", attrs)
+    agent, *_ = build(hass)
+    r = await agent.handle("ugasi strimer")
+    assert r.ok, r.text
+    stops = [c for c in ma.calls if c.service == "media_stop"]
+    pauses = [c for c in ma.calls if c.service == "media_pause"]
+    assert [c.data["entity_id"] for c in pauses] == [[odd]]
+    assert odd not in stops[0].data["entity_id"]
 
 
 async def test_pause_and_resume_reach_every_part_of_the_streamer(hass, ma) -> None:
