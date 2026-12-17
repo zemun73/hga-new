@@ -1,0 +1,190 @@
+"""
+Mute the television while the music plays, and give its sound back after.
+
+When a music player starts playing and the television is on, the television is
+muted. When no music player has been playing for a while, the sound comes back,
+but only if we muted it and nobody touched it meanwhile: a set the person
+unmuted by hand stays as it is, and one that was already muted is never touched.
+After the unmute the volume is checked and set again if it did not come back.
+
+Every change is a Tool Gateway call (permissions, kill switch, audit).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.core import Event, callback
+from homeassistant.helpers.event import async_call_later
+
+from ..types import ExecutionOutcome, ToolCall, new_task_id  # noqa: TID252
+from .playback import AGENT
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+
+    from homeassistant.core import HomeAssistant
+
+    from ..gateway.gateway import ToolGateway  # noqa: TID252
+    from .adapter import MusicAssistantAdapter
+
+LOGGER = logging.getLogger(__name__)
+
+BUDGET_POOL = "tv-mute"  # its own hourly budget (set in the runtime)
+BUDGET_POOL_LIMIT = 20
+BACK_AFTER_S = 20.0  # no music for this long: the television gets its sound back
+VERIFY_WAIT_S = 1.5
+VOLUME_TOLERANCE = 0.015
+_TV_ON = "on"  # the working set; the idle duplicates in Home Assistant are left alone
+
+
+@dataclass(slots=True)
+class Muted:
+    """A television we muted and the volume it had."""
+
+    volume: float | None
+
+
+class TvMuter:
+    """Watches the music players and mutes/unmutes the television."""
+
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        gateway: ToolGateway,
+        adapter: MusicAssistantAdapter,
+    ) -> None:
+        """Bind to the Gateway and the music players."""
+        self._hass = hass
+        self._gw = gateway
+        self._adapter = adapter
+        self.muted: dict[str, Muted] = {}
+        self.counters = {"muted": 0, "restored": 0, "left_alone": 0, "failed": 0}
+        self.listeners: list[Callable[[], None]] = []
+        self._unsub: Callable[[], None] | None = None
+        self._timer: Callable[[], None] | None = None
+        self._lock = asyncio.Lock()
+
+    def async_start(self) -> None:
+        """Listen to the players."""
+        self._unsub = self._hass.bus.async_listen("state_changed", self._changed)
+
+    def async_stop(self) -> None:
+        """Stop listening."""
+        if self._unsub is not None:
+            self._unsub()
+            self._unsub = None
+        if self._timer is not None:
+            self._timer()
+            self._timer = None
+
+    def status(self) -> dict[str, Any]:
+        """Return what the muter is doing, for the status sensor."""
+        return {
+            "muted": {eid: m.volume for eid, m in self.muted.items()},
+            "counters": dict(self.counters),
+        }
+
+    def _playing(self) -> bool:
+        return any(p.playing for p in self._adapter.players())
+
+    def _tvs(self) -> list[str]:
+        return [
+            s.entity_id
+            for s in self._hass.states.async_all("media_player")
+            if s.attributes.get("device_class") == "tv" and s.state == _TV_ON
+        ]
+
+    @callback
+    def _changed(self, event: Event) -> None:
+        eid = str(event.data.get("entity_id", ""))
+        if not eid.startswith("media_player."):
+            return
+        new = event.data.get("new_state")
+        old = event.data.get("old_state")
+        if new is None or (old is not None and old.state == new.state):
+            return  # only a real change of state, not an attribute update
+        if eid not in {p.entity_id for p in self._adapter.players()}:
+            return
+        if new.state == "playing" and (old is None or old.state != "playing"):
+            if self._timer is not None:
+                self._timer()
+                self._timer = None
+            self._hass.async_create_task(self.async_mute())
+        elif self.muted and not self._playing() and self._timer is None:
+            self._timer = async_call_later(self._hass, BACK_AFTER_S, self._later)
+
+    @callback
+    def _later(self, _now: Any) -> None:
+        self._timer = None
+        if not self._playing():
+            self._hass.async_create_task(self.async_restore())
+
+    async def _call(self, entity_id: str, service: str, data: dict[str, Any]) -> bool:
+        call = ToolCall(
+            "media_player",
+            service,
+            [entity_id],
+            data,
+            task_id=new_task_id(),
+            reason="muzika: televizor bez zvuka dok svira muzika",
+            origin="tv-mute",
+            budget_pool=BUDGET_POOL,
+        )
+        res = await self._gw.async_execute(AGENT, call)
+        return res.outcome in (ExecutionOutcome.VERIFIED, ExecutionOutcome.EXECUTED)
+
+    def _volume(self, entity_id: str) -> float | None:
+        st = self._hass.states.get(entity_id)
+        try:
+            return float(st.attributes.get("volume_level"))  # type: ignore[union-attr]
+        except (AttributeError, TypeError, ValueError):
+            return None
+
+    def _is_muted(self, entity_id: str) -> bool | None:
+        st = self._hass.states.get(entity_id)
+        return None if st is None else st.attributes.get("is_volume_muted")
+
+    async def async_mute(self) -> None:
+        """Mute every television that is on (and not already muted)."""
+        async with self._lock:
+            for eid in self._tvs():
+                if eid in self.muted or self._is_muted(eid) is True:
+                    continue
+                vol = self._volume(eid)
+                if await self._call(eid, "volume_mute", {"is_volume_muted": True}):
+                    self.muted[eid] = Muted(vol)
+                    self.counters["muted"] += 1
+                else:
+                    self.counters["failed"] += 1
+            self._notify()
+
+    async def async_restore(self) -> None:
+        """Give the television its sound back (unless you changed it)."""
+        async with self._lock:
+            for eid, m in list(self.muted.items()):
+                self.muted.pop(eid, None)
+                st = self._hass.states.get(eid)
+                if st is None or st.state != _TV_ON or self._is_muted(eid) is not True:
+                    self.counters["left_alone"] += 1  # off, or you unmuted it
+                    continue
+                if not await self._call(eid, "volume_mute", {"is_volume_muted": False}):
+                    self.counters["failed"] += 1
+                    continue
+                self.counters["restored"] += 1
+                await asyncio.sleep(VERIFY_WAIT_S)
+                cur = self._volume(eid)
+                if (
+                    m.volume is not None
+                    and cur is not None
+                    and abs(cur - m.volume) > VOLUME_TOLERANCE
+                ):
+                    await self._call(eid, "volume_set", {"volume_level": m.volume})
+            self._notify()
+
+    def _notify(self) -> None:
+        for cb in self.listeners:
+            cb()

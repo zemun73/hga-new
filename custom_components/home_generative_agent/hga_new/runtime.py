@@ -157,6 +157,9 @@ from .music.playback import PlaybackOrchestrator
 from .music.recommend import Recommender
 from .music.session import MusicSession
 from .music.taste import MusicMemory
+from .music.tvmute import BUDGET_POOL as TV_MUTE_POOL
+from .music.tvmute import BUDGET_POOL_LIMIT as TV_MUTE_POOL_LIMIT
+from .music.tvmute import TvMuter
 from .news import NewsAdapter, NewsAgent, is_news_question
 from .night import END_AT, NightMode, is_goodnight
 from .orchestrator import (
@@ -540,6 +543,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
             LIGHT_BUDGET_POOL: LIGHT_BUDGET_POOL_LIMIT,
             REPORT_BUDGET_POOL: REPORT_POOL_LIMIT,
             VOICE_LIGHT_POOL: VOICE_LIGHT_POOL_LIMIT,
+            TV_MUTE_POOL: TV_MUTE_POOL_LIMIT,
         },
     )
     if saved.get("killed"):
@@ -1203,6 +1207,11 @@ def _start_music(
         ducker.listeners.append(runtime.notify)
         ducker.async_start()
         entry.async_on_unload(ducker.async_stop)
+
+    # The television is muted while the music plays and gets its sound back after.
+    tv_muter = TvMuter(hass, runtime.gateway, adapter)
+    tv_muter.async_start()
+    entry.async_on_unload(tv_muter.async_stop)
 
     if hass.states.get(PHONE_SENSOR) is not None or hass.state is CoreState.running:
         start_ducking()
