@@ -198,8 +198,11 @@ class SceneManager:
             if r.outcome not in (ExecutionOutcome.FAILED, ExecutionOutcome.DENIED)
             for e in call.entity_ids
         ]
-        if not changed and res.status != TaskStatus.AWAITING_APPROVAL:
-            self._snapshot = None  # nothing changed: nothing to restore
+        if not res.results and res.status != TaskStatus.AWAITING_APPROVAL:
+            # No call was even tried: nothing to restore. A run that tried some
+            # calls keeps its snapshot, because a failed run may still have
+            # switched a lamp (seen on 2026-12-17).
+            self._snapshot = None
         return {
             "status": res.status.value,
             "summary": res.summary,
@@ -222,11 +225,7 @@ class SceneManager:
         for call in restore_calls(snap.states):
             call.task_id = task_id
             res = await self._gateway.async_execute(ident, call)
-            ok = res.outcome not in (
-                ExecutionOutcome.FAILED,
-                ExecutionOutcome.DENIED,
-                ExecutionOutcome.VERIFICATION_FAILED,
-            )
+            ok = res.ok
             (done if ok else failed).extend(call.entity_ids)
         if not failed:
             self._snapshot = None
