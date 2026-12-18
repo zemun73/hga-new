@@ -1225,6 +1225,13 @@ def _start_music(
         adapter, playback, taste, Recommender(adapter, taste), session, monitor
     )
     runtime.music_monitor = monitor
+
+    async def _suggest(intent: Any, sess: Any) -> list[str]:
+        from .music_ai import suggest_terms  # noqa: PLC0415
+
+        return await suggest_terms(runtime.router, intent, sess)
+
+    runtime.music.suggest = _suggest
     playback.on_command = lambda eids: [monitor.command_sent(e) for e in eids]
     runtime.music_adapter = adapter
 

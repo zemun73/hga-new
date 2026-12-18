@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- **AI everywhere it is safe.** The kitchen, hallway and picture-light plans are judged by the model like the room lamps (confirm or stop, never add). In away mode the model may leave one or two lights on. The device-fault watch lets the model hold back minor faults from Telegram (always reported after 6 h). Music searches by mood/genre/occasion get up to two extra search phrases from the model. Locks, alarm, cameras and covers stay approval-gated with no autonomous AI decisions.
+
 - **AI daily report.** The 20:00 Telegram report now ends with a short conclusion written by the model from the counted facts (it may only use what the report says). If the model does not answer, the plain report is sent as before.
 
 - **AI lamps.** The room-lamp rules still propose on/off, but a model now judges each proposal (confirm, change brightness, or "not now") before it goes through the Tool Gateway; it can never switch a lamp the rules did not propose. If the model does not answer, the rule goes through. Status: `light_brain`.
