@@ -78,6 +78,7 @@ if TYPE_CHECKING:
 LOGGER = logging.getLogger(__name__)
 AGENT = AgentIdentity("environment", PermissionLevel.CONTROLLED_EXECUTION)
 INTERVAL = timedelta(seconds=60)
+COMFORT_OFF_RESEND_S = 900  # blind (IR) unit: say "off" again every 15 min at 24 °C+
 _MIN_ACTION_GAP_S = 120.0
 _MANUAL_HOLD_S = 1800.0  # hands off a device the user just touched
 _SELF_WINDOW_S = 15.0  # a change this soon after our own command is ours
@@ -209,6 +210,7 @@ class EnvironmentEngine:
         self._history = PmHistory()
         self._last_action_at: float | None = None
         self._last_device_action: dict[str, float] = {}
+        self._comfort_off_at: float | None = None  # last "off" sent at the 24 °C rule
         self._away_seen = False  # the away switch was on: restore the setpoint after
         self._last_probe_at: float | None = None
         self._last_running_at: float | None = None
@@ -659,7 +661,7 @@ class EnvironmentEngine:
         out.result = await self._run("humidifier", now, calls)
         return out
 
-    async def _climate(self, d: EnvDecision, now: float) -> DeviceDecision:  # noqa: PLR0912
+    async def _climate(self, d: EnvDecision, now: float) -> DeviceDecision:  # noqa: PLR0911, PLR0912
         e = self.entities
         out = DeviceDecision(control="none")
         st = self._state(e.climate)
@@ -671,6 +673,8 @@ class EnvironmentEngine:
         out.control = self._gate(e.climate_owner, e.climate_lease, e.climate)
         if st.state in _BAD or indoor is None or d.outdoor_temperature is None:
             out.control = "no_data"
+            return out
+        if await self._hard_comfort_off(st, indoor, now, out):
             return out
         if self.brain is not None and not d.away and out.control == "control":
             handled = await self._climate_ai(d, st, indoor, now, out)
@@ -934,6 +938,30 @@ class EnvironmentEngine:
             brain.defer(now)
         else:
             brain.record(now, indoor, plan, out.result)
+        return True
+
+    async def _hard_comfort_off(
+        self, st: Any, indoor: float, now: float, out: DeviceDecision
+    ) -> bool:
+        """
+        Owner's rule, whoever started the climate: at 24 °C it goes off.
+
+        It does not wait for the model or for who holds the unit. An IR remote
+        gives no feedback, so "off" in Home Assistant may be only an assumption
+        (someone used the real remote): while the room stays at 24 °C or more,
+        "off" is sent again every ``COMFORT_OFF_RESEND_S``.
+        """
+        cid = self.entities.climate
+        if cid is None or indoor < COMFORT_HIGH:
+            return False
+        blind = bool(st.attributes.get("assumed_state"))
+        last = self._comfort_off_at
+        resend = blind and (last is None or now - last >= COMFORT_OFF_RESEND_S)
+        if st.state == "off" and not resend:
+            return False
+        out.action = "climate_off"
+        out.result = await self._comfort_off(cid, indoor, now)
+        self._comfort_off_at = now
         return True
 
     async def _comfort_off(self, cid: str, indoor: float, now: float) -> str:

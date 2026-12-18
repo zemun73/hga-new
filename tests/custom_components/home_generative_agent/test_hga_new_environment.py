@@ -855,3 +855,25 @@ async def test_at_night_dirty_air_runs_the_middle_level(hass, house) -> None:
     assert d.purifier_target == 50
     speeds = [c.data["percentage"] for c in house if c.service == "set_percentage"]
     assert speeds == [50]
+
+
+async def test_24_rule_resends_off_to_a_blind_unit(hass, devices) -> None:
+    """An IR unit shown as off but warm at 24 °C gets "off" again, every 15 min."""
+    clock = Clock()
+    hass.states.async_set("sensor.temp", "22.4")
+    engine, _ = make_devices(hass, clock, humidifier=None)
+    await engine.async_evaluate()
+    attrs = {**hass.states.get("climate.ac").attributes, "assumed_state": True}
+    hass.states.async_set("climate.ac", "off", attrs)
+    hass.states.async_set("sensor.temp", "24.6")
+    clock.t += 200
+    d = await engine.async_evaluate()
+    assert d.climate.action == "climate_off"
+    first = engine._comfort_off_at
+    clock.t += 200  # too soon for another one
+    d = await engine.async_evaluate()
+    assert engine._comfort_off_at == first
+    clock.t += 800
+    d = await engine.async_evaluate()
+    assert d.climate.action == "climate_off"
+    assert engine._comfort_off_at != first
