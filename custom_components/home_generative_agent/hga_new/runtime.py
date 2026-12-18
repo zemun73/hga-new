@@ -327,6 +327,7 @@ class HgaNewRuntime:
             "opencode_url": self.opencode_url,
             "models": [s.key for s in self.router.specs],
             "quota": self.router.quota.snapshot(),
+            "model_grades": self.router.scores(),
             "pending_approvals": self.gateway.pending_approvals(),
             "last_task": self.last_task,
             "memory": self.memory.counts(),

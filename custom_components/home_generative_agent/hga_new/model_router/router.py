@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections import deque
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Protocol
@@ -116,6 +117,11 @@ def estimate_tokens(messages: list[dict[str, Any]], tools: list | None = None) -
     return size // 4 + 1
 
 
+GRADE_WINDOW = 20  # last answers kept per model
+GRADE_MIN = 5  # fewer than this: no verdict yet
+BAD_RATIO_LIMIT = 0.4  # above it the model goes behind the reliable ones
+
+
 class ModelRouter:
     """Route chat requests across adapters with quotas and bounded fallback."""
 
@@ -133,9 +139,28 @@ class ModelRouter:
         self._specs = [s for s in specs if s.provider in adapters]
         self._quota = quota
         self._max_attempts = max(1, max_attempts)
+        self._grades: dict[str, deque[bool]] = {}
         self._sems = {
             name: asyncio.Semaphore(max(1, max_parallel_per_provider))
             for name in adapters
+        }
+
+    def grade(self, key: str, *, good: bool) -> None:
+        """Remember whether a model's last answer was usable and logical."""
+        self._grades.setdefault(key, deque(maxlen=GRADE_WINDOW)).append(good)
+
+    def bad_ratio(self, key: str) -> float | None:
+        """Return the share of bad answers lately, or ``None`` if too few."""
+        g = self._grades.get(key)
+        if not g or len(g) < GRADE_MIN:
+            return None
+        return sum(1 for x in g if not x) / len(g)
+
+    def scores(self) -> dict[str, dict[str, Any]]:
+        """Return per-model grades for monitoring."""
+        return {
+            k: {"answers": len(g), "bad": sum(1 for x in g if not x)}
+            for k, g in self._grades.items()
         }
 
     @property
@@ -185,12 +210,13 @@ class ModelRouter:
         *,
         needs_tools: bool = False,
         est_tokens: int = 0,
+        avoid: frozenset[str] = frozenset(),
     ) -> tuple[list[ModelSpec], list[Attempt]]:
         """Return usable specs in order, and the skips with reasons."""
         usable: list[ModelSpec] = []
         skipped: list[Attempt] = []
         for spec in self._specs:
-            if profile not in spec.profiles:
+            if profile not in spec.profiles or spec.key in avoid:
                 continue
             if needs_tools and spec.supports_tools is False:
                 skipped.append(Attempt(spec.key, "skipped", "no tool support"))
@@ -207,9 +233,11 @@ class ModelRouter:
                 continue
             usable.append(spec)
 
-        def order(s: ModelSpec) -> tuple[int, int]:
+        def order(s: ModelSpec) -> tuple[int, int, int]:
             unknown_tools = 1 if needs_tools and s.supports_tools is None else 0
-            return (unknown_tools, s.priority)
+            ratio = self.bad_ratio(s.key)
+            unreliable = 1 if ratio is not None and ratio > BAD_RATIO_LIMIT else 0
+            return (unknown_tools, unreliable, s.priority)
 
         usable.sort(key=order)
         return usable, skipped
@@ -223,11 +251,12 @@ class ModelRouter:
         max_tokens: int | None = None,
         temperature: float | None = None,
         response_json: bool = False,
+        avoid: frozenset[str] = frozenset(),
     ) -> RoutedResult:
         """Answer with the first model that succeeds; raise when none does."""
         est = estimate_tokens(messages, tools)
         usable, attempts = self.candidates(
-            profile, needs_tools=bool(tools), est_tokens=est
+            profile, needs_tools=bool(tools), est_tokens=est, avoid=avoid
         )
         tries = 0
         for spec in usable:

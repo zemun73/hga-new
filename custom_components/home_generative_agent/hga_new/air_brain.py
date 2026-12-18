@@ -13,13 +13,14 @@ engine decide, as before.
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from collections import deque
 from dataclasses import dataclass
 from typing import Any
 
-from .climate_brain import _num, ask_json, parse_json_object
+from .climate_brain import _grade, _num, ask_json, parse_json_object
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -232,6 +233,35 @@ class AirBrain:
             self._next_at = now + RETRY_S
             _LOGGER.warning("Air brain: the model did not answer (%s)", err)
             self.last = {"ok": False, "at": time.time(), "error": err}
+            return False
+        from .critic import critique  # noqa: PLC0415
+
+        sane, why = await critique(
+            self._router,
+            facts=self.messages(f, now)[-1]["content"],
+            decision=json.dumps(
+                {
+                    "purifier_pct": plan.purifier_pct,
+                    "humidifier": plan.humidifier,
+                    "humidifier_level": plan.humidifier_level,
+                    "why": plan.why,
+                },
+                ensure_ascii=False,
+            ),
+            proposer=routed.model_key,
+        )
+        _grade(self._router, routed.model_key, good=sane is not False)
+        if sane is False:
+            self._next_at = now + RETRY_S
+            _LOGGER.warning(
+                "Air brain: the checker rejected %s's plan (%s)", routed.model_key, why
+            )
+            self.last = {
+                "ok": False,
+                "at": time.time(),
+                "model": routed.model_key,
+                "error": f"proveravač odbacio odluku: {why}",
+            }
             return False
         self.plan = plan
         self._order = (now, f, plan)
