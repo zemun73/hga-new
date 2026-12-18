@@ -28,6 +28,7 @@ LABELS = {
     "dim": "SMANJIVANJE",
 }
 _BACKGROUND: set[asyncio.Future[Any]] = set()
+BACKGROUND_TIMEOUT_S = 40.0  # nobody waits for a background review
 MEMO_S = 600.0  # the same question is not asked again within 10 minutes
 MIN_BRIGHTNESS = 10
 
@@ -113,9 +114,12 @@ class LightBrain:
             {"role": "user", "content": user},
         ]
 
-    async def review(self, f: LightFacts, now: float) -> LightVerdict | None:
+    async def review(
+        self, f: LightFacts, now: float, timeout: float | None = None
+    ) -> LightVerdict | None:
         """Return the model's verdict, or ``None`` (then the rule goes through)."""
         key = (f.area, f.action)
+        limit = timeout or self._timeout
         memo = self._memo.get(key)
         if memo is not None and now - memo[0] < MEMO_S:
             return memo[1]
@@ -125,11 +129,11 @@ class LightBrain:
         try:
             try:
                 routed, err = await asyncio.wait_for(
-                    ask_json(self._router, self.messages(f), self._timeout),
-                    self._timeout,
+                    ask_json(self._router, self.messages(f), limit),
+                    limit,
                 )
             except TimeoutError:
-                routed, err = None, f"model nije odgovorio za {self._timeout:g} s"
+                routed, err = None, f"model nije odgovorio za {limit:g} s"
             raw = parse_json_object(routed.result.text or "") if routed else None
             verdict = parse_verdict(raw) if raw is not None else None
             if verdict is None:
@@ -183,7 +187,7 @@ async def vet_plan(  # noqa: PLR0913
     if plan.action in instant:
         # Someone just walked in: the light goes on at once. The model looks at it
         # in the background (its opinion is kept in ``brain.last``, not waited for).
-        task = asyncio.ensure_future(brain.review(facts, now))
+        task = asyncio.ensure_future(brain.review(facts, now, BACKGROUND_TIMEOUT_S))
         _BACKGROUND.add(task)
         task.add_done_callback(_BACKGROUND.discard)
         plan.reasons.append("AI proverava u pozadini")
