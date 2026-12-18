@@ -9,6 +9,7 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- House catalog: the brain reads every light, switch, fan, climate, humidifier and media player with its room from Home Assistant and does spoken commands for any of them ("ugasi svetlo u hodniku", "upali ventilator u spavaćoj", "postavi klimu u spavaćoj na 22 stepena", "pauziraj echo", "šta je upaljeno u hodniku"). Everything goes through the Tool Gateway, so WiZ protection, state verification and the voice budget still apply; locks, alarms and covers are not part of it; a name that fits several rooms is asked about once instead of guessed. `hga_status` shows the catalog counts.
 - Air purifier filter warning: a Telegram message when the filter is nearly used up (20 % left, again at 10 %, then weekly until it is replaced) and a line in the 20:00 daily report.
 
 - Cyrillic speech: a sentence that speech-to-text writes in Cyrillic ("Какав је ваздух", "Угаси ТВ") is turned into Latin letters before the brain's agents read it, so every fast command (air, lights, TV, music controls, night mode) understands it, not only the ones that had their own Cyrillic handling.

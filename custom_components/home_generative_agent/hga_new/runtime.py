@@ -43,6 +43,7 @@ from . import refs as broken_refs
 from . import shadow as shadow_mod
 from .arrival import ArrivalAgent
 from .away import AWAY_SWITCH, AwayLights
+from .catalog import CatalogCommandAgent, EntityCatalog
 from .config import (
     CONF_FALLBACK_MODEL,
     CONF_MAX_ACTIONS_PER_HOUR,
@@ -228,6 +229,7 @@ class HgaNewRuntime:
     reporter: DailyReporter | None = None
     watch: FaultWatch | None = None
     insight: Insight | None = None
+    catalog: EntityCatalog | None = None
     night: NightMode | None = None
     away: AwayLights | None = None
     telegram: TelegramChat | None = None
@@ -338,6 +340,7 @@ class HgaNewRuntime:
             "daily_report": self.reporter.status() if self.reporter else None,
             "fault_watch": self.watch.status() if self.watch else None,
             "insight": self.insight.status() if self.insight else None,
+            "catalog": self.catalog.status() if self.catalog else None,
             "night": self.night.status() if self.night else None,
             "away_lights": self.away.status() if self.away else None,
             "telegram": self.telegram.status() if self.telegram else None,
@@ -1424,6 +1427,20 @@ def _start_orchestrator(  # noqa: PLR0915
             light_cmd.wants,
             light_cmd.run,
             priority=22,
+        )
+    )
+
+    runtime.catalog = EntityCatalog(hass, runtime.ha.areas)
+    catalog_cmd = CatalogCommandAgent(hass, runtime.gateway, runtime.catalog)
+    orch.register(
+        AgentSpec(
+            "catalog_command",
+            PermissionLevel.CONTROLLED_EXECUTION,
+            "Spoken commands for any light, switch, fan, climate, humidifier or "
+            "player by room and name, read from Home Assistant, through the gateway.",
+            catalog_cmd.wants,
+            catalog_cmd.run,
+            priority=23,
         )
     )
 
