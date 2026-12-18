@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- **AI daily report.** The 20:00 Telegram report now ends with a short conclusion written by the model from the counted facts (it may only use what the report says). If the model does not answer, the plain report is sent as before.
+
 - **AI lamps.** The room-lamp rules still propose on/off, but a model now judges each proposal (confirm, change brightness, or "not now") before it goes through the Tool Gateway; it can never switch a lamp the rules did not propose. If the model does not answer, the rule goes through. Status: `light_brain`.
 
 - **Vazduh odlučuje AI** (HGA NEW): model dobija PM2.5 unutra i napolju, vlažnost, kretanje i svoju poslednju odluku, pa bira brzinu prečišćivača i rad i nivo ovlaživača i kad da pogleda ponovo. Engine na to primenjuje tvrde granice (noću najviše 50 %, donja granica pri lošem vazduhu, iznad 50 % vlažnosti ovlaživač je ugašen); ako model ne odgovori, rade stara pravila.

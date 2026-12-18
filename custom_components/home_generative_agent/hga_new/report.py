@@ -286,13 +286,39 @@ def compose(f: Facts, listed: int = _MAX_LISTED) -> str:  # noqa: PLR0912
     return "\n\n".join(parts)
 
 
-def compose_fit(f: Facts) -> str:
+def compose_fit(f: Facts, limit: int = MAX_CHARS) -> str:
     """Write the message, listing fewer details until it fits the Gateway's limit."""
     for listed in range(_MAX_LISTED, -1, -1):
         text = compose(f, listed)
-        if len(text) <= MAX_CHARS:
+        if len(text) <= limit:
             return text
-    return text[: MAX_CHARS - 1] + "…"
+    return text[: limit - 1] + "…"
+
+
+AI_ROOM = 150  # characters kept free for the model's conclusion
+AI_SYSTEM = (
+    "Dobijaš dnevni izveštaj kućnog asistenta (činjenice, izbrojane iz zapisa). "
+    "Napiši JEDAN do dva kratka zaključka na srpskom (najviše 140 znakova ukupno): "
+    "šta je u danu bilo važno i da li nešto traži pažnju vlasnika. Koristi SAMO "
+    "ono što piše u izveštaju, ništa ne izmišljaj, ne navodi brojeve kojih nema. "
+    'Vrati SAMO JSON: {"zakljucak": "..."}'
+)
+
+
+async def ai_conclusion(router: Any, text: str) -> str | None:
+    """Ask the model for a short conclusion about the facts, or ``None``."""
+    from .climate_brain import ask_json, parse_json_object  # noqa: PLC0415
+
+    messages = [
+        {"role": "system", "content": AI_SYSTEM},
+        {"role": "user", "content": text + "\n\nOdgovori ODMAH samo JSON objektom."},
+    ]
+    routed, _err = await ask_json(router, messages, 30.0)
+    raw = parse_json_object(routed.result.text or "") if routed else None
+    value = raw.get("zakljucak") if raw else None
+    if not isinstance(value, str) or not value.strip():
+        return None
+    return _clean(value, AI_ROOM - 20)
 
 
 def telegram_notifier(hass: HomeAssistant) -> tuple[str | None, str]:
@@ -374,7 +400,13 @@ class DailyReporter:
             entity, why = telegram_notifier(self._hass)
             if entity is None:
                 return self._failed(now, why)
-            text = compose_fit(self.facts(now))
+            text = compose_fit(self.facts(now), MAX_CHARS - AI_ROOM)
+            try:
+                wise = await ai_conclusion(self._rt.router, text)
+            except Exception:  # noqa: BLE001
+                LOGGER.warning("Daily report: AI conclusion failed", exc_info=True)
+                wise = None
+            text = f"{text}\n\n🤖 {wise}" if wise else compose_fit(self.facts(now))
             self.last_text = text
             res = await self._rt.gateway.async_execute(
                 IDENTITY,
