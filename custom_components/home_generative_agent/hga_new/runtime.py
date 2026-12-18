@@ -258,6 +258,7 @@ class HgaNewRuntime:
     music_keeper: QueueKeeper | None = None
     selftest: dict[str, Any] | None = None
     selftest_task: Any = None
+    selftest_runs: list[float] = field(default_factory=list)
     call_ducker: CallDucker | None = None
     water_watch: WaterWatch | None = None
     tasks: TaskEngine | None = None
@@ -412,6 +413,8 @@ class HgaNewRuntime:
 
 
 UPKEEP_INTERVAL_S = 3600
+SELFTEST_MAX_RUNS = 2  # per rolling day: the free limits are for the house
+SELFTEST_WINDOW_S = 86400
 ENV_GRACE_S = 900
 HEALTH_EVERY_S = 60.0
 GRACE_MODES = ("off", "shadow", "enforce")
@@ -2750,7 +2753,20 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
             return {"running": True}
         models = list(call.data.get("models") or []) or default_models(rt.router)
         only = list(call.data.get("cases") or []) or None
-        rt.selftest = {"running": True, "models": models}
+        # Free-tier guard: a run asks every model dozens of questions.
+        now = time.monotonic()
+        rt.selftest_runs = [t for t in rt.selftest_runs if now - t < SELFTEST_WINDOW_S]
+        if len(rt.selftest_runs) >= SELFTEST_MAX_RUNS and not call.data.get("force"):
+            return {
+                "refused": f"{SELFTEST_MAX_RUNS} runs in the last 24 h already; "
+                "free limits are for the house. Pass force: true to run anyway."
+            }
+        paused = [m for m in models if not rt.router.quota.can_use(m)[0]]
+        models = [m for m in models if m not in paused]
+        if not models:
+            return {"refused": "every model is paused or in cooldown", "paused": paused}
+        rt.selftest_runs.append(now)
+        rt.selftest = {"running": True, "models": models, "skipped_paused": paused}
 
         async def _go() -> None:
             try:
@@ -2759,7 +2775,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
                 rt.selftest = {"error": f"{type(err).__name__}: {err}"[:200]}
 
         rt.selftest_task = hass.async_create_background_task(_go(), "hga ai selftest")
-        return {"started": True, "models": models}
+        return {"started": True, "models": models, "skipped_paused": paused}
 
     reg(
         SERVICE_AI_SELFTEST,
@@ -2772,6 +2788,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
                 vol.Optional("cases", default=[]): vol.All(
                     cv.ensure_list, [cv.string], vol.Length(max=20)
                 ),
+                vol.Optional("force", default=False): cv.boolean,
             }
         ),
         SupportsResponse.ONLY,

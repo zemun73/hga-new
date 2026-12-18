@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- **The AI self-test spares the free limits.** A run asks every model dozens of questions, and on a busy evening it helped use up the free keys. It now runs at most twice in 24 hours (`force: true` overrides), and a model that is paused or cooling down is skipped and listed under `skipped_paused` instead of being asked 13 times.
+
 - **"Pojačaj televizor" by voice is a hard rule.** A model answered "pojačao sam" without doing it, and the television stayed muted because HGA mutes it while the music plays. Now "pojačaj/smanji televizor (tv)" (five points a step) and "stavi televizor na N" are handled in the music agent: it pauses the music so the television can be heard, lifts the mute the music put on, sets the volume through the Tool Gateway, reads it back and reports only the volume the television really has. If no television is on it says so.
 
 - **"Pojačaj televizor" no longer turns up the streamer.** While music played, the music assistant took any bare "pojačaj" for the music volume unless the sentence named lights, climate and the like. The house words now also include television (televizor, TV), fans and blinds, so such a sentence goes on to the normal assistant.

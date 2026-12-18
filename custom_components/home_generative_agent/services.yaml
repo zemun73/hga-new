@@ -536,6 +536,9 @@ hga_ai_selftest:
     music) to each AI model, one at a time, and judge the answers. Touches no
     device. It runs in the background: call hga_status and read ai_selftest
     for the result (passed, failed, no answer and speed per model and case).
+    At most 2 runs a day, and models that are paused or cooling down are
+    skipped, so the self-test does not use up the free limits (force: true
+    overrides the daily cap).
   fields:
     models:
       name: Models
@@ -549,6 +552,13 @@ hga_ai_selftest:
       required: false
       selector:
         object:
+    force:
+      name: Force
+      description: Run even when 2 runs were already made in the last 24 hours.
+      required: false
+      default: false
+      selector:
+        boolean:
 
 hga_opencode_models:
   name: HGA NEW - OpenCode models
