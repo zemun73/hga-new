@@ -44,6 +44,7 @@ from . import shadow as shadow_mod
 from .arrival import ArrivalAgent
 from .away import AWAY_SWITCH, AwayLights
 from .catalog import CatalogCommandAgent, EntityCatalog
+from .climate_brain import ClimateBrain
 from .config import (
     CONF_FALLBACK_MODEL,
     CONF_MAX_ACTIONS_PER_HOUR,
@@ -300,6 +301,11 @@ class HgaNewRuntime:
                 "strict": self.gateway.strict_identities,
             },
             "shadow": self.shadow.summary() if self.shadow else None,
+            "climate_brain": (
+                self.environment.brain.last
+                if self.environment is not None and self.environment.brain
+                else None
+            ),
             "opencode_url": self.opencode_url,
             "models": [s.key for s in self.router.specs],
             "quota": self.router.quota.snapshot(),
@@ -589,6 +595,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
             hass, env, gateway, audit, policy=policy, memory=memory
         )
         runtime.environment.listeners.append(runtime.notify)
+        runtime.environment.brain = ClimateBrain(runtime.router)
         runtime.environment.async_start()
         entry.async_on_unload(runtime.environment.async_stop)
         if env.humidifier:

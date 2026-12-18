@@ -41,6 +41,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
+from ..climate_brain import ClimateBrain, Facts  # noqa: TID252
 from ..types import (  # noqa: TID252
     AgentIdentity,
     ExecutionOutcome,
@@ -211,6 +212,7 @@ class EnvironmentEngine:
         self._fan_at: float | None = None
         self._heat_resend = False
         self._alerted = False
+        self.brain: ClimateBrain | None = None  # the AI that decides the climate
         self._unsubs: list[Callable[[], None]] = []
         self.last: EnvDecision | None = None
         self.listeners: list[Callable[[], None]] = []
@@ -659,6 +661,10 @@ class EnvironmentEngine:
         if st.state in _BAD or indoor is None or d.outdoor_temperature is None:
             out.control = "no_data"
             return out
+        if self.brain is not None and not d.away and out.control == "control":
+            handled = await self._climate_ai(d, st, indoor, now, out)
+            if handled:
+                return out
         if st.state == "heat" and out.control in ("control", "recommend"):
             self._fan(d, st, indoor, out)
         want = climate_plan(
@@ -726,6 +732,100 @@ class EnvironmentEngine:
             )
             self._heat_sent = (now, indoor, times)
         return out
+
+    async def _climate_ai(
+        self, d: EnvDecision, st: Any, indoor: float, now: float, out: DeviceDecision
+    ) -> bool:
+        """
+        Let the AI decide the climate; return False to use the fixed rules.
+
+        The model decides mode, setpoint and fan and when to look again; the
+        plan was checked against the device and goes through the Gateway.
+        """
+        brain = self.brain
+        cid = self.entities.climate
+        outdoor = d.outdoor_temperature
+        if brain is None or cid is None or outdoor is None:
+            return False
+        brain.observe(now, indoor, outdoor)
+        a = st.attributes
+        lo, hi = _num(a.get("min_temp")), _num(a.get("max_temp"))
+        facts = Facts(
+            indoor=indoor,
+            outdoor=outdoor,
+            hvac_mode=str(st.state),
+            setpoint=_num(a.get("temperature")),
+            fan_mode=a.get("fan_mode"),
+            hvac_modes=tuple(a.get("hvac_modes") or ()),
+            fan_modes=tuple(a.get("fan_modes") or ()),
+            min_temp=lo if lo is not None else 16.0,
+            max_temp=hi if hi is not None else 30.0,
+            hour=time.localtime(self._wall()).tm_hour,
+            humidity=d.humidity,
+        )
+        turn = await brain.turn(facts, now)
+        if turn.kind == "idle":
+            return brain.owns(now)
+        if turn.kind == "failed" or turn.plan is None:
+            return False
+        plan = turn.plan
+        if plan.why:
+            d.advice.append(f"climate_ai: {plan.why}")
+        if not plan.changes:
+            out.action = "climate_ai_keep"
+            out.result = "verified"
+            return True
+        task = new_task_id()
+        reason = f"AI: {plan.why or 'odluka'} (unutra {indoor:g}, napolju {outdoor:g})"
+        calls: list[ToolCall] = []
+        mode = plan.hvac_mode
+        if mode is not None and (plan.resend or mode != st.state):
+            calls.append(
+                ToolCall(
+                    "climate",
+                    "set_hvac_mode",
+                    [cid],
+                    {"hvac_mode": mode},
+                    task_id=task,
+                    reason=reason,
+                )
+            )
+        if plan.temperature is not None and (
+            plan.resend or plan.temperature != facts.setpoint
+        ):
+            calls.append(
+                ToolCall(
+                    "climate",
+                    "set_temperature",
+                    [cid],
+                    {"temperature": plan.temperature},
+                    task_id=task,
+                    reason=reason,
+                )
+            )
+        if plan.fan_mode is not None and (
+            plan.resend or plan.fan_mode != facts.fan_mode
+        ):
+            calls.append(
+                ToolCall(
+                    "climate",
+                    "set_fan_mode",
+                    [cid],
+                    {"fan_mode": plan.fan_mode},
+                    task_id=task,
+                    reason=reason,
+                )
+            )
+        out.action = "climate_ai"
+        if not calls:
+            out.result = "verified"
+            return True
+        out.result = await self._run("climate", now, calls)
+        if out.result == "waiting":
+            brain.defer(now)
+        else:
+            brain.record(now, indoor, plan, out.result)
+        return True
 
     def _back_from_away(self, d: EnvDecision, st: Any, set_t: float | None) -> bool:
         """Return True once: the away switch is off, the setpoint still the away one."""
