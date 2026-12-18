@@ -12,6 +12,7 @@ When the model does not answer, the rule's own proposal is carried out.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from dataclasses import dataclass
 from typing import Any
@@ -20,6 +21,12 @@ from .climate_brain import _num, ask_json, parse_json_object
 
 _LOGGER = logging.getLogger(__name__)
 
+LABELS = {
+    "on": "PALJENJE",
+    "off": "GAŠENJE",
+    "brighten": "POJAČAVANJE",
+    "dim": "SMANJIVANJE",
+}
 MEMO_S = 600.0  # the same question is not asked again within 10 minutes
 MIN_BRIGHTNESS = 10
 
@@ -95,7 +102,7 @@ class LightBrain:
             f"Sunce izašlo: {'da' if f.sun_up else 'ne'}. "
             f"Glavno svetlo gori: {'da' if f.main_light_on else 'ne'}.\n"
             f"Lampe: {lamps}.\n"
-            f"Pravilo predlaže: {'PALJENJE' if f.action == 'on' else 'GAŠENJE'}"
+            f"Pravilo predlaže: {LABELS.get(f.action, f.action.upper())}"
             + (f" na {f.brightness} %" if f.brightness else "")
             + f" ({f.reasons}).\n"
             "Odgovori ODMAH samo JSON objektom, bez razmišljanja naglas."
@@ -115,7 +122,13 @@ class LightBrain:
             return None
         self._busy = True
         try:
-            routed, err = await ask_json(self._router, self.messages(f), self._timeout)
+            try:
+                routed, err = await asyncio.wait_for(
+                    ask_json(self._router, self.messages(f), self._timeout),
+                    self._timeout,
+                )
+            except TimeoutError:
+                routed, err = None, f"model nije odgovorio za {self._timeout:g} s"
             raw = parse_json_object(routed.result.text or "") if routed else None
             verdict = parse_verdict(raw) if raw is not None else None
             if verdict is None:
@@ -139,3 +152,37 @@ class LightBrain:
             return verdict
         finally:
             self._busy = False
+
+
+async def vet_plan(  # noqa: PLR0913
+    brain: Any,
+    plan: Any,
+    *,
+    area: str,
+    lamps: tuple[tuple[str, str], ...],
+    lux: float | None = None,
+    home: bool = True,
+    now: float,
+    local_time: Any,
+) -> None:
+    """Let the model confirm or stop a rule's plan (it never adds an action)."""
+    facts = LightFacts(
+        area=area,
+        lux=lux,
+        hour=f"{local_time:%H:%M}",
+        home=home,
+        sun_up=True,
+        main_light_on=False,
+        lamps=lamps,
+        action=plan.action,
+        brightness=None,
+        reasons="; ".join(plan.reasons),
+    )
+    verdict = await brain.review(facts, now)
+    if verdict is None:
+        return
+    if not verdict.do:
+        plan.reasons.append(f"AI: ne sada ({verdict.why})")
+        plan.action = "none"
+        return
+    plan.reasons.append(f"AI potvrdio ({verdict.why})")

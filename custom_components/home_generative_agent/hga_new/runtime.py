@@ -313,6 +313,12 @@ class HgaNewRuntime:
                 if self.lights is not None and self.lights.brain
                 else None
             ),
+            "light_brain_rooms": {
+                name: engine.brain.last
+                for name in ("kitchen", "picture_light", "hallway")
+                if (engine := getattr(self, name, None)) is not None
+                and engine.brain is not None
+            },
             "climate_brain": (
                 self.environment.brain.last
                 if self.environment is not None and self.environment.brain
@@ -693,6 +699,7 @@ def _start_kitchen(
         if not engine.has_bulbs() or runtime.kitchen is not None:
             return  # no such lamps in this home (or already running)
         runtime.kitchen = engine
+        engine.brain = LightBrain(runtime.router, timeout_s=10.0)
         engine.listeners.append(runtime.notify)
         engine.async_start()
         entry.async_on_unload(engine.async_stop)
@@ -729,6 +736,7 @@ def _start_picture_light(
         if not engine.has_light() or runtime.picture_light is not None:
             return
         runtime.picture_light = engine
+        engine.brain = LightBrain(runtime.router, timeout_s=10.0)
         engine.listeners.append(runtime.notify)
         engine.async_start()
         entry.async_on_unload(engine.async_stop)
@@ -756,6 +764,7 @@ def _start_hallway(
         if not engine.has_light() or runtime.hallway is not None:
             return
         runtime.hallway = engine
+        engine.brain = LightBrain(runtime.router, timeout_s=10.0)
         engine.listeners.append(runtime.notify)
         engine.async_start()
         entry.async_on_unload(engine.async_stop)

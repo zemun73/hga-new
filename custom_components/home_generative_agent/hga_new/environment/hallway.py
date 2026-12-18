@@ -27,6 +27,7 @@ from homeassistant.core import EVENT_STATE_CHANGED, callback
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
+from ..light_brain import vet_plan  # noqa: TID252
 from ..types import ExecutionOutcome, ToolCall, new_task_id  # noqa: TID252
 from .lights import AGENT, BUDGET_POOL
 
@@ -150,6 +151,7 @@ class HallwayLightEngine:
         self._clock = clock or (lambda: self._utcnow().timestamp())
         self._last_action: dict[str, float] = {}
         self._unsubs: list[Callable[[], None]] = []
+        self.brain: Any = None  # LightBrain: judges the rule's plan
         self.last: HallwayDecision | None = None
         self.listeners: list[Callable[[], None]] = []
 
@@ -217,6 +219,16 @@ class HallwayLightEngine:
             present_for_s=self._since("on"),
         )
         plan = decide(ctx, self.policy)
+        if self.brain is not None and plan.action != "none" and act:
+            await vet_plan(
+                self.brain,
+                plan,
+                area="hodnik",
+                lamps=((self.light, ctx.state),),
+                lux=None,
+                now=self._clock(),
+                local_time=dt_util.now().time(),
+            )
         control = self._control()
         d = HallwayDecision(
             plan.action,
