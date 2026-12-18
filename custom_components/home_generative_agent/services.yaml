@@ -529,6 +529,27 @@ hga_status:
   name: HGA NEW - status
   description: Return mode, kill switch, models, quotas, pending approvals and the last task.
 
+hga_ai_selftest:
+  name: HGA NEW - AI self-test
+  description: >-
+    Put made-up situations with a known sensible answer (climate, air, lamps,
+    music) to each AI model, one at a time, and judge the answers. Touches no
+    device. It runs in the background: call hga_status and read ai_selftest
+    for the result (passed, failed, no answer and speed per model and case).
+  fields:
+    models:
+      name: Models
+      description: Models to test (provider/model). Empty means the router's models, up to 8.
+      required: false
+      selector:
+        object:
+    cases:
+      name: Cases
+      description: Case ids to run (for example klima-hladno). Empty means all.
+      required: false
+      selector:
+        object:
+
 hga_opencode_models:
   name: HGA NEW - OpenCode models
   description: >-

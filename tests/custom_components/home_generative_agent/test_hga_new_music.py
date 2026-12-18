@@ -1378,3 +1378,16 @@ def test_surprise_alone_means_play(text: str) -> None:
 def test_surprise_with_other_words_is_not_music() -> None:
     """Other words after "iznenadi me" keep the sentence out of music."""
     assert parse("iznenadi me kako je napolju").action == "unknown"
+
+
+def test_house_words_keep_volume_away_from_music() -> None:
+    """Pojačaj + television/fan/blinds is not the music volume."""
+    import re
+
+    from custom_components.home_generative_agent.hga_new.music.agent import (
+        _HOUSE_WORDS,
+    )
+
+    for text in ("pojacaj televizor", "pojacaj tv", "pojacaj ventilator"):
+        assert re.search(_HOUSE_WORDS, text)
+    assert not re.search(_HOUSE_WORDS, "pojacaj")

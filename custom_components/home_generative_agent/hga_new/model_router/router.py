@@ -244,6 +244,25 @@ class ModelRouter:
         usable.sort(key=order)
         return usable, skipped
 
+    async def ask_model(
+        self,
+        key: str,
+        messages: list[dict[str, Any]],
+        *,
+        max_tokens: int = 2500,
+        timeout: float = 90.0,
+    ) -> ChatResult:
+        """Ask one named model directly (self-test): no fallback, no grading."""
+        spec = next((s for s in self._specs if s.key == key), None)
+        if spec is None:
+            msg = f"unknown model {key}"
+            raise KeyError(msg)
+        self._quota.record_request(key)
+        async with self._sems[spec.provider]:
+            return await self._adapters[spec.provider].chat(
+                spec.model, messages, max_tokens=max_tokens, timeout=timeout
+            )
+
     async def complete(
         self,
         profile: TaskProfile,
