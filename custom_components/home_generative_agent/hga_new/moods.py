@@ -1,0 +1,459 @@
+"""
+Moods: "napravi božićnu atmosferu", "romantično veče", "žurka", "opuštanje".
+
+The house dresses itself for a mood, without a model and without any lamp
+named in the code. The brain reads every light of the house from the house
+catalog (room, name, what the lamp can do) and decides by itself:
+
+- a lamp that can show colours gets the mood's colours in turn;
+- a lamp that only dims (or has a white tone) gets the mood's soft white;
+- a lamp that only switches on and off is switched on when its room already has
+  dimmable lamps (the picture light next to the living room lamps), and left
+  alone when it is alone in its room (the hallway);
+- the main and work lights go off, they spoil a mood;
+- the mood's music starts through Music Assistant, unless the television is on.
+
+The state of every lamp it touches is saved first, so "kraj atmosfere" gives it
+all back and stops the music. Every change goes through the Tool Gateway
+(permission levels, state verification, budget).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+import time
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any
+
+from homeassistant.util import dt as dt_util
+
+from .lightcmd import AGENT, BUDGET_POOL
+from .memory.semantic import fold
+from .model_router import NoModelAvailableError, ProviderError
+from .model_router.router import TaskProfile
+from .moodplan import LampInfo as Lamp
+from .moodplan import build_messages, parse_plan
+from .orchestrator import BrainReply
+from .tv import find_tv
+from .types import ToolCall, new_task_id
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable, Callable
+
+    from homeassistant.core import HomeAssistant
+
+    from .catalog import EntityCatalog
+    from .gateway.gateway import ToolGateway
+    from .model_router import ModelRouter
+
+
+@dataclass(frozen=True)
+class Mood:
+    """One mood: its colours, its soft white and its music."""
+
+    key: str
+    label: str
+    stems: tuple[str, ...]
+    palette: tuple[tuple[str, float, float], ...]
+    colour_pct: int
+    warm_pct: int
+    warm_kelvin: int
+    music: str
+
+
+MOODS: tuple[Mood, ...] = (
+    Mood(
+        "bozic",
+        "božićna atmosfera",
+        ("bozic", "novogodis"),
+        (("crveno", 0.0, 100.0), ("zeleno", 120.0, 100.0), ("zlatno", 38.0, 100.0)),
+        50,
+        35,
+        2200,
+        "pusti bozicne pesme",
+    ),
+    Mood(
+        "romantika",
+        "romantična atmosfera",
+        ("romant", "veceru uz svec", "dejt"),
+        (("rubin crveno", 355.0, 90.0), ("roze", 330.0, 75.0)),
+        25,
+        20,
+        1800,
+        "pusti romanticne pesme",
+    ),
+    Mood(
+        "zurka",
+        "žurka",
+        ("zurk", "party", "proslav", "rodjendan"),
+        (
+            ("crveno", 0.0, 100.0),
+            ("plavo", 240.0, 100.0),
+            ("ljubicasto", 280.0, 100.0),
+            ("zeleno", 120.0, 100.0),
+            ("zuto", 55.0, 100.0),
+        ),
+        80,
+        60,
+        3500,
+        "pusti pesme za zurku",
+    ),
+    Mood(
+        "opustanje",
+        "opuštanje",
+        ("opusta", "relaks", "odmor", "mirn"),
+        (("narandzasto", 28.0, 70.0), ("zlatno", 38.0, 60.0)),
+        25,
+        25,
+        2200,
+        "pusti opustajucu muziku",
+    ),
+)
+MODEL_TIMEOUT_S = 40.0
+HOLD_S = 6 * 3600
+SNAPSHOT_MAX_S = 12 * 3600
+_BAD = {"unknown", "unavailable", "none", ""}
+_COLOR_MODES = {"hs", "xy", "rgb", "rgbw", "rgbww"}
+_PLAIN_OFF = re.compile(r"glavn|radn")
+
+_THING = re.compile(
+    r"\b(atmosfer\w*|raspolozenj\w*|ugodjaj\w*|ugadjaj\w*|scen\w*|dekoracij\w*|"
+    r"svetl\w*|osvetlj\w*|vece\w*|duh|zurk\w*|relaks\w*|opusta\w*)\b"
+)
+_END = re.compile(
+    r"\b(kraj|zavrsi\w*|prekini\w*|ugasi\w*|iskljuci\w*|skini\w*|vrati\w*|dosta)\b"
+)
+_MOOD_WORD = re.compile(r"\b(atmosfer\w*|raspolozenj\w*)\b")
+_QUESTION = re.compile(r"\b(da li|dal|jel|je li|koliko|zasto|sta|zar|ima li)\b")
+
+
+def mood_of(text: str) -> Mood | None:
+    """Return the mood a sentence names, or None."""
+    t = fold(text)
+    for mood in MOODS:
+        if any(re.search(rf"\b{stem}", t) for stem in mood.stems):
+            return mood
+    return None
+
+
+def asks_for_mood(text: str) -> bool:
+    """Return whether the sentence asks for a mood (not a question about one)."""
+    t = fold(text)
+    if _QUESTION.search(t):
+        return False
+    return mood_of(t) is not None and bool(_THING.search(t))
+
+
+def asks_for_unknown_mood(text: str) -> bool:
+    """Return whether "atmosfera" is asked for with a mood the brain doesn't know."""
+    t = fold(text)
+    return (
+        bool(_MOOD_WORD.search(t))
+        and mood_of(t) is None
+        and not _QUESTION.search(t)
+        and not _END.search(t)
+    )
+
+
+def asks_to_end(text: str) -> bool:
+    """Return whether the sentence ends a mood."""
+    return bool(_END.search(fold(text)))
+
+
+@dataclass
+class Step:
+    """One call the plan makes."""
+
+    entity_id: str
+    service: str
+    data: dict[str, Any] = field(default_factory=dict)
+    said: str = ""
+
+
+def build_plan(lamps: list[Lamp], mood: Mood) -> list[Step]:
+    """Return the calls that dress the given lamps for a mood."""
+    live = [lamp for lamp in lamps if lamp.state not in _BAD]
+    rooms = {
+        lamp.area
+        for lamp in live
+        if lamp.area and lamp.dims and not _PLAIN_OFF.search(fold(lamp.name))
+    }
+    steps: list[Step] = []
+    turn = 0
+    for lamp in sorted(live, key=lambda x: (x.area, x.entity_id)):
+        if _PLAIN_OFF.search(fold(lamp.name)):
+            if lamp.state == "on":
+                steps.append(
+                    Step(lamp.entity_id, "turn_off", {}, f"{lamp.name} ugašeno")
+                )
+        elif lamp.colour:
+            label, hue, sat = mood.palette[turn % len(mood.palette)]
+            turn += 1
+            steps.append(
+                Step(
+                    lamp.entity_id,
+                    "turn_on",
+                    {"hs_color": [hue, sat], "brightness_pct": mood.colour_pct},
+                    f"{lamp.name} {label}",
+                )
+            )
+        elif lamp.dims:
+            data: dict[str, Any] = {"brightness_pct": mood.warm_pct}
+            if lamp.modes & {"color_temp"}:
+                data["color_temp_kelvin"] = mood.warm_kelvin
+            steps.append(Step(lamp.entity_id, "turn_on", data, f"{lamp.name} toplo"))
+        elif lamp.area in rooms:
+            steps.append(Step(lamp.entity_id, "turn_on", {}, f"{lamp.name} upaljeno"))
+    return steps
+
+
+class MoodAgent:
+    """Dresses the house for a mood from the catalog, and undoes it."""
+
+    def __init__(  # noqa: PLR0913
+        self,
+        hass: HomeAssistant,
+        gateway: ToolGateway,
+        catalog: EntityCatalog,
+        music: Callable[[str], Awaitable[tuple[bool, str] | None]],
+        kitchen: Callable[[], Any] | None = None,
+        router: ModelRouter | None = None,
+        timeout_s: float = MODEL_TIMEOUT_S,
+    ) -> None:
+        """Keep the handles; ``router`` is the AI that has the ideas."""
+        self._router = router
+        self._timeout = timeout_s
+        self._hass = hass
+        self._gateway = gateway
+        self._catalog = catalog
+        self._music = music
+        self._kitchen = kitchen or (lambda: None)
+        self._before: dict[str, tuple[str, dict[str, Any]]] = {}
+        self._at: float | None = None
+        self._music_on = False
+
+    def wants(self, text: str) -> bool:
+        """Return whether the sentence asks for an atmosphere or ends the active one."""
+        if asks_for_mood(text) or asks_for_unknown_mood(text):
+            return True
+        return bool(
+            self._before and _MOOD_WORD.search(fold(text)) and asks_to_end(text)
+        )
+
+    def lamps(self) -> list[Lamp]:
+        """Return every light of the house with what it can do."""
+        out = []
+        for item in self._catalog.items(fresh=True):
+            if item.domain != "light":
+                continue
+            st = self._hass.states.get(item.entity_id)
+            if st is None:
+                continue
+            modes = frozenset(st.attributes.get("supported_color_modes") or ())
+            b = st.attributes.get("brightness")
+            pct = round(b * 100 / 255) if st.state == "on" and b is not None else None
+            out.append(Lamp(item.entity_id, item.area, item.name, st.state, modes, pct))
+        return out
+
+    def _snapshot(self, eids: list[str]) -> dict[str, tuple[str, dict[str, Any]]]:
+        out: dict[str, tuple[str, dict[str, Any]]] = {}
+        for eid in eids:
+            st = self._hass.states.get(eid)
+            if st is None or st.state in _BAD:
+                continue
+            data: dict[str, Any] = {}
+            if st.state == "on":
+                at = st.attributes
+                if at.get("brightness") is not None:
+                    data["brightness"] = int(at["brightness"])
+                if at.get("color_mode") == "color_temp" and at.get("color_temp_kelvin"):
+                    data["color_temp_kelvin"] = int(at["color_temp_kelvin"])
+                elif at.get("hs_color"):
+                    data["hs_color"] = list(at["hs_color"])
+            out[eid] = (st.state, data)
+        return out
+
+    async def _light(
+        self, task_id: str, eid: str, service: str, data: dict[str, Any], why: str
+    ) -> tuple[bool, str]:
+        res = await self._gateway.async_execute(
+            AGENT,
+            ToolCall(
+                "light",
+                service,
+                [eid],
+                data=data,
+                task_id=task_id,
+                reason=why,
+                origin="voice-light",
+                budget_pool=BUDGET_POOL,
+            ),
+        )
+        return bool(res.ok), str(res.detail or res.outcome.value)
+
+    async def run(self, text: str) -> BrainReply:
+        """Dress the house, or give it back."""
+        if asks_to_end(text):
+            return await self._end()
+        return await self._start(text, mood_of(text))
+
+    async def _ask_model(self, text: str, lamps: list[Lamp]) -> tuple[Any, str] | None:
+        """Ask the AI for a plan; return (checked plan, model key) or None."""
+        if self._router is None:
+            return None
+        messages = build_messages(text, lamps, dt_util.now().hour)
+        for profile in (TaskProfile.FAST, TaskProfile.FAST):
+            try:
+                routed = await asyncio.wait_for(
+                    self._router.complete(profile, messages, max_tokens=3000),
+                    self._timeout,
+                )
+            except (TimeoutError, NoModelAvailableError, ProviderError):
+                continue
+            plan = parse_plan(routed.result.text, lamps)
+            if plan is not None:
+                return plan, routed.model_key
+        return None
+
+    def _tv_on(self) -> bool:
+        tv = find_tv(self._hass)
+        return tv is not None and tv.state == "on"
+
+    async def _play(self, query: str | None) -> str | None:
+        """Start the mood's music and say what happened (None: nothing to say)."""
+        if not query:
+            return None
+        if self._tv_on():
+            return "Televizor je upaljen, muziku nisam puštao."
+        res = await self._music("pusti " + query)
+        if res is None:
+            return "Muzika nije dostupna."
+        if res[0]:
+            self._music_on = True
+            return "Muzika: " + res[1]
+        return "Muzika nije krenula: " + res[1]
+
+    async def _decide(
+        self, text: str, mood: Mood | None, lamps: list[Lamp]
+    ) -> BrainReply | tuple[list[Any], str | None, str, str]:
+        """Return (steps, music, title, how): the AI's plan, else the mood table."""
+        asked = await self._ask_model(text, lamps)
+        if asked is not None:
+            plan, model = asked
+            return (
+                plan.steps,
+                plan.music,
+                plan.summary or "Atmosfera",
+                f" (smislio: {model})",
+            )
+        if mood is not None:
+            return (
+                build_plan(lamps, mood),
+                mood.music.removeprefix("pusti "),
+                mood.label.capitalize(),
+                " (AI nije odgovorio, uradio sam standardnu verziju)",
+            )
+        names = ", ".join(m.label for m in MOODS)
+        return BrainReply(
+            handled=True,
+            text=(
+                "AI trenutno ne odgovara, a takvu atmosferu ne znam napamet. "
+                f"Znam: {names}."
+            ),
+            ok=False,
+            agent="moods",
+        )
+
+    async def _start(self, text: str, mood: Mood | None) -> BrainReply:
+        lamps = self.lamps()
+        decided = await self._decide(text, mood, lamps)
+        if isinstance(decided, BrainReply):
+            return decided
+        steps, music_query, title, how = decided
+        if not steps:
+            return BrainReply(
+                handled=True,
+                text="Nemam svetla kojima mogu da napravim atmosferu.",
+                ok=False,
+                agent="moods",
+            )
+        now = time.time()
+        if self._at is None or now - self._at > SNAPSHOT_MAX_S or not self._before:
+            self._before = self._snapshot([s.entity_id for s in steps])
+        self._at = now
+        engine = self._kitchen()
+        if engine is not None:
+            engine.mark_command()
+            engine.hold_scene(HOLD_S)  # the kitchen rules wait, the colours stay
+        task_id = new_task_id()
+        said: list[str] = []
+        failed: list[str] = []
+        for step in steps:
+            ok, msg = await self._light(
+                task_id,
+                step.entity_id,
+                step.service,
+                step.data,
+                title[:60],
+            )
+            (said if ok else failed).append(
+                step.said if ok else f"{step.entity_id} ({msg})"
+            )
+        music = await self._play(music_query)
+        parts = [f"{title}: " + ", ".join(said) + "." + how]
+        if failed:
+            parts.append("Nije prošlo: " + "; ".join(failed) + ".")
+        if music:
+            parts.append(music)
+        return BrainReply(
+            handled=True,
+            text=" ".join(parts),
+            ok=bool(said) and not failed,
+            agent="moods",
+            data={"said": said, "failed": failed},
+        )
+
+    async def _end(self) -> BrainReply:
+        engine = self._kitchen()
+        if engine is not None:
+            engine.mark_command()
+            engine.release_scene()
+        if not self._before:
+            return BrainReply(
+                handled=True,
+                text="Nijedna atmosfera nije bila upaljena.",
+                ok=True,
+                agent="moods",
+            )
+        task_id = new_task_id()
+        failed: list[str] = []
+        for eid, (state, data) in self._before.items():
+            if self._hass.states.get(eid) is None:
+                continue
+            ok, msg = await self._light(
+                task_id,
+                eid,
+                "turn_off" if state == "off" else "turn_on",
+                data,
+                "Kraj atmosfere",
+            )
+            if not ok:
+                failed.append(f"{eid} ({msg})")
+        self._before = {}
+        self._at = None
+        stopped = ""
+        if self._music_on:
+            self._music_on = False
+            await self._music("zaustavi muziku")
+            stopped = " Muzika zaustavljena."
+        out = "Svetla su kao pre atmosfere." + stopped
+        if failed:
+            out += " Nije prošlo: " + "; ".join(failed) + "."
+        return BrainReply(
+            handled=True,
+            text=out,
+            ok=not failed,
+            agent="moods",
+            data={"failed": failed},
+        )

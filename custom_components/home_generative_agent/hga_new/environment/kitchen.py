@@ -427,6 +427,7 @@ class KitchenLightEngine:
         self._last_action: dict[str, float] = {}
         self._acted_at: float | None = None
         self._manual_at: float | None = None
+        self._scene_until: float | None = None
         self._manual_off_at: float | None = None
         self._brain_on_at: float | None = None
         self._tv_since: float | None = None
@@ -474,6 +475,24 @@ class KitchenLightEngine:
         off = tv is None or tv.state != "on"
         if age > self.policy.tv_max_s or (off and age > self.policy.tv_grace_s):
             self._tv_since = None  # the set is off (or it was long ago): normal rules
+            return False
+        return True
+
+    def hold_scene(self, seconds: float) -> None:
+        """Keep the usual rules away while a scene (Christmas) holds the bulbs."""
+        self._scene_until = self._wall() + seconds
+
+    def release_scene(self) -> None:
+        """End the scene hold: the kitchen goes back to its usual rules."""
+        self._scene_until = None
+        self._hass.async_create_task(self.async_evaluate())
+
+    def _scene_active(self) -> bool:
+        until = self._scene_until
+        if until is None:
+            return False
+        if self._wall() > until:
+            self._scene_until = None
             return False
         return True
 
@@ -762,7 +781,9 @@ class KitchenLightEngine:
             bright_for_s=now - self._bright_since
             if self._bright_since is not None
             else 0.0,
-            since_manual_s=wall - self._manual_at if self._manual_at else None,
+            since_manual_s=0.0
+            if self._scene_active()
+            else (wall - self._manual_at if self._manual_at else None),
             since_brain_on_s=wall - self._brain_on_at if self._brain_on_at else None,
             rejections=self._rejection_count(),
             learned=learned,

@@ -44,6 +44,7 @@ from . import shadow as shadow_mod
 from .arrival import ArrivalAgent
 from .away import AWAY_SWITCH, AwayLights
 from .catalog import CatalogCommandAgent, EntityCatalog
+from .climate_brain import ClimateBrain
 from .config import (
     CONF_FALLBACK_MODEL,
     CONF_MAX_ACTIONS_PER_HOUR,
@@ -146,6 +147,7 @@ from .model_router import (
 from .model_router.defaults import build_specs, freellmapi_specs
 from .model_router.discovery import discover_reserve_models
 from .model_router.router import ModelSpec, TaskProfile
+from .moods import MoodAgent
 from .music.adapter import MusicAssistantAdapter, MusicAssistantError
 from .music.agent import MusicAgent
 from .music.ducking import (
@@ -299,6 +301,11 @@ class HgaNewRuntime:
                 "strict": self.gateway.strict_identities,
             },
             "shadow": self.shadow.summary() if self.shadow else None,
+            "climate_brain": (
+                self.environment.brain.last
+                if self.environment is not None and self.environment.brain
+                else None
+            ),
             "opencode_url": self.opencode_url,
             "models": [s.key for s in self.router.specs],
             "quota": self.router.quota.snapshot(),
@@ -588,6 +595,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
             hass, env, gateway, audit, policy=policy, memory=memory
         )
         runtime.environment.listeners.append(runtime.notify)
+        runtime.environment.brain = ClimateBrain(runtime.router)
         runtime.environment.async_start()
         entry.async_on_unload(runtime.environment.async_stop)
         if env.humidifier:
@@ -1436,6 +1444,35 @@ def _start_orchestrator(  # noqa: PLR0915
             catalog_cmd.wants,
             catalog_cmd.run,
             priority=23,
+        )
+    )
+
+    async def mood_music(text: str) -> tuple[bool, str] | None:
+        agent_ = runtime.music
+        if agent_ is None:
+            return None
+        reply = await agent_.handle(text)
+        runtime.notify()
+        return bool(reply.ok), reply.text
+
+    moods = MoodAgent(
+        hass,
+        runtime.gateway,
+        runtime.catalog,
+        mood_music,
+        lambda: runtime.kitchen,
+        router=runtime.router,
+    )
+    orch.register(
+        AgentSpec(
+            "moods",
+            PermissionLevel.CONTROLLED_EXECUTION,
+            "Moods (božićna atmosfera, romantika, žurka, opuštanje): dresses the house "
+            "by itself from the catalog (colours, soft white, music), gives it back "
+            "on 'kraj'.",
+            moods.wants,
+            moods.run,
+            priority=7,
         )
     )
 
