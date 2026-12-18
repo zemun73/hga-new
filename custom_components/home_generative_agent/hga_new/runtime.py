@@ -1283,6 +1283,8 @@ def _start_music(
     tv_muter = TvMuter(hass, runtime.gateway, adapter)
     tv_muter.async_start()
     entry.async_on_unload(tv_muter.async_stop)
+    if runtime.music is not None:
+        runtime.music.tv_muter = tv_muter  # "pojačaj televizor" by voice
 
     if hass.states.get(PHONE_SENSOR) is not None or hass.state is CoreState.running:
         start_ducking()

@@ -154,14 +154,20 @@ class TvMuter:
             self._quiet_since = None
             self._hass.async_create_task(self.async_restore())
 
-    async def _call(self, entity_id: str, service: str, data: dict[str, Any]) -> bool:
+    async def _call(
+        self,
+        entity_id: str,
+        service: str,
+        data: dict[str, Any],
+        reason: str = "muzika: televizor bez zvuka dok svira muzika",
+    ) -> bool:
         call = ToolCall(
             "media_player",
             service,
             [entity_id],
             data,
             task_id=new_task_id(),
-            reason="muzika: televizor bez zvuka dok svira muzika",
+            reason=reason,
             origin="tv-mute",
             budget_pool=BUDGET_POOL,
         )
@@ -178,6 +184,48 @@ class TvMuter:
     def _is_muted(self, entity_id: str) -> bool | None:
         st = self._hass.states.get(entity_id)
         return None if st is None else st.attributes.get("is_volume_muted")
+
+    def has_tv(self) -> bool:
+        """Return whether a television is on."""
+        return bool(self._tvs())
+
+    async def async_tv_volume(
+        self, *, delta: float | None = None, level: float | None = None
+    ) -> float | None:
+        """
+        Change the television volume on request and return the volume it now has.
+
+        The person asked for it, so any mute we put on for the music is lifted
+        and forgotten (the sound is not given back a second time). The new
+        volume is read back; ``None`` means no television is on or it did not
+        change.
+        """
+        async with self._lock:
+            eids = self._tvs()
+            if not eids:
+                return None
+            eid = eids[0]
+            self.muted.pop(eid, None)
+            reason = "glas: jačina televizora"
+            if self._is_muted(eid) is True and not await self._call(
+                eid, "volume_mute", {"is_volume_muted": False}, reason
+            ):
+                self.counters["failed"] += 1
+                return None
+            cur = self._volume(eid)
+            if level is None:
+                level = (cur if cur is not None else 0.1) + (delta or 0.0)
+            level = max(0.0, min(1.0, level))
+            if not await self._call(eid, "volume_set", {"volume_level": level}, reason):
+                self.counters["failed"] += 1
+                return None
+            await asyncio.sleep(VERIFY_WAIT_S)
+            now = self._volume(eid)
+            self._save()
+            self._notify()
+            if now is None or abs(now - level) > VOLUME_TOLERANCE:
+                return None
+            return now
 
     async def async_mute(self) -> None:
         """Mute every television that is on (and not already muted)."""
