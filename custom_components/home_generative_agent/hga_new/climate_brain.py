@@ -36,6 +36,7 @@ RETRY_S = 600.0  # after a failure
 OUTDOOR_JUMP = 3.0  # °C: look again early
 INDOOR_JUMP = 1.5
 HISTORY_S = 3 * 3600.0
+ADVISOR_PREFER = ("iceman",)  # advisers ask the Iceman models first
 COMFORT_LOW, COMFORT_HIGH = 23.0, 24.0  # the owner's rule, °C
 TREND_POINTS = (0, 15, 30, 60, 90, 120, 180)  # minutes back
 
@@ -164,17 +165,26 @@ def parse_plan(text: str, facts: Facts) -> Plan | None:
     return Plan(mode, temperature, fan, raw.get("resend") is True, recheck, why)
 
 
+def _grade(router: Any, key: str, *, good: bool) -> None:
+    """Tell the router whether a model's answer was usable (if it keeps grades)."""
+    grade = getattr(router, "grade", None)
+    if callable(grade):
+        grade(key, good=good)
+
+
 async def ask_json(
     router: Any,
     messages: list[dict[str, str]],
     timeout: float,  # noqa: ASYNC109
+    prefer: tuple[str, ...] = ADVISOR_PREFER,
 ) -> tuple[Any, str]:
     """Ask the quick models, then the planning one: (answer, error)."""
     errs: list[str] = []
     for profile in (TaskProfile.FAST, TaskProfile.FAST, TaskProfile.PLAN):
         try:
             routed = await asyncio.wait_for(
-                router.complete(profile, messages, max_tokens=2500), timeout
+                router.complete(profile, messages, max_tokens=2500, prefer=prefer),
+                timeout,
             )
         except (TimeoutError, NoModelAvailableError, ProviderError) as e:
             errs.append(f"{profile}: {type(e).__name__}: {e}")
@@ -182,6 +192,7 @@ async def ask_json(
         text = routed.result.text or ""
         if parse_json_object(text) is not None:
             return routed, ""
+        _grade(router, routed.model_key, good=False)
         snippet = " ".join(text.split())[:300]
         errs.append(f"{profile}: nema JSON od {routed.model_key}: {snippet!r}")
     return None, " | ".join(errs)[:400]
@@ -338,6 +349,38 @@ class ClimateBrain:
                 "error": "neupotrebljiv odgovor",
             }
             return Turn("failed", model=routed.model_key)
+        if plan.changes:
+            from .critic import critique  # noqa: PLC0415
+
+            sane, why = await critique(
+                self._router,
+                facts=self.messages(f, now)[-1]["content"],
+                decision=json.dumps(
+                    {
+                        "hvac_mode": plan.hvac_mode,
+                        "temperature": plan.temperature,
+                        "fan_mode": plan.fan_mode,
+                        "why": plan.why,
+                    },
+                    ensure_ascii=False,
+                ),
+                proposer=routed.model_key,
+            )
+            _grade(self._router, routed.model_key, good=sane is not False)
+            if sane is False:
+                self._next_at = now + RETRY_S
+                _LOGGER.warning(
+                    "Climate brain: the checker rejected %s's plan (%s)",
+                    routed.model_key,
+                    why,
+                )
+                self.last = {
+                    "ok": False,
+                    "at": now,
+                    "model": routed.model_key,
+                    "error": f"proveravač odbacio odluku: {why}",
+                }
+                return Turn("failed", model=routed.model_key)
         self._next_at = now + plan.recheck_min * 60
         self._ok_until = self._next_at + 2 * RETRY_S
         self.last = {

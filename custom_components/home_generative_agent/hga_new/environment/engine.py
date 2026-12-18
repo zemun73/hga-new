@@ -42,7 +42,12 @@ from homeassistant.helpers.event import (
 from homeassistant.util import dt as dt_util
 
 from ..air_brain import AirBrain, AirFacts  # noqa: TID252
-from ..climate_brain import COMFORT_HIGH, ClimateBrain, Facts  # noqa: TID252
+from ..climate_brain import (  # noqa: TID252
+    COMFORT_HIGH,
+    COMFORT_LOW,
+    ClimateBrain,
+    Facts,
+)
 from ..types import (  # noqa: TID252
     AgentIdentity,
     ExecutionOutcome,
@@ -805,7 +810,7 @@ class EnvironmentEngine:
             level = plan.humidifier_level
         return run, level if run else None
 
-    async def _climate_ai(  # noqa: PLR0911
+    async def _climate_ai(  # noqa: PLR0911, PLR0912
         self, d: EnvDecision, st: Any, indoor: float, now: float, out: DeviceDecision
     ) -> bool:
         """
@@ -838,6 +843,34 @@ class EnvironmentEngine:
         if indoor >= COMFORT_HIGH and st.state != "off":
             out.action = "climate_off"
             out.result = await self._comfort_off(cid, indoor, now)
+            return True
+        setpoint = facts.setpoint
+        if (
+            st.state == "heat"
+            and indoor < COMFORT_LOW
+            and setpoint is not None
+            and setpoint < COMFORT_HIGH <= facts.max_temp
+        ):
+            # Owner's rule: a cold room is heated towards 24 °C, so a lower
+            # setpoint (the unit would just idle) is raised, model or no model.
+            out.action = "climate_heat_floor"
+            out.result = await self._run(
+                "climate",
+                now,
+                [
+                    ToolCall(
+                        "climate",
+                        "set_temperature",
+                        [cid],
+                        {"temperature": COMFORT_HIGH},
+                        task_id=new_task_id(),
+                        reason=(
+                            f"pravilo: u stanu {indoor:g} °C, zadata {setpoint:g} "
+                            f"je preniska, podižem na {COMFORT_HIGH:g}"
+                        ),
+                    )
+                ],
+            )
             return True
         turn = await brain.turn(facts, now)
         if turn.kind == "idle":

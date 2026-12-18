@@ -63,6 +63,7 @@ class AwayLights:
         self.returns = 0
         self.last: dict[str, Any] | None = None
         self.last_back: dict[str, Any] | None = None
+        self.ai_keep: dict[str, Any] = {}
 
     async def async_load(self) -> None:
         """Load the snapshot of an absence that a restart interrupted."""
@@ -126,6 +127,48 @@ class AwayLights:
             failed.update(f)
         return done, failed
 
+    async def _ai_keep(self, on: list[str]) -> list[str]:
+        """Ask the model which (at most two) lights to leave on; default: none."""
+        from homeassistant.util import dt as dt_util  # noqa: PLC0415
+
+        from .climate_brain import ask_json, parse_json_object  # noqa: PLC0415
+
+        if not on or getattr(self._rt, "router", None) is None:
+            return []
+        now = dt_util.now()
+        sun = self._hass.states.get("sun.sun")
+        messages = [
+            {
+                "role": "system",
+                "content": (
+                    "Vlasnik je uključio režim odsustva: lampe se gase. Ti možeš "
+                    "da odlučiš da 0, 1 ili najviše 2 lampe ostanu upaljene "
+                    "(npr. kad je mrak, da stan ne izgleda prazno), ali samo ako "
+                    "to ima jasan smisao; podrazumevano ne ostavljaš nijednu. "
+                    'Vrati SAMO JSON: {"keep": [entity_id, ...], "why": "kratko"}'
+                ),
+            },
+            {
+                "role": "user",
+                "content": (
+                    f"Sat: {now:%H:%M}. Sunce: {sun.state if sun else '?'}. "
+                    f"Upaljene lampe: {', '.join(on)}.\nOdgovori ODMAH samo JSON."
+                ),
+            },
+        ]
+        try:
+            routed, _err = await ask_json(self._rt.router, messages, 25.0)
+        except Exception:
+            LOGGER.debug("away: AI keep failed", exc_info=True)
+            return []
+        raw = parse_json_object(routed.result.text or "") if routed else None
+        keep = raw.get("keep") if raw else None
+        if not isinstance(keep, list):
+            return []
+        out = [k for k in keep if isinstance(k, str) and k in on][:2]
+        self.ai_keep = {"keep": out, "why": str((raw or {}).get("why", ""))[:160]}
+        return out
+
     async def run(self) -> dict[str, Any]:
         """Leave: remember and switch off; return what happened."""
         hass = self._hass
@@ -154,8 +197,10 @@ class AwayLights:
         }
         if self._rt.kitchen is not None:
             self._rt.kitchen.mark_command()
+        kept = await self._ai_keep(on)
+        result["kept_on_by_ai"] = kept
         result["off"], result["failed"] = await self._send(
-            LIGHTS_AGENT, "light", "turn_off", on
+            LIGHTS_AGENT, "light", "turn_off", [e for e in on if e not in kept]
         )
         env = self._rt.environment
         if env is not None:

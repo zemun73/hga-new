@@ -109,6 +109,43 @@ def _app_in(text: str) -> str | None:
     return None
 
 
+_FILLER = frozenset(
+    {
+        "na",
+        "u",
+        "sa",
+        "me",
+        "mi",
+        "nam",
+        "molim",
+        "te",
+        "televizoru",
+        "televizor",
+        "tv",
+        "aplikaciju",
+        "aplikacija",
+        "app",
+        "sada",
+        "odmah",
+        "jednu",
+        "jedan",
+        "ono",
+        "da",
+    }
+)
+
+
+def has_extra_request(text: str) -> bool:
+    """Return whether the sentence wants more than the app (a film, a show)."""
+    for word in _WORD.findall(_plain(text)):
+        if word in _ALIASES or _VERB.fullmatch(word) or word in _FILLER:
+            continue
+        if any(word.startswith(a) for a in _ALIASES):  # "netflixu", "jutjubu"
+            continue
+        return True
+    return False
+
+
 def tv_host(hass: HomeAssistant) -> str | None:
     """Return the television's address from the Samsung integration entry."""
     for domain in _SAMSUNG_ENTRIES:
@@ -168,7 +205,12 @@ class TvAppAgent:
         if answer.get("status") in _OK:
             return BrainReply(
                 handled=True,
-                text=f"Pokrećem {name} na televizoru.",
+                text=(
+                    f"Pokrećem {name} na televizoru, ali ne mogu da pustim "
+                    "određeni sadržaj u njemu: njega biraš ti daljinskim."
+                    if has_extra_request(text)
+                    else f"Pokrećem {name} na televizoru."
+                ),
                 agent="tv_app",
                 data={"acted": True, "app": name},
             )

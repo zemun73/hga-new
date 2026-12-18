@@ -9,6 +9,24 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- **Music goes on by itself.** While a song list you started plays, HGA reads the queue every minute. When only three songs or fewer are left, the model suggests search phrases that fit what played and the hour, Music Assistant searches them, and the model picks the best songs from the real results (it cannot name a song itself; at most two per artist). The picks are added to the end of the queue through the Tool Gateway; if the models do not answer, the usual taste ranking decides. The models get 90 s per step (no hurry: minutes of music are still queued), at most 8 rounds an hour. Status: `music.queue_keeper`.
+
+- **Iceman models advise first.** The advisers (climate, air, report, atmospheres, away lights, fault filter, music) ask the Iceman models first and the other free models after them; lamp checks that someone waits for keep the fastest model. The router takes a `prefer` list.
+
+- **"Pojačaj lampe" while music plays.** A bare volume control ("pojačaj", "stišaj") is no longer taken by the music assistant when the sentence names lights, lamps, climate, heating, the humidifier or the purifier; it goes to the house agents.
+
+- **Model chain with a checker.** The router grades every model's answers (usable and logical or not) and puts models that are often wrong behind the reliable ones (`model_grades` in the status). For climate and air, a second, different model checks the decision before it is carried out; a "no" drops it (the fixed rules decide) and counts against the proposer. If no other model answers, the decision stands, with the hard limits in code on top.
+
+- **Heating floor.** While heating a room colder than 23 °C, a setpoint below 24 °C is raised to 24 °C whatever the model said (the model once set 20 °C in a 20 °C room, so the unit idled).
+
+- **Honest TV app reply.** "Pusti na Netflixu <film>" starts Netflix and now says it cannot pick the title itself, instead of only "Pokrećem Netflix".
+
+- **AI everywhere it is safe.** The kitchen, hallway and picture-light plans are judged by the model like the room lamps (confirm or stop, never add). In away mode the model may leave one or two lights on. The device-fault watch lets the model hold back minor faults from Telegram (always reported after 6 h). Music searches by mood/genre/occasion get up to two extra search phrases from the model. Locks, alarm, cameras and covers stay approval-gated with no autonomous AI decisions.
+
+- **AI daily report.** The 20:00 Telegram report now ends with a short conclusion written by the model from the counted facts (it may only use what the report says). If the model does not answer, the plain report is sent as before.
+
+- **AI lamps.** The room-lamp rules still propose on/off, but a model now judges each proposal (confirm, change brightness, or "not now") before it goes through the Tool Gateway; it can never switch a lamp the rules did not propose. If the model does not answer, the rule goes through. Status: `light_brain`.
+
 - **Vazduh odlučuje AI** (HGA NEW): model dobija PM2.5 unutra i napolju, vlažnost, kretanje i svoju poslednju odluku, pa bira brzinu prečišćivača i rad i nivo ovlaživača i kad da pogleda ponovo. Engine na to primenjuje tvrde granice (noću najviše 50 %, donja granica pri lošem vazduhu, iznad 50 % vlažnosti ovlaživač je ugašen); ako model ne odgovori, rade stara pravila.
 
 - **Klimu odlučuje AI** (HGA NEW): model dobija temperaturu u stanu i napolju, kretanje temperature, šta klima trenutno ima i svoju poslednju naredbu, pa sam bira režim, zadatu temperaturu, brzinu ventilatora i za koliko minuta da pogleda ponovo. Sledeći pogled proverava da li temperatura u stanu raste i vraća ventilator na auto. Odgovor se proverava prema onome što uređaj javlja (režimi, opseg, brzine) i ide kroz Gateway; ako model ne odgovori, rade stara pravila. Radi samo kad HGA vodi klimu i nije uključeno odsustvo. Pravilo vlasnika važi uvek: optimum u stanu je 23–24 °C, a na 24 °C klima se gasi (tvrda zaštita u kodu, čak i kad model ne odgovara).

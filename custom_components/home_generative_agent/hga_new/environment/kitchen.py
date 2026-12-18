@@ -43,6 +43,7 @@ from homeassistant.core import EVENT_STATE_CHANGED, callback
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
+from ..light_brain import vet_plan  # noqa: TID252
 from ..tv import find_tv  # noqa: TID252
 from ..types import ExecutionOutcome, ToolCall, new_task_id  # noqa: TID252
 from .lights import AGENT, BUDGET_POOL
@@ -434,6 +435,7 @@ class KitchenLightEngine:
         self._rejections: list[float] = []
         self._manual_looks: list[tuple[float, str, int, int | None]] = []
         self._unsubs: list[Callable[[], None]] = []
+        self.brain: Any = None  # LightBrain: judges the rule's plan
         self.last: KitchenDecision | None = None
         self.listeners: list[Callable[[], None]] = []
         self._load_memory()
@@ -796,6 +798,17 @@ class KitchenLightEngine:
             and self._presence_on_at > night_since,
         )
         plan = decide(ctx, self.policy)
+        if self.brain is not None and plan.action != "none" and act:
+            await vet_plan(
+                self.brain,
+                plan,
+                area="kuhinja",
+                lamps=(("kuhinja", "on" if on else "off"),),
+                lux=ctx.lux,
+                now=self._clock(),
+                local_time=dt_util.now().time(),
+                instant=("on", "brighten"),
+            )
         name = band(ctx.now, self.policy)
         d = KitchenDecision(
             action=plan.action,

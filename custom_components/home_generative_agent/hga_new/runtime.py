@@ -116,6 +116,7 @@ from .iceman import IcemanAgent, IcemanResult, IcemanTask, OpenCodeClient
 from .iceman.probe import PROBE_MAX_MODELS, probe_models
 from .insight import Insight
 from .intent import IntentGuess
+from .light_brain import LightBrain
 from .lightcmd import BUDGET_POOL as VOICE_LIGHT_POOL
 from .lightcmd import BUDGET_POOL_LIMIT as VOICE_LIGHT_POOL_LIMIT
 from .lightcmd import LightCommandAgent
@@ -157,6 +158,7 @@ from .music.ducking import (
     PHONE_SENSOR,
     CallDucker,
 )
+from .music.keeper import QueueKeeper
 from .music.monitor import MusicMonitor
 from .music.playback import PlaybackOrchestrator
 from .music.recommend import Recommender
@@ -251,6 +253,7 @@ class HgaNewRuntime:
     music: MusicAgent | None = None
     music_monitor: MusicMonitor | None = None
     music_adapter: MusicAssistantAdapter | None = None
+    music_keeper: QueueKeeper | None = None
     call_ducker: CallDucker | None = None
     water_watch: WaterWatch | None = None
     tasks: TaskEngine | None = None
@@ -307,6 +310,17 @@ class HgaNewRuntime:
                 if self.environment is not None and self.environment.air_brain
                 else None
             ),
+            "light_brain": (
+                self.lights.brain.last
+                if self.lights is not None and self.lights.brain
+                else None
+            ),
+            "light_brain_rooms": {
+                name: engine.brain.last
+                for name in ("kitchen", "picture_light", "hallway")
+                if (engine := getattr(self, name, None)) is not None
+                and engine.brain is not None
+            },
             "climate_brain": (
                 self.environment.brain.last
                 if self.environment is not None and self.environment.brain
@@ -315,6 +329,7 @@ class HgaNewRuntime:
             "opencode_url": self.opencode_url,
             "models": [s.key for s in self.router.specs],
             "quota": self.router.quota.snapshot(),
+            "model_grades": self.router.scores(),
             "pending_approvals": self.gateway.pending_approvals(),
             "last_task": self.last_task,
             "memory": self.memory.counts(),
@@ -375,6 +390,9 @@ class HgaNewRuntime:
                     "counters": dict(self.music_monitor.counters),
                     "call_ducking": (
                         self.call_ducker.status() if self.call_ducker else None
+                    ),
+                    "queue_keeper": (
+                        dict(self.music_keeper.status) if self.music_keeper else None
                     ),
                 }
                 if self.music and self.music_monitor
@@ -659,6 +677,7 @@ def _start_lights(
     if not runtime.lights.has_area():
         runtime.lights = None  # no such room in this home: nothing to run
         return
+    runtime.lights.brain = LightBrain(runtime.router)
     runtime.lights.listeners.append(runtime.notify)
     runtime.lights.async_start()
     entry.async_on_unload(runtime.lights.async_stop)
@@ -686,6 +705,7 @@ def _start_kitchen(
         if not engine.has_bulbs() or runtime.kitchen is not None:
             return  # no such lamps in this home (or already running)
         runtime.kitchen = engine
+        engine.brain = LightBrain(runtime.router, timeout_s=10.0)
         engine.listeners.append(runtime.notify)
         engine.async_start()
         entry.async_on_unload(engine.async_stop)
@@ -722,6 +742,7 @@ def _start_picture_light(
         if not engine.has_light() or runtime.picture_light is not None:
             return
         runtime.picture_light = engine
+        engine.brain = LightBrain(runtime.router, timeout_s=10.0)
         engine.listeners.append(runtime.notify)
         engine.async_start()
         entry.async_on_unload(engine.async_stop)
@@ -749,6 +770,7 @@ def _start_hallway(
         if not engine.has_light() or runtime.hallway is not None:
             return
         runtime.hallway = engine
+        engine.brain = LightBrain(runtime.router, timeout_s=10.0)
         engine.listeners.append(runtime.notify)
         engine.async_start()
         entry.async_on_unload(engine.async_stop)
@@ -1209,8 +1231,27 @@ def _start_music(
         adapter, playback, taste, Recommender(adapter, taste), session, monitor
     )
     runtime.music_monitor = monitor
+
+    async def _suggest(intent: Any, sess: Any) -> list[str]:
+        from .music_ai import suggest_terms  # noqa: PLC0415
+
+        return await suggest_terms(runtime.router, intent, sess)
+
+    runtime.music.suggest = _suggest
     playback.on_command = lambda eids: [monitor.command_sent(e) for e in eids]
     runtime.music_adapter = adapter
+
+    keeper = QueueKeeper(
+        hass,
+        adapter,
+        playback,
+        session,
+        runtime.music._search,  # noqa: SLF001
+        runtime.router,
+    )
+    keeper.async_start()
+    entry.async_on_unload(keeper.async_stop)
+    runtime.music_keeper = keeper
 
     @callback
     def changed(event: Event) -> None:

@@ -24,7 +24,7 @@ from .intent import parse
 from .models import MusicIntent, MusicItem, PlayerInfo, fold
 from .monitor import FULL_PLAY_SECONDS
 from .playback import PlayResult
-from .reasoning import build_plan
+from .reasoning import Query, build_plan
 from .search import UnifiedSearch
 from .session import MusicSession, Pending
 
@@ -147,6 +147,12 @@ class MusicReply:
     data: dict[str, Any] = field(default_factory=dict)
 
 
+_HOUSE_WORDS = (
+    r"\b(svetl\w*|lamp\w*|osvetlj\w*|rasvet\w*|klim\w*|grejanj\w*|"
+    r"ovlaziv\w*|precisc\w*)\b"
+)
+
+
 class MusicAgent:
     """Understands music requests and carries them out."""
 
@@ -170,6 +176,22 @@ class MusicAgent:
         self.session = session
         self._mon = monitor
         self._search = UnifiedSearch(adapter, memory)
+        self.suggest: Any = (
+            None  # async (intent, session) -> list[str]: AI search words
+        )
+
+    async def _ai_extend(self, plan: Any, intent: MusicIntent) -> None:
+        """Add the model's own search phrases to a mood/genre/occasion search."""
+        if self.suggest is None or plan.prefer_types != ["playlist"]:
+            return
+        try:
+            words = await self.suggest(intent, self.session)
+        except Exception:  # noqa: BLE001  the model must never break music
+            return
+        for w in words[:2]:
+            plan.queries.append(Query(text=w, types=["playlist", "radio"]))
+        if words:
+            plan.notes.append("AI predlog pretrage: " + ", ".join(words[:2]))
 
     # -- helpers -----------------------------------------------------------
 
@@ -262,6 +284,8 @@ class MusicAgent:
             return True
         if re.search(_MUSIC_WORDS, folded):
             return True
+        if re.search(_HOUSE_WORDS, folded):
+            return False  # "pojačaj lampe" is about the lights, not the volume
         playing = any(p.playing for p in self._pb.players())
         return playing and intent.action in _CONTROLS
 
@@ -634,6 +658,7 @@ class MusicAgent:
                 )
             return cur
         plan = build_plan(intent, self.session)
+        await self._ai_extend(plan, intent)
         if plan.needs_context:
             return self._reply(
                 intent, self._t(intent.language, "need_context"), asked=True
@@ -691,6 +716,7 @@ class MusicAgent:
                 intent, cur, tgt.player, enqueue=intent.enqueue
             )
         plan = build_plan(intent, self.session)
+        await self._ai_extend(plan, intent)
         if plan.needs_context:
             return self._reply(intent, self._t(lang, "need_context"), asked=True)
         if not plan.queries:
@@ -797,7 +823,10 @@ class MusicAgent:
 def _queue_uris(queue: dict[str, Any]) -> list[tuple[str, str]]:
     """Pull (uri, media_type) pairs out of a ``get_queue`` answer."""
     out: list[tuple[str, str]] = []
-    for raw in queue.get("items") or queue.get("queue_items") or []:
+    for raw in next(
+        (v for k in ("queue_items", "items") if isinstance(v := queue.get(k), list)),
+        [],
+    ):
         media = (
             raw.get("media_item") if isinstance(raw.get("media_item"), dict) else raw
         )

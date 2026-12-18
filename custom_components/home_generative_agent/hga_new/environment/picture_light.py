@@ -33,6 +33,7 @@ from homeassistant.helpers import sun as sun_helper
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
+from ..light_brain import vet_plan  # noqa: TID252
 from ..types import ExecutionOutcome, ToolCall, new_task_id  # noqa: TID252
 from .lights import AGENT, BUDGET_POOL
 
@@ -202,6 +203,7 @@ class PictureLightEngine:
         self._manual_at: float | None = None
         self._manual_off_at: float | None = None
         self._unsubs: list[Callable[[], None]] = []
+        self.brain: Any = None  # LightBrain: judges the rule's plan
         self.last: PictureDecision | None = None
         self.listeners: list[Callable[[], None]] = []
         self._load_memory()
@@ -365,6 +367,16 @@ class PictureLightEngine:
             guards_on=[g for g in self.guards if self._state(g) == "on"],
         )
         plan = decide(ctx, self.policy)
+        if self.brain is not None and plan.action != "none" and act:
+            await vet_plan(
+                self.brain,
+                plan,
+                area="svetlo slike",
+                lamps=((self.light, ctx.state),),
+                lux=lux,
+                now=self._clock(),
+                local_time=dt_util.now().time(),
+            )
         control = self._control()
         d = PictureDecision(
             plan.action,

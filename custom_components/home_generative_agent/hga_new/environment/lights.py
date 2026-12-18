@@ -344,6 +344,7 @@ class LightEngine:
         self._recorded: dict[tuple[str, str], float] = {}
         self._lamps: set[str] = set()
         self._unsubs: list[Callable[[], None]] = []
+        self.brain: Any = None  # LightBrain: judges the rule's proposal
         self.last: LightDecision | None = None
         self.listeners: list[Callable[[], None]] = []
         self._load_memory()
@@ -711,6 +712,8 @@ class LightEngine:
             main_light_on=self._main_light_on(),
         )
         plan = decide(ctx, self.policy)
+        if self.brain is not None and plan.action != "none" and act:
+            await self._ask_brain(plan, ctx, now)
         d = LightDecision(
             area=self.area,
             lux=lux,
@@ -734,6 +737,34 @@ class LightEngine:
             await self._act(plan, ctx, d, now, lux)
         self._remember(d)
         return d
+
+    async def _ask_brain(self, plan: LightPlan, ctx: LightContext, now: float) -> None:
+        """Let the model confirm, soften or veto what the rules propose."""
+        from ..light_brain import LightFacts  # noqa: PLC0415, TID252
+
+        facts = LightFacts(
+            area=self.area,
+            lux=ctx.lux,
+            hour=f"{ctx.now:%H:%M}",
+            home=ctx.home,
+            sun_up=ctx.sun_up,
+            main_light_on=ctx.main_light_on,
+            lamps=tuple((x.entity_id, x.state) for x in ctx.lamps),
+            action=plan.action,
+            brightness=plan.brightness,
+            reasons="; ".join(plan.reasons),
+        )
+        verdict = await self.brain.review(facts, now)
+        if verdict is None:
+            return
+        if not verdict.do:
+            plan.reasons.append(f"AI: ne sada ({verdict.why})")
+            plan.action = "none"
+            plan.targets = []
+            return
+        if plan.action == "on" and verdict.brightness:
+            plan.brightness = verdict.brightness
+        plan.reasons.append(f"AI potvrdio ({verdict.why})")
 
     def _remember_threshold(self, threshold: float, samples: int) -> None:
         if self.memory is None:
