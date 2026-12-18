@@ -41,6 +41,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
+from ..air_brain import AirBrain, AirFacts  # noqa: TID252
 from ..climate_brain import COMFORT_HIGH, ClimateBrain, Facts  # noqa: TID252
 from ..types import (  # noqa: TID252
     AgentIdentity,
@@ -213,6 +214,7 @@ class EnvironmentEngine:
         self._heat_resend = False
         self._alerted = False
         self.brain: ClimateBrain | None = None  # the AI that decides the climate
+        self.air_brain: AirBrain | None = None  # the AI for purifier/humidifier
         self._unsubs: list[Callable[[], None]] = []
         self.last: EnvDecision | None = None
         self.listeners: list[Callable[[], None]] = []
@@ -404,6 +406,8 @@ class EnvironmentEngine:
             if fresh:
                 self._history.add(now, d.pm25, self.policy)
         d.advice = self._advice(d)
+        if act:
+            await self._ai_air(d, now)
         await self._purifier(d, now, act=act, fresh=fresh)
         if act:
             if fresh:
@@ -502,6 +506,7 @@ class EnvironmentEngine:
                 below_off_for_s=self._history.below_for(now),
                 policy=self.policy,
             )
+            d.purifier_target = self._ai_purifier(d, now, d.purifier_target)
             if probing and d.purifier_target == 0:
                 d.purifier_target = d.purifier_pct  # wait for a fresh reading
             hour = dt_util.as_local(dt_util.utc_from_timestamp(self._wall())).hour
@@ -596,6 +601,7 @@ class EnvironmentEngine:
             out.control = "no_data"
             return out
         lvl = self._state(e.humidifier_level)
+        run, level = self._ai_humidifier(d, now, run, level, lvl)
         current_level = lvl.state if lvl is not None else None
         options = (lvl.attributes.get("options") or []) if lvl is not None else []
         change_level = (
@@ -732,6 +738,72 @@ class EnvironmentEngine:
             )
             self._heat_sent = (now, indoor, times)
         return out
+
+    async def _ai_air(self, d: EnvDecision, now: float) -> None:
+        """Ask the air brain (when it is time) and note its reason."""
+        brain = self.air_brain
+        e = self.entities
+        if brain is None or d.away or not (e.purifier or e.humidifier):
+            return
+        brain.observe(now, d.pm25, d.humidity)
+        pst = self._state(e.purifier)
+        hst = self._state(e.humidifier)
+        lvl = self._state(e.humidifier_level)
+        speeds = tuple(sorted({0, *(pct for _, pct in self.policy.bands)}))
+        facts = AirFacts(
+            pm25=d.pm25,
+            outdoor_pm25=d.outdoor_pm25,
+            humidity=d.humidity,
+            temperature=d.temperature,
+            purifier_pct=d.purifier_pct if pst is not None else None,
+            purifier_speeds=speeds if pst is not None else (),
+            humidifier_on=(hst.state == "on") if hst is not None else None,
+            humidifier_levels=tuple(
+                str(o) for o in ((lvl.attributes.get("options") or []) if lvl else [])
+            ),
+            humidifier_level=lvl.state if lvl is not None else None,
+            hour=time.localtime(self._wall()).tm_hour,
+        )
+        await brain.turn(facts, now)
+        if brain.owns(now) and brain.plan is not None and brain.plan.why:
+            d.advice.append(f"air_ai: {brain.plan.why}")
+
+    def _ai_purifier(self, d: EnvDecision, now: float, rule: int) -> int:
+        """Return the AI's purifier speed inside the owner's limits, else ``rule``."""
+        brain = self.air_brain
+        plan = brain.plan if brain is not None and brain.owns(now) else None
+        if plan is None or plan.purifier_pct is None or d.pm25 is None:
+            return rule
+        p = self.policy
+        want = plan.purifier_pct
+        lowest = p.bands[-1][1]
+        if d.pm25 >= p.bands[0][0]:  # bad air: never below the rule
+            want = max(want, rule)
+        elif d.pm25 >= p.pm_alert_above:
+            want = max(want, lowest)
+        return want
+
+    def _ai_humidifier(
+        self,
+        d: EnvDecision,
+        now: float,
+        run: bool,  # noqa: FBT001
+        level: str | None,
+        lvl: Any,
+    ) -> tuple[bool, str | None]:
+        """Return the AI's (run, level) inside the owner's limits, else the rule's."""
+        brain = self.air_brain
+        plan = brain.plan if brain is not None and brain.owns(now) else None
+        if plan is None or d.humidity is None:
+            return run, level
+        if d.humidity >= self.policy.humidity_off_at + 5:
+            return False, None
+        if plan.humidifier is not None:
+            run = plan.humidifier
+        options = (lvl.attributes.get("options") or []) if lvl is not None else []
+        if plan.humidifier_level and plan.humidifier_level in options:
+            level = plan.humidifier_level
+        return run, level if run else None
 
     async def _climate_ai(  # noqa: PLR0911
         self, d: EnvDecision, st: Any, indoor: float, now: float, out: DeviceDecision
