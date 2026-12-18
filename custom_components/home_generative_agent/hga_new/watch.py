@@ -41,6 +41,8 @@ INTERVAL_S = 900.0
 START_GRACE_S = 600.0  # integrations are still loading after a restart
 MIN_DOWN_S = 3600.0
 DOWN_SHARE = 0.8  # share of a device's entities that must be unavailable
+ASK_EVERY_S = 1800.0  # the model is asked about the same fault at most this often
+HOLD_MAX_S = 6 * 3600.0  # a held-back fault is reported after this long anyway
 QUIET_FROM, QUIET_TO = 23, 7  # no messages in between; they wait until morning
 MAX_LISTED = 4
 # Devices by name that are normally off (the PC) are not faults either.
@@ -183,6 +185,9 @@ class FaultWatch:
         self.state: dict[str, Any] = {}
         self.last_text: str | None = None
         self._busy = False
+        self._asked: dict[str, float] = {}
+        self._held: set[str] = set()
+        self.ai_note: dict[str, Any] = {}
 
     async def async_load(self) -> None:
         """Load what was already reported."""
@@ -212,6 +217,7 @@ class FaultWatch:
         still_down = down_keys(rows)
         reported: dict[str, dict[str, Any]] = self.state.setdefault("reported", {})
         new = {k: v for k, v in faults.items() if k not in reported}
+        new = await self._ai_filter(new, now)
         gone = [k for k in reported if k not in faults and k not in still_down]
         back = [reported[k]["name"] for k in gone]
         update = self._update_text(len(faults))
@@ -230,6 +236,67 @@ class FaultWatch:
             self.state["core_version"] = HA_VERSION
             self._save()
         return sent
+
+    async def _ai_filter(
+        self, new: dict[str, dict[str, Any]], now: datetime
+    ) -> dict[str, dict[str, Any]]:
+        """Let the model hold back faults not worth a message (never for long)."""
+        from .climate_brain import ask_json, parse_json_object  # noqa: PLC0415
+
+        if not new or getattr(self._rt, "router", None) is None:
+            return new
+        asked: dict[str, float] = self._asked
+        ts = now.timestamp()
+        fresh = {k: v for k, v in new.items() if ts - asked.get(k, 0.0) >= ASK_EVERY_S}
+        held = {k for k in new if k not in fresh and k in self._held}
+        if fresh:
+            lines = "\n".join(
+                f"- {k}: {_clean(v['name'], 40)}, nedostupan od {_when(v['since'])}, "
+                f"{v['entities']} entiteta"
+                for k, v in fresh.items()
+            )
+            messages = [
+                {
+                    "role": "system",
+                    "content": (
+                        "Kućni asistent je našao uređaje koji su nedostupni. Odluči "
+                        "koji zaslužuju poruku vlasniku na Telegram odmah (važni "
+                        "uređaji: senzori, uređaji za bezbednost i klimu, mnogo "
+                        "entiteta odjednom), a koji mogu da sačekaju (sitni, "
+                        "povremeno nedostupni uređaji, pojedinačna sijalica ili "
+                        "TV). Ako sumnjaš, pošalji. "
+                        'Vrati SAMO JSON: {"send": [ključevi], "why": "kratko"}'
+                    ),
+                },
+                {"role": "user", "content": lines + "\nOdgovori ODMAH samo JSON."},
+            ]
+            try:
+                routed, _e = await ask_json(self._rt.router, messages, 25.0)
+            except Exception:
+                LOGGER.debug("watch: AI filter failed", exc_info=True)
+                return new
+            raw = parse_json_object(routed.result.text or "") if routed else None
+            send = raw.get("send") if raw else None
+            if not isinstance(send, list):
+                return new  # no usable answer: tell everything, as before
+            for k in fresh:
+                asked[k] = ts
+                if k in send:
+                    self._held.discard(k)
+                else:
+                    self._held.add(k)
+            self.ai_note = {"why": str((raw or {}).get("why", ""))[:160]}
+        out = {}
+        for k, v in new.items():
+            if k in self._held and k in (held | set(fresh)):
+                try:
+                    age = (now - datetime.fromisoformat(v["since"])).total_seconds()
+                except ValueError:
+                    age = HOLD_MAX_S
+                if age < HOLD_MAX_S:
+                    continue  # held back for now; reported at the latest after 6 h
+            out[k] = v
+        return out
 
     def _update_text(self, down: int) -> str | None:
         old = self.state.get("core_version")
@@ -279,4 +346,6 @@ class FaultWatch:
             "reported_down": {k: v["name"] for k, v in reported.items()},
             "core_version": self.state.get("core_version"),
             "last_error": self.state.get("last_error"),
+            "ai_held": sorted(self._held),
+            "ai_note": self.ai_note,
         }
