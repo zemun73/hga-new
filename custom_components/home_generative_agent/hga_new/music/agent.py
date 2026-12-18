@@ -287,6 +287,11 @@ class MusicAgent:
         if re.search(_HOUSE_WORDS, folded):
             return False  # "pojačaj lampe" is about the lights, not the volume
         playing = any(p.playing for p in self._pb.players())
+        if intent.action == "play" and intent.surprise:
+            # "iznenadi me" alone: music only while music is on or was just used
+            return playing or (
+                self.session.current is not None and not self.session.expired
+            )
         return playing and intent.action in _CONTROLS
 
     async def handle(self, text: str) -> MusicReply:

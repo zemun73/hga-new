@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- **"Iznenadi me" alone plays music.** The sentence has no verb, so the music assistant ignored it and another agent answered. Alone (or with "molim te", "opet", "muzikom") it now means "play something", but only while music plays or was just used.
+
 - **Music goes on by itself.** While a song list you started plays, HGA reads the queue every minute. When only three songs or fewer are left, the model suggests search phrases that fit what played and the hour, Music Assistant searches them, and the model picks the best songs from the real results (it cannot name a song itself; at most two per artist). The picks are added to the end of the queue through the Tool Gateway; if the models do not answer, the usual taste ranking decides. The models get 90 s per step (no hurry: minutes of music are still queued), at most 8 rounds an hour. Status: `music.queue_keeper`.
 
 - **Iceman models advise first.** The advisers (climate, air, report, atmospheres, away lights, fault filter, music) ask the Iceman models first and the other free models after them; lamp checks that someone waits for keep the fastest model. The router takes a `prefer` list.
