@@ -147,6 +147,12 @@ class MusicReply:
     data: dict[str, Any] = field(default_factory=dict)
 
 
+_HOUSE_WORDS = (
+    r"\b(svetl\w*|lamp\w*|osvetlj\w*|rasvet\w*|klim\w*|grejanj\w*|"
+    r"ovlaziv\w*|precisc\w*)\b"
+)
+
+
 class MusicAgent:
     """Understands music requests and carries them out."""
 
@@ -278,6 +284,8 @@ class MusicAgent:
             return True
         if re.search(_MUSIC_WORDS, folded):
             return True
+        if re.search(_HOUSE_WORDS, folded):
+            return False  # "pojačaj lampe" is about the lights, not the volume
         playing = any(p.playing for p in self._pb.players())
         return playing and intent.action in _CONTROLS
 

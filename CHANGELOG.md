@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- **"Pojačaj lampe" while music plays.** A bare volume control ("pojačaj", "stišaj") is no longer taken by the music assistant when the sentence names lights, lamps, climate, heating, the humidifier or the purifier; it goes to the house agents.
+
 - **Model chain with a checker.** The router grades every model's answers (usable and logical or not) and puts models that are often wrong behind the reliable ones (`model_grades` in the status). For climate and air, a second, different model checks the decision before it is carried out; a "no" drops it (the fixed rules decide) and counts against the proposer. If no other model answers, the decision stands, with the hard limits in code on top.
 
 - **Heating floor.** While heating a room colder than 23 °C, a setpoint below 24 °C is raised to 24 °C whatever the model said (the model once set 20 °C in a 20 °C room, so the unit idled).
