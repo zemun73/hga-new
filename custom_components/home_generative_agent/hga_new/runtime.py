@@ -158,6 +158,7 @@ from .music.ducking import (
     PHONE_SENSOR,
     CallDucker,
 )
+from .music.keeper import QueueKeeper
 from .music.monitor import MusicMonitor
 from .music.playback import PlaybackOrchestrator
 from .music.recommend import Recommender
@@ -252,6 +253,7 @@ class HgaNewRuntime:
     music: MusicAgent | None = None
     music_monitor: MusicMonitor | None = None
     music_adapter: MusicAssistantAdapter | None = None
+    music_keeper: QueueKeeper | None = None
     call_ducker: CallDucker | None = None
     water_watch: WaterWatch | None = None
     tasks: TaskEngine | None = None
@@ -388,6 +390,9 @@ class HgaNewRuntime:
                     "counters": dict(self.music_monitor.counters),
                     "call_ducking": (
                         self.call_ducker.status() if self.call_ducker else None
+                    ),
+                    "queue_keeper": (
+                        dict(self.music_keeper.status) if self.music_keeper else None
                     ),
                 }
                 if self.music and self.music_monitor
@@ -1235,6 +1240,18 @@ def _start_music(
     runtime.music.suggest = _suggest
     playback.on_command = lambda eids: [monitor.command_sent(e) for e in eids]
     runtime.music_adapter = adapter
+
+    keeper = QueueKeeper(
+        hass,
+        adapter,
+        playback,
+        session,
+        runtime.music._search,  # noqa: SLF001
+        runtime.router,
+    )
+    keeper.async_start()
+    entry.async_on_unload(keeper.async_stop)
+    runtime.music_keeper = keeper
 
     @callback
     def changed(event: Event) -> None:
