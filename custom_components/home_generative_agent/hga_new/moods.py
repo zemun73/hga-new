@@ -303,17 +303,18 @@ class MoodAgent:
         if self._router is None:
             return None
         messages = build_messages(text, lamps, dt_util.now().hour)
-        try:
-            routed = await asyncio.wait_for(
-                self._router.complete(
-                    TaskProfile.PLAN, messages, response_json=True, max_tokens=1500
-                ),
-                self._timeout,
-            )
-        except (TimeoutError, NoModelAvailableError, ProviderError):
-            return None
-        plan = parse_plan(routed.result.text, lamps)
-        return (plan, routed.model_key) if plan is not None else None
+        for profile in (TaskProfile.FAST, TaskProfile.FAST):
+            try:
+                routed = await asyncio.wait_for(
+                    self._router.complete(profile, messages, max_tokens=3000),
+                    self._timeout,
+                )
+            except (TimeoutError, NoModelAvailableError, ProviderError):
+                continue
+            plan = parse_plan(routed.result.text, lamps)
+            if plan is not None:
+                return plan, routed.model_key
+        return None
 
     def _tv_on(self) -> bool:
         tv = find_tv(self._hass)

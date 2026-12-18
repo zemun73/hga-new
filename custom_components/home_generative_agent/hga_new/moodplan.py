@@ -126,21 +126,30 @@ def build_messages(
     }
     return [
         {"role": "system", "content": SYSTEM},
-        {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+        {
+            "role": "user",
+            "content": json.dumps(payload, ensure_ascii=False)
+            + "\n\nOdgovori ODMAH samo JSON objektom, bez razmišljanja "
+            "naglas i bez objašnjenja oko njega.",
+        },
     ]
 
 
 def _json(text: str) -> dict[str, Any] | None:
     """Return the first JSON object in a model answer, or None."""
-    text = re.sub(r"```(?:json)?", "", text)
-    start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end <= start:
-        return None
-    try:
-        obj = json.loads(text[start : end + 1])
-    except ValueError:
-        return None
-    return obj if isinstance(obj, dict) else None
+    text = re.sub(r",\s*([}\]])", r"\1", re.sub(r"```(?:json)?", "", text or ""))
+    decoder = json.JSONDecoder()
+    start = text.find("{")
+    while start != -1:
+        try:
+            obj, _ = decoder.raw_decode(text, start)
+        except ValueError:
+            start = text.find("{", start + 1)
+            continue
+        if isinstance(obj, dict) and "lights" in obj:
+            return obj
+        start = text.find("{", start + 1)
+    return None
 
 
 def _num(value: Any, low: float, high: float) -> float | None:
