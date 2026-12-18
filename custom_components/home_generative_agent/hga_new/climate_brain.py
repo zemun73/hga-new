@@ -114,8 +114,8 @@ def _num(v: Any) -> float | None:
         return None
 
 
-def parse_plan(text: str, facts: Facts) -> Plan | None:
-    """Return the model's answer checked against what the device can do."""
+def parse_json_object(text: str) -> dict[str, Any] | None:
+    """Return the first JSON object in ``text`` (models add words around it)."""
     m = re.search(r"\{.*\}", text or "", re.DOTALL)
     if m is None:
         return None
@@ -123,7 +123,13 @@ def parse_plan(text: str, facts: Facts) -> Plan | None:
         raw = json.loads(m.group(0))
     except ValueError:
         return None
-    if not isinstance(raw, dict):
+    return raw if isinstance(raw, dict) else None
+
+
+def parse_plan(text: str, facts: Facts) -> Plan | None:
+    """Return the model's answer checked against what the device can do."""
+    raw = parse_json_object(text)
+    if raw is None:
         return None
     mode = raw.get("hvac_mode")
     mode = mode if isinstance(mode, str) and mode in facts.hvac_modes else None
@@ -148,7 +154,7 @@ def parse_plan(text: str, facts: Facts) -> Plan | None:
 class ClimateBrain:
     """Asks the model, keeps the trend and the last order, paces the questions."""
 
-    def __init__(self, router: Any, *, timeout_s: float = 100.0) -> None:
+    def __init__(self, router: Any, *, timeout_s: float = 50.0) -> None:
         """Nothing is asked until ``turn``."""
         self._router = router
         self._timeout = timeout_s
@@ -248,27 +254,34 @@ class ClimateBrain:
             {"role": "user", "content": "\n".join(lines)},
         ]
 
+    async def _ask(self, messages: list[dict[str, str]]) -> tuple[Any, str]:
+        """Ask the quick models, then the planning ones: (answer, error)."""
+        err = ""
+        for profile in (TaskProfile.FAST, TaskProfile.PLAN):
+            try:
+                routed = await asyncio.wait_for(
+                    self._router.complete(profile, messages, max_tokens=600),
+                    self._timeout,
+                )
+            except (TimeoutError, NoModelAvailableError, ProviderError) as e:
+                err = f"{profile}: {type(e).__name__}: {e}"[:200]
+                continue
+            if parse_json_object(routed.result.text) is not None:
+                return routed, ""
+            err = f"{profile}: neupotrebljiv odgovor od {routed.model_key}"
+        return None, err
+
     async def turn(self, f: Facts, now: float) -> Turn:
         """Ask the model when it is time; otherwise stay idle."""
         if not self._due(now, f):
             return Turn("idle")
         self._last_at = now
         self._last_indoor, self._last_outdoor = f.indoor, f.outdoor
-        try:
-            routed = await asyncio.wait_for(
-                self._router.complete(
-                    TaskProfile.PLAN,
-                    self.messages(f, now),
-                    response_json=True,
-                    max_tokens=600,
-                ),
-                self._timeout,
-            )
-        except (TimeoutError, NoModelAvailableError, ProviderError) as err:
+        routed, err = await self._ask(self.messages(f, now))
+        if routed is None:
             self._next_at = now + RETRY_S
-            why = f"{type(err).__name__}: {err}"[:200]
-            _LOGGER.warning("Climate brain: the model did not answer (%s)", why)
-            self.last = {"ok": False, "at": now, "error": why}
+            _LOGGER.warning("Climate brain: the model did not answer (%s)", err)
+            self.last = {"ok": False, "at": now, "error": err}
             return Turn("failed")
         plan = parse_plan(routed.result.text, f)
         if plan is None:
