@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- **Heating floor.** While heating a room colder than 23 °C, a setpoint below 24 °C is raised to 24 °C whatever the model said (the model once set 20 °C in a 20 °C room, so the unit idled).
+
 - **Honest TV app reply.** "Pusti na Netflixu <film>" starts Netflix and now says it cannot pick the title itself, instead of only "Pokrećem Netflix".
 
 - **AI everywhere it is safe.** The kitchen, hallway and picture-light plans are judged by the model like the room lamps (confirm or stop, never add). In away mode the model may leave one or two lights on. The device-fault watch lets the model hold back minor faults from Telegram (always reported after 6 h). Music searches by mood/genre/occasion get up to two extra search phrases from the model. Locks, alarm, cameras and covers stay approval-gated with no autonomous AI decisions.
