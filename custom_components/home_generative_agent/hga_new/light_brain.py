@@ -115,7 +115,10 @@ class LightBrain:
         ]
 
     async def review(
-        self, f: LightFacts, now: float, timeout: float | None = None
+        self,
+        f: LightFacts,
+        now: float,
+        timeout: float | None = None,  # noqa: ASYNC109
     ) -> LightVerdict | None:
         """Return the model's verdict, or ``None`` (then the rule goes through)."""
         key = (f.area, f.action)
