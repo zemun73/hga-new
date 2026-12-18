@@ -116,14 +116,19 @@ def _num(v: Any) -> float | None:
 
 def parse_json_object(text: str) -> dict[str, Any] | None:
     """Return the first JSON object in ``text`` (models add words around it)."""
-    m = re.search(r"\{.*\}", text or "", re.DOTALL)
-    if m is None:
-        return None
-    try:
-        raw = json.loads(m.group(0))
-    except ValueError:
-        return None
-    return raw if isinstance(raw, dict) else None
+    decoder = json.JSONDecoder()
+    text = re.sub(r",\s*([}\]])", r"\1", text or "")  # trailing commas
+    start = text.find("{")
+    while start != -1:
+        try:
+            raw, _ = decoder.raw_decode(text, start)
+        except ValueError:
+            start = text.find("{", start + 1)
+            continue
+        if isinstance(raw, dict):
+            return raw
+        start = text.find("{", start + 1)
+    return None
 
 
 def parse_plan(text: str, facts: Facts) -> Plan | None:
@@ -261,7 +266,7 @@ class ClimateBrain:
         for profile in (TaskProfile.FAST, TaskProfile.PLAN):
             try:
                 routed = await asyncio.wait_for(
-                    self._router.complete(profile, messages, max_tokens=600),
+                    self._router.complete(profile, messages, max_tokens=900),
                     self._timeout,
                 )
             except (TimeoutError, NoModelAvailableError, ProviderError) as e:
@@ -270,7 +275,7 @@ class ClimateBrain:
             text = routed.result.text or ""
             if parse_json_object(text) is not None:
                 return routed, ""
-            snippet = " ".join(text.split())[:120]
+            snippet = " ".join(text.split())[:300]
             errs.append(f"{profile}: nema JSON od {routed.model_key}: {snippet!r}")
         return None, " | ".join(errs)[:400]
 
