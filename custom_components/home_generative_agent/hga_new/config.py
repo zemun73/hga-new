@@ -73,6 +73,7 @@ SERVICE_SET_MODE = "hga_set_mode"
 SERVICE_STATUS = "hga_status"
 SERVICE_OPENCODE_MODELS = "hga_opencode_models"
 SERVICE_OPENCODE_PROBE = "hga_opencode_probe"
+SERVICE_AI_SELFTEST = "hga_ai_selftest"
 
 # Environmental Intelligence (all optional entity ids)
 CONF_ENV_PM25 = "env_pm25"

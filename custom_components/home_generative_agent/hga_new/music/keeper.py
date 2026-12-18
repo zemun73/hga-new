@@ -102,6 +102,59 @@ PICK = (
 )
 
 
+def phrases_messages(history: list[str], hour: str) -> list[dict[str, str]]:
+    """Return the question that asks the model for search phrases."""
+    return [
+        {"role": "system", "content": PHRASES},
+        {
+            "role": "user",
+            "content": (
+                f"Sat: {hour}. Slušalo se (od starijeg ka novijem): "
+                f"{'; '.join(history) or 'ništa'}.\nOdgovori samo JSON."
+            ),
+        },
+    ]
+
+
+def parse_phrases(text: str) -> list[str]:
+    """Return up to three search phrases from the model's answer."""
+    raw = parse_json_object(text)
+    words = raw.get("search") if raw else None
+    if not isinstance(words, list):
+        return []
+    return [w.strip()[:40] for w in words if isinstance(w, str) and w.strip()][:3]
+
+
+def pick_messages(
+    labels: list[str], history: list[str], hour: str
+) -> list[dict[str, str]]:
+    """Return the question that asks the model to pick songs from a list."""
+    listing = "\n".join(f"{n}. {c}" for n, c in enumerate(labels, 1))
+    return [
+        {"role": "system", "content": PICK.format(n=ADD_MAX)},
+        {
+            "role": "user",
+            "content": (
+                f"Sat: {hour}. Slušalo se: {'; '.join(history) or 'ništa'}.\n"
+                f"Spisak:\n{listing}\nOdgovori samo JSON."
+            ),
+        },
+    ]
+
+
+def parse_picks(text: str, count: int) -> list[int]:
+    """Return the distinct valid 1-based numbers the model picked."""
+    raw = parse_json_object(text)
+    nums = raw.get("pick") if raw else None
+    if not isinstance(nums, list):
+        return []
+    out: list[int] = []
+    for n in nums:
+        if isinstance(n, int) and 1 <= n <= count and n not in out:
+            out.append(n)
+    return out
+
+
 class QueueKeeper:
     """Watches the queue of the player in use and refills it with the model."""
 
@@ -230,49 +283,20 @@ class QueueKeeper:
             )[:300]
 
     async def _phrases(self, history: list[str], hour: str) -> list[str]:
-        messages = [
-            {"role": "system", "content": PHRASES},
-            {
-                "role": "user",
-                "content": (
-                    f"Sat: {hour}. Slušalo se (od starijeg ka novijem): "
-                    f"{'; '.join(history) or 'ništa'}.\nOdgovori samo JSON."
-                ),
-            },
-        ]
-        routed, _err = await ask_json(self._router, messages, ASK_TIMEOUT_S)
-        raw = parse_json_object(routed.result.text or "") if routed else None
-        words = raw.get("search") if raw else None
-        if not isinstance(words, list):
-            return []
-        return [w.strip()[:40] for w in words if isinstance(w, str) and w.strip()][:3]
+        routed, _err = await ask_json(
+            self._router, phrases_messages(history, hour), ASK_TIMEOUT_S
+        )
+        return parse_phrases(routed.result.text or "") if routed else []
 
     async def _pick(
         self, cands: list[MusicItem], history: list[str], hour: str
     ) -> list[MusicItem]:
-        listing = "\n".join(f"{n}. {c.label()}" for n, c in enumerate(cands, 1))
-        messages = [
-            {"role": "system", "content": PICK.format(n=ADD_MAX)},
-            {
-                "role": "user",
-                "content": (
-                    f"Sat: {hour}. Slušalo se: {'; '.join(history) or 'ništa'}.\n"
-                    f"Spisak:\n{listing}\nOdgovori samo JSON."
-                ),
-            },
-        ]
-        routed, _err = await ask_json(self._router, messages, ASK_TIMEOUT_S)
-        raw = parse_json_object(routed.result.text or "") if routed else None
-        nums = raw.get("pick") if raw else None
-        if not isinstance(nums, list):
-            return []
-        out: list[MusicItem] = []
-        seen: set[int] = set()
-        for n in nums:
-            if isinstance(n, int) and 1 <= n <= len(cands) and n not in seen:
-                seen.add(n)
-                out.append(cands[n - 1])
-        return self._limit_artists(out)[:ADD_MAX]
+        labels = [c.label() for c in cands]
+        routed, _err = await ask_json(
+            self._router, pick_messages(labels, history, hour), ASK_TIMEOUT_S
+        )
+        nums = parse_picks(routed.result.text or "", len(cands)) if routed else []
+        return self._limit_artists([cands[n - 1] for n in nums])[:ADD_MAX]
 
     def _by_rank(self, cands: list[MusicItem]) -> list[MusicItem]:
         return self._limit_artists(cands)[:ADD_MAX]

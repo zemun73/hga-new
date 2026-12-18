@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- **AI self-test (`hga_ai_selftest`).** Made-up situations with a known sensible answer (cold room, hot room, night air cap, wet air, dark and bright lamp proposals, the kitchen leaving case, music phrases and a pick list with karaoke and cover traps) are put to each model with the real brains' prompts and answer checks. It touches no device and runs in the background; the result (passed, failed, no answer, speed per model and case) is in `hga_status` under `ai_selftest`.
+
 - **Warmer soft light in the kitchen.** The soft kitchen look (30 %: nobody there, after leaving, at night) is 2700 K instead of 3200 K. The bright look when somebody is in the kitchen (60 %, 5600 K), the television look and the night-mode look are unchanged.
 
 - **Kitchen and hallway lights are not held by the model.** The model could answer "not now" to a rule's dim or off (it has no presence data), so the kitchen stayed at 60 % for good although nobody was there for 4 minutes. In the kitchen and hallway every plan now goes through at once (presence sensors decide); the model still looks in the background and its opinion is kept in the status.

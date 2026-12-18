@@ -41,6 +41,7 @@ from homeassistant.util import dt as dt_util
 from . import quality, tvapp
 from . import refs as broken_refs
 from . import shadow as shadow_mod
+from .ai_selftest import default_models, run_selftest
 from .air_brain import AirBrain
 from .arrival import ArrivalAgent
 from .away import AWAY_SWITCH, AwayLights
@@ -56,6 +57,7 @@ from .config import (
     DEFAULT_MAX_ACTIONS_PER_HOUR,
     DEFAULT_PRIMARY_MODEL,
     ENV_FIELDS,
+    SERVICE_AI_SELFTEST,
     SERVICE_APPROVE,
     SERVICE_BRAIN,
     SERVICE_ENVIRONMENT,
@@ -254,6 +256,8 @@ class HgaNewRuntime:
     music_monitor: MusicMonitor | None = None
     music_adapter: MusicAssistantAdapter | None = None
     music_keeper: QueueKeeper | None = None
+    selftest: dict[str, Any] | None = None
+    selftest_task: Any = None
     call_ducker: CallDucker | None = None
     water_watch: WaterWatch | None = None
     tasks: TaskEngine | None = None
@@ -330,6 +334,7 @@ class HgaNewRuntime:
             "models": [s.key for s in self.router.specs],
             "quota": self.router.quota.snapshot(),
             "model_grades": self.router.scores(),
+            "ai_selftest": self.selftest,
             "pending_approvals": self.gateway.pending_approvals(),
             "last_task": self.last_task,
             "memory": self.memory.counts(),
@@ -2731,6 +2736,39 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
             {
                 vol.Optional("models", default=[]): vol.All(
                     cv.ensure_list, [cv.string], vol.Length(max=PROBE_MAX_MODELS)
+                ),
+            }
+        ),
+        SupportsResponse.ONLY,
+    )
+
+    async def ai_selftest(call: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        if rt.selftest_task is not None and not rt.selftest_task.done():
+            return {"running": True}
+        models = list(call.data.get("models") or []) or default_models(rt.router)
+        only = list(call.data.get("cases") or []) or None
+        rt.selftest = {"running": True, "models": models}
+
+        async def _go() -> None:
+            try:
+                rt.selftest = await run_selftest(rt.router, models, only)
+            except Exception as err:  # noqa: BLE001  the test must never break HGA
+                rt.selftest = {"error": f"{type(err).__name__}: {err}"[:200]}
+
+        rt.selftest_task = hass.async_create_background_task(_go(), "hga ai selftest")
+        return {"started": True, "models": models}
+
+    reg(
+        SERVICE_AI_SELFTEST,
+        ai_selftest,
+        vol.Schema(
+            {
+                vol.Optional("models", default=[]): vol.All(
+                    cv.ensure_list, [cv.string], vol.Length(max=8)
+                ),
+                vol.Optional("cases", default=[]): vol.All(
+                    cv.ensure_list, [cv.string], vol.Length(max=20)
                 ),
             }
         ),
