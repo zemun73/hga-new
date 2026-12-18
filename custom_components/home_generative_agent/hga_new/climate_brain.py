@@ -36,6 +36,7 @@ RETRY_S = 600.0  # after a failure
 OUTDOOR_JUMP = 3.0  # °C: look again early
 INDOOR_JUMP = 1.5
 HISTORY_S = 3 * 3600.0
+COMFORT_LOW, COMFORT_HIGH = 23.0, 24.0  # the owner's rule, °C
 TREND_POINTS = (0, 15, 30, 60, 90, 120, 180)  # minutes back
 
 SYSTEM = (
@@ -51,6 +52,13 @@ SYSTEM = (
     "temperatura u stanu počne da raste, vrati ventilator na auto i ne troši "
     "više nego što treba; ako od tvoje poslednje naredbe nema porasta, a trebalo "
     "bi da ga bude, javi to u 'why' i po potrebi ponovi naredbu ('resend': true). "
+    "PRAVILO VLASNIKA, važi uvek i jače je od svega ostalog: optimalna "
+    "temperatura u stanu je između 23 i 24 °C. Kad temperatura u stanu dostigne "
+    "24 °C ili više, klimu ugasi (hvac_mode off). Kad padne ispod 23 °C, uključi "
+    "grejanje (heat) da se vrati u taj opseg; zadata temperatura ne treba da "
+    "bude veća nego što je potrebno za to (24, a tek ako je jako hladno napolju "
+    "i stan sporo raste, najviše 26). Dok je u opsegu od 23 do 24, ne diraj ako sve "
+    "radi. "
     "Ako je sve u redu, ne menjaj ništa. Vrati SAMO JSON, bez teksta oko njega:\n"
     '{"hvac_mode": "heat"|"cool"|"off"|"auto"|"dry"|"fan_only"|null,\n'
     ' "temperature": ceo broj ili null,\n'
@@ -215,6 +223,10 @@ class ClimateBrain:
         if now >= self._next_at:
             return True
         o, i = self._last_outdoor, self._last_indoor
+        if i is not None and (
+            (i >= COMFORT_LOW > f.indoor) or (i < COMFORT_HIGH <= f.indoor)
+        ):
+            return True  # the room just left the owner's 23-24 °C band
         return (o is not None and abs(f.outdoor - o) >= OUTDOOR_JUMP) or (
             i is not None and abs(f.indoor - i) >= INDOOR_JUMP
         )

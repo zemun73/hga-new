@@ -41,7 +41,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
-from ..climate_brain import ClimateBrain, Facts  # noqa: TID252
+from ..climate_brain import COMFORT_HIGH, ClimateBrain, Facts  # noqa: TID252
 from ..types import (  # noqa: TID252
     AgentIdentity,
     ExecutionOutcome,
@@ -733,7 +733,7 @@ class EnvironmentEngine:
             self._heat_sent = (now, indoor, times)
         return out
 
-    async def _climate_ai(
+    async def _climate_ai(  # noqa: PLR0911
         self, d: EnvDecision, st: Any, indoor: float, now: float, out: DeviceDecision
     ) -> bool:
         """
@@ -763,6 +763,10 @@ class EnvironmentEngine:
             hour=time.localtime(self._wall()).tm_hour,
             humidity=d.humidity,
         )
+        if indoor >= COMFORT_HIGH and st.state != "off":
+            out.action = "climate_off"
+            out.result = await self._comfort_off(cid, indoor, now)
+            return True
         turn = await brain.turn(facts, now)
         if turn.kind == "idle":
             return brain.owns(now)
@@ -826,6 +830,18 @@ class EnvironmentEngine:
         else:
             brain.record(now, indoor, plan, out.result)
         return True
+
+    async def _comfort_off(self, cid: str, indoor: float, now: float) -> str:
+        """Owner's rule: at 24 °C the climate goes off, model or no model."""
+        call = ToolCall(
+            "climate",
+            "set_hvac_mode",
+            [cid],
+            {"hvac_mode": "off"},
+            task_id=new_task_id(),
+            reason=f"pravilo: u stanu {indoor:g} °C, gasim klimu",
+        )
+        return await self._run("climate", now, [call])
 
     def _back_from_away(self, d: EnvDecision, st: Any, set_t: float | None) -> bool:
         """Return True once: the away switch is off, the setpoint still the away one."""
