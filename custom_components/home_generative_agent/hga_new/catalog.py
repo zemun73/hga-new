@@ -112,6 +112,10 @@ def same_word(a: str, b: str) -> bool:
     return common >= 4 and common >= min(len(a), len(b)) - 2  # noqa: PLR2004
 
 
+# lamps that are only a device's indicator or display, not a light of the house
+_NOISE = re.compile(r"indicator|screen|status ring|\bled\b|backlight|display")
+
+
 def _protected(entity_id: str) -> bool:
     return any(fnmatch.fnmatchcase(entity_id, p) for p in DEFAULT_PROTECTED)
 
@@ -144,12 +148,20 @@ class EntityCatalog:
             for eid in area["entities"]:
                 room.setdefault(eid, str(area["name"]))
         out: list[Item] = []
+        # a relay shown as a light and as a switch is one device: keep the light
+        lights = {
+            s.entity_id.split(".", 1)[1] for s in self._hass.states.async_all("light")
+        }
         for domain in DOMAINS:
             for st in self._hass.states.async_all(domain):
                 eid = st.entity_id
                 if _protected(eid) or st.attributes.get("device_class") == "tv":
                     continue  # the television has its own agent
+                if domain == "switch" and eid.split(".", 1)[1] in lights:
+                    continue
                 name = str(st.attributes.get("friendly_name") or eid)
+                if domain == "light" and _NOISE.search(name.lower()):
+                    continue
                 area = room.get(eid, "")
                 out.append(
                     Item(
