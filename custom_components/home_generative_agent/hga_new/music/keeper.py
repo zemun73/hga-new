@@ -47,18 +47,25 @@ PER_ARTIST = 2
 ASK_TIMEOUT_S = 90.0  # the queue still holds minutes of music: no hurry
 
 
+def _item_list(queue: dict[str, Any]) -> list[Any]:
+    """Return the queue's songs: ``queue_items`` (``items`` is only a count)."""
+    for key in ("queue_items", "items"):
+        got = queue.get(key)
+        if isinstance(got, list):
+            return got
+    return []
+
+
 def queue_left(queue: dict[str, Any], limit: int = READ_LIMIT) -> int | None:
     """Return how many songs are left after the current one (None: unknown)."""
-    items = queue.get("items")
-    if items is None:
-        items = queue.get("queue_items")
+    total = queue.get("items")
     index = queue.get("current_index")
-    if isinstance(items, list) and isinstance(index, int):
-        if len(items) >= limit:
-            return None
-        return max(len(items) - index - 1, 0)
-    if isinstance(items, int) and isinstance(index, int):
-        return max(items - index - 1, 0)
+    if not isinstance(total, int | list):
+        total = queue.get("queue_items")
+    if isinstance(total, list):
+        total = len(total) if len(total) < limit else None
+    if isinstance(total, int) and isinstance(index, int):
+        return max(total - index - 1, 0)
     if "next_item" in queue:
         return 0 if not queue.get("next_item") else None
     return None
@@ -67,7 +74,7 @@ def queue_left(queue: dict[str, Any], limit: int = READ_LIMIT) -> int | None:
 def queue_uris(queue: dict[str, Any]) -> set[str]:
     """Return every uri the queue holds."""
     out: set[str] = set()
-    for raw in queue.get("items") or queue.get("queue_items") or []:
+    for raw in _item_list(queue):
         if not isinstance(raw, dict):
             continue
         media = (

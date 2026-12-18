@@ -823,7 +823,10 @@ class MusicAgent:
 def _queue_uris(queue: dict[str, Any]) -> list[tuple[str, str]]:
     """Pull (uri, media_type) pairs out of a ``get_queue`` answer."""
     out: list[tuple[str, str]] = []
-    for raw in queue.get("items") or queue.get("queue_items") or []:
+    for raw in next(
+        (v for k in ("queue_items", "items") if isinstance(v := queue.get(k), list)),
+        [],
+    ):
         media = (
             raw.get("media_item") if isinstance(raw.get("media_item"), dict) else raw
         )
