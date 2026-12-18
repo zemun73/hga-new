@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 def make(hass: HomeAssistant) -> tuple[sh.Shadow, AuditLog]:
     audit = AuditLog(None)
-    gw = ToolGateway(hass, ToolPolicy(), audit, execute=True)
+    gw = ToolGateway(hass, ToolPolicy(protected=("light.wiz_*",)), audit, execute=True)
     shadow = sh.Shadow(gw)
     sh.install(hass, shadow)
     return shadow, audit

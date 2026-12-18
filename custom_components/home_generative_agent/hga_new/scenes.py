@@ -6,8 +6,7 @@ and some judgement. Doing it inside a voice turn made the weak or slow model
 repeat one tool call until the turn ran out (seen on 2026-12-17). Here the
 whole scene is planned in ONE request to the planning model (it may take a
 while, so this runs in the background, not in a voice turn) and then executed
-through the Tool Gateway: permission levels, protected entities (WiZ stays
-untouched), the hourly budget and state verification all still apply.
+through the Tool Gateway: permission levels, protected entities, the hourly budget and state verification all still apply.
 
 Before anything changes, the lamps' state is saved, so "restore" puts every
 lamp back exactly as it was (on or off, brightness, colour).

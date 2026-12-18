@@ -78,6 +78,24 @@ _TEMP = re.compile(r"\b(?:na\s+)?(\d{2}(?:[.,]\d)?)\s*(?:stepen\w*|c\b|°)")
 _LISTING = re.compile(
     r"\b(sta|koja|koje)\b.*\b(upaljen\w*|ukljucen\w*|radi|gori|svetli)\b"
 )
+# colour words -> (hue, saturation) for hs_color; white tones -> kelvin
+COLORS: dict[str, tuple[float, float]] = {
+    "crven": (0, 100),
+    "narandzast": (30, 100),
+    "zut": (55, 100),
+    "zelen": (120, 100),
+    "tirkiz": (180, 100),
+    "plav": (240, 100),
+    "ljubicast": (280, 100),
+    "roze": (320, 70),
+    "pink": (320, 70),
+}
+WHITES: dict[str, int] = {"toplo": 2700, "neutralno": 4000, "hladno": 5500}
+_COLOR = re.compile(
+    r"\b("
+    + "|".join(COLORS)
+    + r")\w*|\b(roze|pink|toplo\w*|neutraln\w*|hladn\w*\s+bel\w*)\b"
+)
 _AREA_ALL = re.compile(r"\b(sva|svi|sve|svako)\b")
 
 
@@ -195,7 +213,7 @@ class EntityCatalog:
         several rooms equally and says nothing that picks one.
         """
         t = fold(text)
-        heard = [w for w in words(t) if len(w) > 1]
+        heard = [w for w in words(t) if len(w) > 1 or w.isdigit()]
         kinds: set[str] = set()
         for pattern, domains in KINDS:
             if pattern.search(t):
@@ -236,7 +254,7 @@ class EntityCatalog:
 
     def on_in(self, text: str) -> tuple[str, list[Item]] | None:
         """Return (room, devices that are on) for "šta je upaljeno u X"."""
-        heard = [w for w in words(fold(text)) if len(w) > 1]
+        heard = [w for w in words(fold(text)) if len(w) > 1 or w.isdigit()]
         rooms: dict[str, list[Item]] = {}
         for item in self.items():
             if item.area and any(
@@ -271,6 +289,22 @@ def verb_of(text: str) -> str | None:
             return name
     if _TEMP.search(t) or parse_percent(t) is not None:
         return "set"
+    if _COLOR.search(t):
+        return "color"
+    return None
+
+
+def color_of(text: str) -> dict[str, Any] | None:
+    """Return the light data a colour word in a sentence asks for, or None."""
+    t = fold(text)
+    for stem, (hue, sat) in COLORS.items():
+        if re.search(rf"\b{stem}\w*", t):
+            return {"hs_color": [hue, sat]}
+    if re.search(r"\bhladn\w*\s+bel\w*", t):
+        return {"color_temp_kelvin": WHITES["hladno"]}
+    for word, kelvin in WHITES.items():
+        if re.search(rf"\b{word[:6]}\w*", t) and word != "hladno":
+            return {"color_temp_kelvin": kelvin}
     return None
 
 
@@ -311,6 +345,21 @@ class CatalogCommandAgent:
         now_on = st is not None and st.state not in {"off", *_BAD}
         d = item.domain
         pct = parse_percent(t)
+        if d == "light" and (data := color_of(t)) is not None and verb != "off":
+            modes = set(
+                (st.attributes.get("supported_color_modes") if st else None) or []
+            )
+            key = next(iter(data))
+            ok = (
+                bool(modes & {"hs", "rgb", "rgbw", "rgbww", "xy"})
+                if key == "hs_color"
+                else bool(modes & {"color_temp", "hs", "rgb", "rgbw", "rgbww", "xy"})
+            )
+            if not ok:
+                return None
+            if pct is not None:
+                data = {**data, "brightness_pct": max(1, pct)}
+            return d, "turn_on", data, "boja postavljena"
         if verb == "off":
             if not now_on:
                 return d, "", {}, "već je ugašeno"
@@ -378,16 +427,17 @@ class CatalogCommandAgent:
         task_id = new_task_id()
         said: list[str] = []
         failed: list[str] = []
+        skipped = 0
         for item in named:
-            label = item.area or item.name
-            if item.area and item.name_words and item.area not in item.name:
-                label = f"{item.name}"
+            label = item.name
             if not self._live(item):
                 failed.append(f"{label}: ne javlja se")
                 continue
             plan = self._plan(verb, text, item)
             if plan is None:
-                failed.append(f"{label}: to ne znam da uradim")
+                if len(named) == 1:
+                    failed.append(f"{label}: to ne znam da uradim")
+                skipped += 1
                 continue
             domain, service, data, done = plan
             if not service:
@@ -412,6 +462,13 @@ class CatalogCommandAgent:
                 failed.append(
                     f"{label}: nije prošlo ({res.detail or res.outcome.value})"
                 )
+        if not said and not failed and skipped:
+            return BrainReply(
+                handled=True,
+                text="Nije prošlo. Te uređaje ne znam tako da podesim.",
+                ok=False,
+                data={"skipped": skipped},
+            )
         if failed and not said:
             return BrainReply(
                 handled=True,

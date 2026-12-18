@@ -164,9 +164,18 @@ def targets(text: str) -> list[tuple[str, str, tuple[str, ...], bool]]:
     return found
 
 
+_BULB = re.compile(
+    r"\bkuhinj\w*\s*[1-4]\b|\b[1-4]\s*kuhinj\w*|"
+    r"\b(crven|zelen|plav|zut|narandzast|ljubicast|tirkiz|roze|pink|toplo|"
+    r"neutraln|hladn\w*\s+bel)\w*"
+)
+
+
 def is_command(text: str) -> bool:
     """Return whether the sentence is a light command we do ourselves."""
     t = fold(text)
+    if _BULB.search(t):
+        return False  # one named bulb or a colour: the house catalog does it
     if _QUESTION.search(t) or _OTHER.search(t):
         return False  # a question, or a sentence that also asks for something else
     verb = (

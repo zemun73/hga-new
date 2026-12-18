@@ -1051,7 +1051,7 @@ hga_scene:
     ICEMAN plans a lighting scene in one request to the planning model (it may
     take a while, so call it in the background) and runs it through the Tool
     Gateway. The lamps' state is saved first; action restore puts them back.
-    WiZ lights stay protected.
+    The WiZ kitchen bulbs may be used one by one (colour, brightness) or together.
   fields:
     action:
       name: Action

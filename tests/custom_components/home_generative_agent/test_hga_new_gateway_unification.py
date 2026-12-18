@@ -66,7 +66,7 @@ def gw(hass: HomeAssistant, **kw: Any) -> tuple[ToolGateway, AuditLog]:
     kw.setdefault("execute", True)
     kw.setdefault("verify_timeout_s", 0.3)
     kw.setdefault("call_timeout_s", 0.1)
-    return ToolGateway(hass, ToolPolicy(), audit, **kw), audit
+    return ToolGateway(hass, ToolPolicy(protected=("light.wiz_*",)), audit, **kw), audit
 
 
 def on(eid: str = "light.kitchen", **kw: Any) -> ToolCall:
@@ -299,7 +299,7 @@ async def test_a_group_with_a_protected_member_is_protected(
 ) -> None:
     """Calling the group reaches the WiZ bulb, so the group is refused too."""
     audit = AuditLog(None)
-    gw = ToolGateway(hass, ToolPolicy(), audit, execute=True)
+    gw = ToolGateway(hass, ToolPolicy(protected=("light.wiz_*",)), audit, execute=True)
     hass.states.async_set("light.wiz_a", "off")
     hass.states.async_set("light.kitchen", "off")
     hass.states.async_set("light.plain", "off")
@@ -328,7 +328,7 @@ async def test_a_group_with_a_protected_member_is_protected(
 async def test_a_snapshot_is_not_held_for_approval_but_other_camera_calls_are(
     hass: HomeAssistant, calls: list[ServiceCall]
 ) -> None:
-    gw = ToolGateway(hass, ToolPolicy(), AuditLog(None), execute=True)
+    gw = ToolGateway(hass, ToolPolicy(protected=("light.wiz_*",)), AuditLog(None), execute=True)
     hass.states.async_set("camera.door", "idle")
     for svc in ("snapshot", "turn_on"):
         hass.services.async_register("camera", svc, lambda _c: None)

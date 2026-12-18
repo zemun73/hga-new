@@ -77,7 +77,7 @@ def make_gateway(hass: HomeAssistant, **kw: Any) -> tuple[ToolGateway, AuditLog]
     audit = AuditLog(None)
     kw.setdefault("execute", True)
     kw.setdefault("verify_timeout_s", 0.5)
-    return ToolGateway(hass, ToolPolicy(), audit, **kw), audit
+    return ToolGateway(hass, ToolPolicy(protected=("light.wiz_*",)), audit, **kw), audit
 
 
 async def test_observe_mode_only_records(hass, calls) -> None:
@@ -320,3 +320,12 @@ async def test_audit_persists_in_ha_storage(hass) -> None:
     audit.record("x", task_id="t1", password="secret")
     await hass.async_block_till_done()
     assert audit.records(task_id="t1")[0]["password"] == "**redacted**"
+
+
+async def test_wiz_lights_are_not_protected_by_default(hass, calls) -> None:
+    """The user's decision (2026-12-18): WiZ bulbs are ordinary lights."""
+    gw = ToolGateway(hass, ToolPolicy(), AuditLog(None), execute=True)
+    res = await gw.async_execute(
+        ADMIN, ToolCall("light", "turn_off", ["light.wiz_rgbw_tunable_fa41fc"])
+    )
+    assert res.outcome is not ExecutionOutcome.DENIED

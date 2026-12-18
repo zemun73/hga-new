@@ -576,9 +576,8 @@ async def async_setup_hga_new(  # noqa: PLR0915
         LOGGER.warning("HGA NEW: saved rules ignored (%s)", err)
         policy, rules = AirPolicy(), {}
     runtime.scenes = SceneManager(hass, runtime.agent, gateway)
-    # The user's decision (2026-12-17): the kitchen is part of the living room,
-    # so ICEMAN's scenes may use the four kitchen WiZ bulbs (exact ids only).
-    gateway.exempt_protected("iceman", list(KITCHEN_BULBS))
+    # The WiZ bulbs are ordinary lights since 2026-12-18 (user's decision): no
+    # exemption is needed any more, every agent with a grant may use them.
     runtime.rules = dict(rules)
     remember_rules(
         memory, policy, source=RULES_SOURCE if not rules else "korisnik (hga_rules)"
@@ -671,10 +670,6 @@ def _start_kitchen(
     def begin(*_: Any) -> None:
         if not engine.has_bulbs() or runtime.kitchen is not None:
             return  # no such lamps in this home (or already running)
-        # The user asked for these exact WiZ bulbs to be run by the brain: a
-        # narrow exception for the "lights" agent only; every other WiZ stays
-        # protected.
-        runtime.gateway.exempt_protected("lights", list(bulbs))
         runtime.kitchen = engine
         engine.listeners.append(runtime.notify)
         engine.async_start()

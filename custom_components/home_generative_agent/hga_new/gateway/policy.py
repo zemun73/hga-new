@@ -4,7 +4,8 @@ Which permission level and risk each tool needs.
 Rules match ``domain.service`` first, then ``domain.*``. Anything unmatched
 needs APPROVAL_REQUIRED: an agent can never act on an unknown tool on its own
 grant. Protected entities are refused outright, whatever the grant (spec:
-WiZ lights and the Cambridge amplifier automation stay untouched).
+the Cambridge amplifier automations stay untouched; the WiZ bulbs were
+released by the user on 2026-12-18).
 """
 
 from __future__ import annotations
@@ -96,7 +97,6 @@ UNKNOWN_RULE = _APPROVAL_HIGH
 
 # Entities and patterns no agent may act on (spec section 31).
 DEFAULT_PROTECTED: tuple[str, ...] = (
-    "light.wiz_*",
     "automation.gha_pojacalo_prema_stanju_strimera_cambridge_axn10",
     "automation.cambridge_strimer_automatsko_pojacalo",
 )
