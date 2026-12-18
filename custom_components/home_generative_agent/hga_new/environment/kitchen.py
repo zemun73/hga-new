@@ -807,7 +807,12 @@ class KitchenLightEngine:
                 lux=ctx.lux,
                 now=self._clock(),
                 local_time=dt_util.now().time(),
-                instant=("on", "brighten"),
+                instant=(
+                    "on",
+                    "brighten",
+                    "dim",
+                    "off",
+                ),  # presence decides, not the model
             )
         name = band(ctx.now, self.policy)
         d = KitchenDecision(
