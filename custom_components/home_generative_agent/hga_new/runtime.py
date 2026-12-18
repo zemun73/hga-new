@@ -116,6 +116,7 @@ from .iceman import IcemanAgent, IcemanResult, IcemanTask, OpenCodeClient
 from .iceman.probe import PROBE_MAX_MODELS, probe_models
 from .insight import Insight
 from .intent import IntentGuess
+from .light_brain import LightBrain
 from .lightcmd import BUDGET_POOL as VOICE_LIGHT_POOL
 from .lightcmd import BUDGET_POOL_LIMIT as VOICE_LIGHT_POOL_LIMIT
 from .lightcmd import LightCommandAgent
@@ -305,6 +306,11 @@ class HgaNewRuntime:
             "air_brain": (
                 self.environment.air_brain.last
                 if self.environment is not None and self.environment.air_brain
+                else None
+            ),
+            "light_brain": (
+                self.lights.brain.last
+                if self.lights is not None and self.lights.brain
                 else None
             ),
             "climate_brain": (
@@ -659,6 +665,7 @@ def _start_lights(
     if not runtime.lights.has_area():
         runtime.lights = None  # no such room in this home: nothing to run
         return
+    runtime.lights.brain = LightBrain(runtime.router)
     runtime.lights.listeners.append(runtime.notify)
     runtime.lights.async_start()
     entry.async_on_unload(runtime.lights.async_stop)
