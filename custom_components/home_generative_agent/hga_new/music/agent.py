@@ -149,7 +149,8 @@ class MusicReply:
 
 _HOUSE_WORDS = (
     r"\b(svetl\w*|lamp\w*|osvetlj\w*|rasvet\w*|klim\w*|grejanj\w*|"
-    r"ovlaziv\w*|precisc\w*)\b"
+    r"ovlaziv\w*|precisc\w*|televizor\w*|tv|tvu|tiv\w*|ventilator\w*|"
+    r"rolet\w*|zaves\w*)\b"
 )
 
 

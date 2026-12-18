@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- **"Pojačaj televizor" no longer turns up the streamer.** While music played, the music assistant took any bare "pojačaj" for the music volume unless the sentence named lights, climate and the like. The house words now also include television (televizor, TV), fans and blinds, so such a sentence goes on to the normal assistant.
+
 - **AI self-test (`hga_ai_selftest`).** Made-up situations with a known sensible answer (cold room, hot room, night air cap, wet air, dark and bright lamp proposals, the kitchen leaving case, music phrases and a pick list with karaoke and cover traps) are put to each model with the real brains' prompts and answer checks. It touches no device and runs in the background; the result (passed, failed, no answer, speed per model and case) is in `hga_status` under `ai_selftest`.
 
 - **Warmer soft light in the kitchen.** The soft kitchen look (30 %: nobody there, after leaving, at night) is 2700 K instead of 3200 K. The bright look when somebody is in the kitchen (60 %, 5600 K), the television look and the night-mode look are unchanged.
