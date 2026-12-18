@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import re
 from collections import deque
 from dataclasses import dataclass
@@ -26,6 +27,8 @@ from typing import Any
 
 from .model_router import NoModelAvailableError, ProviderError
 from .model_router.router import TaskProfile
+
+_LOGGER = logging.getLogger(__name__)
 
 RECHECK_MIN, RECHECK_MAX, RECHECK_DEFAULT = 10, 60, 20  # minutes
 MIN_GAP_S = 300.0  # never ask more often than this
@@ -145,7 +148,7 @@ def parse_plan(text: str, facts: Facts) -> Plan | None:
 class ClimateBrain:
     """Asks the model, keeps the trend and the last order, paces the questions."""
 
-    def __init__(self, router: Any, *, timeout_s: float = 40.0) -> None:
+    def __init__(self, router: Any, *, timeout_s: float = 100.0) -> None:
         """Nothing is asked until ``turn``."""
         self._router = router
         self._timeout = timeout_s
@@ -261,14 +264,26 @@ class ClimateBrain:
                 ),
                 self._timeout,
             )
-        except (TimeoutError, NoModelAvailableError, ProviderError):
+        except (TimeoutError, NoModelAvailableError, ProviderError) as err:
             self._next_at = now + RETRY_S
-            self.last = {"ok": False, "at": now}
+            why = f"{type(err).__name__}: {err}"[:200]
+            _LOGGER.warning("Climate brain: the model did not answer (%s)", why)
+            self.last = {"ok": False, "at": now, "error": why}
             return Turn("failed")
         plan = parse_plan(routed.result.text, f)
         if plan is None:
             self._next_at = now + RETRY_S
-            self.last = {"ok": False, "at": now, "model": routed.model_key}
+            _LOGGER.warning(
+                "Climate brain: unusable answer from %s: %.200s",
+                routed.model_key,
+                routed.result.text,
+            )
+            self.last = {
+                "ok": False,
+                "at": now,
+                "model": routed.model_key,
+                "error": "neupotrebljiv odgovor",
+            }
             return Turn("failed", model=routed.model_key)
         self._next_at = now + plan.recheck_min * 60
         self._ok_until = self._next_at + 2 * RETRY_S
