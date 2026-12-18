@@ -403,7 +403,7 @@ class DailyReporter:
             text = compose_fit(self.facts(now), MAX_CHARS - AI_ROOM)
             try:
                 wise = await ai_conclusion(self._rt.router, text)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 LOGGER.warning("Daily report: AI conclusion failed", exc_info=True)
                 wise = None
             text = f"{text}\n\n🤖 {wise}" if wise else compose_fit(self.facts(now))
