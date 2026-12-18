@@ -1,20 +1,21 @@
 """
-"Božićna atmosfera": the house dresses itself for Christmas, without a model.
+Moods: "napravi božićnu atmosferu", "romantično veče", "žurka", "opuštanje".
 
-Nothing here names a lamp. The brain reads every light of the house from the
-house catalog (room, name, what the lamp can do) and decides by itself:
+The house dresses itself for a mood, without a model and without any lamp
+named in the code. The brain reads every light of the house from the house
+catalog (room, name, what the lamp can do) and decides by itself:
 
-- a lamp that can show colours gets red, green and gold in turn, at half power;
-- a lamp that only dims (or has a white tone) gets a warm, low light;
+- a lamp that can show colours gets the mood's colours in turn;
+- a lamp that only dims (or has a white tone) gets the mood's soft white;
 - a lamp that only switches on and off is switched on when its room already has
   dimmable lamps (the picture light next to the living room lamps), and left
   alone when it is alone in its room (the hallway);
-- the main and work lights go off, they spoil the mood;
-- Christmas songs start through Music Assistant, unless the television is on.
+- the main and work lights go off, they spoil a mood;
+- the mood's music starts through Music Assistant, unless the television is on.
 
-The state of every lamp it touches is saved first, so "kraj božićne atmosfere"
-gives it all back and stops the songs. Every change goes through the Tool
-Gateway (permission levels, state verification, budget).
+The state of every lamp it touches is saved first, so "kraj atmosfere" gives it
+all back and stops the music. Every change goes through the Tool Gateway
+(permission levels, state verification, budget).
 """
 
 from __future__ import annotations
@@ -38,39 +39,116 @@ if TYPE_CHECKING:
     from .catalog import EntityCatalog
     from .gateway.gateway import ToolGateway
 
-PALETTE: tuple[tuple[str, float, float], ...] = (
-    ("crveno", 0.0, 100.0),
-    ("zeleno", 120.0, 100.0),
-    ("zlatno", 38.0, 100.0),
+
+@dataclass(frozen=True)
+class Mood:
+    """One mood: its colours, its soft white and its music."""
+
+    key: str
+    label: str
+    stems: tuple[str, ...]
+    palette: tuple[tuple[str, float, float], ...]
+    colour_pct: int
+    warm_pct: int
+    warm_kelvin: int
+    music: str
+
+
+MOODS: tuple[Mood, ...] = (
+    Mood(
+        "bozic",
+        "božićna atmosfera",
+        ("bozic", "novogodis"),
+        (("crveno", 0.0, 100.0), ("zeleno", 120.0, 100.0), ("zlatno", 38.0, 100.0)),
+        50,
+        35,
+        2200,
+        "pusti bozicne pesme",
+    ),
+    Mood(
+        "romantika",
+        "romantična atmosfera",
+        ("romant", "veceru uz svec", "dejt"),
+        (("rubin crveno", 355.0, 90.0), ("roze", 330.0, 75.0)),
+        25,
+        20,
+        1800,
+        "pusti romanticne pesme",
+    ),
+    Mood(
+        "zurka",
+        "žurka",
+        ("zurk", "party", "proslav", "rodjendan"),
+        (
+            ("crveno", 0.0, 100.0),
+            ("plavo", 240.0, 100.0),
+            ("ljubicasto", 280.0, 100.0),
+            ("zeleno", 120.0, 100.0),
+            ("zuto", 55.0, 100.0),
+        ),
+        80,
+        60,
+        3500,
+        "pusti pesme za zurku",
+    ),
+    Mood(
+        "opustanje",
+        "opuštanje",
+        ("opusta", "relaks", "odmor", "mirn"),
+        (("narandzasto", 28.0, 70.0), ("zlatno", 38.0, 60.0)),
+        25,
+        25,
+        2200,
+        "pusti opustajucu muziku",
+    ),
 )
-COLOR_PCT = 50
-WARM_PCT = 35
-WARM_KELVIN = 2200
 HOLD_S = 6 * 3600
 SNAPSHOT_MAX_S = 12 * 3600
 _BAD = {"unknown", "unavailable", "none", ""}
 _COLOR_MODES = {"hs", "xy", "rgb", "rgbw", "rgbww"}
 _PLAIN_OFF = re.compile(r"glavn|radn")
 
-_XMAS = re.compile(r"\bbozic\w*")
 _THING = re.compile(
     r"\b(atmosfer\w*|raspolozenj\w*|ugodjaj\w*|ugadjaj\w*|scen\w*|dekoracij\w*|"
-    r"svetl\w*|osvetlj\w*|duh)\b"
+    r"svetl\w*|osvetlj\w*|vece\w*|duh|zurk\w*|relaks\w*|opusta\w*)\b"
 )
 _END = re.compile(
     r"\b(kraj|zavrsi\w*|prekini\w*|ugasi\w*|iskljuci\w*|skini\w*|vrati\w*|dosta)\b"
 )
+_MOOD_WORD = re.compile(r"\b(atmosfer\w*|raspolozenj\w*)\b")
 _QUESTION = re.compile(r"\b(da li|dal|jel|je li|koliko|zasto|sta|zar|ima li)\b")
 
 
-def asks_for_christmas(text: str) -> bool:
-    """Return whether the sentence asks for the Christmas mood (or its end)."""
+def mood_of(text: str) -> Mood | None:
+    """Return the mood a sentence names, or None."""
     t = fold(text)
-    return bool(_XMAS.search(t) and _THING.search(t) and not _QUESTION.search(t))
+    for mood in MOODS:
+        if any(re.search(rf"\b{stem}", t) for stem in mood.stems):
+            return mood
+    return None
+
+
+def asks_for_mood(text: str) -> bool:
+    """Return whether the sentence asks for a mood (not a question about one)."""
+    t = fold(text)
+    if _QUESTION.search(t):
+        return False
+    return mood_of(t) is not None and bool(_THING.search(t))
+
+
+def asks_for_unknown_mood(text: str) -> bool:
+    """Return whether "atmosfera" is asked for with a mood the brain doesn't know."""
+    t = fold(text)
+    return (
+        bool(_MOOD_WORD.search(t))
+        and mood_of(t) is None
+        and not _QUESTION.search(t)
+        and not _END.search(t)
+    )
 
 
 def asks_to_end(text: str) -> bool:
-    """Return whether the sentence ends the Christmas mood."""
+    """Return whether the sentence ends a mood."""
     return bool(_END.search(fold(text)))
 
 
@@ -105,8 +183,8 @@ class Step:
     said: str = ""
 
 
-def build_plan(lamps: list[Lamp]) -> list[Step]:
-    """Return the calls that dress the given lamps for Christmas."""
+def build_plan(lamps: list[Lamp], mood: Mood) -> list[Step]:
+    """Return the calls that dress the given lamps for a mood."""
     live = [lamp for lamp in lamps if lamp.state not in _BAD]
     rooms = {
         lamp.area
@@ -122,28 +200,28 @@ def build_plan(lamps: list[Lamp]) -> list[Step]:
                     Step(lamp.entity_id, "turn_off", {}, f"{lamp.name} ugašeno")
                 )
         elif lamp.colour:
-            label, hue, sat = PALETTE[turn % len(PALETTE)]
+            label, hue, sat = mood.palette[turn % len(mood.palette)]
             turn += 1
             steps.append(
                 Step(
                     lamp.entity_id,
                     "turn_on",
-                    {"hs_color": [hue, sat], "brightness_pct": COLOR_PCT},
+                    {"hs_color": [hue, sat], "brightness_pct": mood.colour_pct},
                     f"{lamp.name} {label}",
                 )
             )
         elif lamp.dims:
-            data: dict[str, Any] = {"brightness_pct": WARM_PCT}
+            data: dict[str, Any] = {"brightness_pct": mood.warm_pct}
             if lamp.modes & {"color_temp"}:
-                data["color_temp_kelvin"] = WARM_KELVIN
+                data["color_temp_kelvin"] = mood.warm_kelvin
             steps.append(Step(lamp.entity_id, "turn_on", data, f"{lamp.name} toplo"))
         elif lamp.area in rooms:
             steps.append(Step(lamp.entity_id, "turn_on", {}, f"{lamp.name} upaljeno"))
     return steps
 
 
-class ChristmasAgent:
-    """Dresses the house for Christmas from the catalog, and undoes it."""
+class MoodAgent:
+    """Dresses the house for a mood from the catalog, and undoes it."""
 
     def __init__(
         self,
@@ -161,11 +239,17 @@ class ChristmasAgent:
         self._kitchen = kitchen or (lambda: None)
         self._before: dict[str, tuple[str, dict[str, Any]]] = {}
         self._at: float | None = None
-        self._songs = False
+        self._music_on = False
 
     def wants(self, text: str) -> bool:
-        """Return whether the sentence is about the Christmas mood."""
-        return asks_for_christmas(text)
+        """Return whether the sentence is about a mood (or ends the active one)."""
+        if asks_for_mood(text):
+            return True
+        if asks_for_unknown_mood(text):
+            return True
+        return bool(
+            self._before and _MOOD_WORD.search(fold(text)) and asks_to_end(text)
+        )
 
     def lamps(self) -> list[Lamp]:
         """Return every light of the house with what it can do."""
@@ -220,20 +304,29 @@ class ChristmasAgent:
         """Dress the house, or give it back."""
         if asks_to_end(text):
             return await self._end()
-        return await self._start()
+        mood = mood_of(text)
+        if mood is None:
+            names = ", ".join(m.label for m in MOODS)
+            return BrainReply(
+                handled=True,
+                text=f"Takvu atmosferu još ne znam. Znam: {names}.",
+                ok=False,
+                agent="moods",
+            )
+        return await self._start(mood)
 
     def _tv_on(self) -> bool:
         tv = find_tv(self._hass)
         return tv is not None and tv.state == "on"
 
-    async def _start(self) -> BrainReply:
-        steps = build_plan(self.lamps())
+    async def _start(self, mood: Mood) -> BrainReply:
+        steps = build_plan(self.lamps(), mood)
         if not steps:
             return BrainReply(
                 handled=True,
                 text="Nemam svetla kojima mogu da napravim atmosferu.",
                 ok=False,
-                agent="christmas",
+                agent="moods",
             )
         now = time.time()
         if self._at is None or now - self._at > SNAPSHOT_MAX_S or not self._before:
@@ -248,24 +341,28 @@ class ChristmasAgent:
         failed: list[str] = []
         for step in steps:
             ok, msg = await self._light(
-                task_id, step.entity_id, step.service, step.data, "Božićna atmosfera"
+                task_id,
+                step.entity_id,
+                step.service,
+                step.data,
+                mood.label.capitalize(),
             )
             (said if ok else failed).append(
                 step.said if ok else f"{step.entity_id} ({msg})"
             )
         music = None
         if self._tv_on():
-            music = "Televizor je upaljen, pesme nisam puštao."
+            music = "Televizor je upaljen, muziku nisam puštao."
         else:
-            res = await self._music("pusti bozicne pesme")
+            res = await self._music(mood.music)
             if res is None:
                 music = "Muzika nije dostupna."
             elif res[0]:
-                self._songs = True
-                music = "Pesme: " + res[1]
+                self._music_on = True
+                music = "Muzika: " + res[1]
             else:
-                music = "Pesme nisu krenule: " + res[1]
-        parts = ["Božićna atmosfera: " + ", ".join(said) + "."]
+                music = "Muzika nije krenula: " + res[1]
+        parts = [f"{mood.label.capitalize()}: " + ", ".join(said) + "."]
         if failed:
             parts.append("Nije prošlo: " + "; ".join(failed) + ".")
         if music:
@@ -274,7 +371,7 @@ class ChristmasAgent:
             handled=True,
             text=" ".join(parts),
             ok=bool(said) and not failed,
-            agent="christmas",
+            agent="moods",
             data={"said": said, "failed": failed},
         )
 
@@ -286,9 +383,9 @@ class ChristmasAgent:
         if not self._before:
             return BrainReply(
                 handled=True,
-                text="Božićna atmosfera nije bila upaljena.",
+                text="Nijedna atmosfera nije bila upaljena.",
                 ok=True,
-                agent="christmas",
+                agent="moods",
             )
         task_id = new_task_id()
         failed: list[str] = []
@@ -300,24 +397,24 @@ class ChristmasAgent:
                 eid,
                 "turn_off" if state == "off" else "turn_on",
                 data,
-                "Kraj božićne atmosfere",
+                "Kraj atmosfere",
             )
             if not ok:
                 failed.append(f"{eid} ({msg})")
         self._before = {}
         self._at = None
         stopped = ""
-        if self._songs:
-            self._songs = False
+        if self._music_on:
+            self._music_on = False
             await self._music("zaustavi muziku")
-            stopped = " Pesme zaustavljene."
-        out = "Svetla su kao pre božićne atmosfere." + stopped
+            stopped = " Muzika zaustavljena."
+        out = "Svetla su kao pre atmosfere." + stopped
         if failed:
             out += " Nije prošlo: " + "; ".join(failed) + "."
         return BrainReply(
             handled=True,
             text=out,
             ok=not failed,
-            agent="christmas",
+            agent="moods",
             data={"failed": failed},
         )

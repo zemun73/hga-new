@@ -44,7 +44,6 @@ from . import shadow as shadow_mod
 from .arrival import ArrivalAgent
 from .away import AWAY_SWITCH, AwayLights
 from .catalog import CatalogCommandAgent, EntityCatalog
-from .christmas import ChristmasAgent
 from .config import (
     CONF_FALLBACK_MODEL,
     CONF_MAX_ACTIONS_PER_HOUR,
@@ -147,6 +146,7 @@ from .model_router import (
 from .model_router.defaults import build_specs, freellmapi_specs
 from .model_router.discovery import discover_reserve_models
 from .model_router.router import ModelSpec, TaskProfile
+from .moods import MoodAgent
 from .music.adapter import MusicAssistantAdapter, MusicAssistantError
 from .music.agent import MusicAgent
 from .music.ducking import (
@@ -1440,7 +1440,7 @@ def _start_orchestrator(  # noqa: PLR0915
         )
     )
 
-    async def christmas_music(text: str) -> tuple[bool, str] | None:
+    async def mood_music(text: str) -> tuple[bool, str] | None:
         agent_ = runtime.music
         if agent_ is None:
             return None
@@ -1448,21 +1448,22 @@ def _start_orchestrator(  # noqa: PLR0915
         runtime.notify()
         return bool(reply.ok), reply.text
 
-    christmas = ChristmasAgent(
+    moods = MoodAgent(
         hass,
         runtime.gateway,
         runtime.catalog,
-        christmas_music,
+        mood_music,
         lambda: runtime.kitchen,
     )
     orch.register(
         AgentSpec(
-            "christmas",
+            "moods",
             PermissionLevel.CONTROLLED_EXECUTION,
-            "'Božićna atmosfera': dresses the house for Christmas by itself from the "
-            "catalog (colours, warm light, songs) and gives it back on 'kraj'.",
-            christmas.wants,
-            christmas.run,
+            "Moods (božićna atmosfera, romantika, žurka, opuštanje): dresses the house "
+            "by itself from the catalog (colours, soft white, music), gives it back "
+            "on 'kraj'.",
+            moods.wants,
+            moods.run,
             priority=7,
         )
     )
