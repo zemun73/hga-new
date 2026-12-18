@@ -807,6 +807,7 @@ class KitchenLightEngine:
                 lux=ctx.lux,
                 now=self._clock(),
                 local_time=dt_util.now().time(),
+                instant=("on", "brighten"),
             )
         name = band(ctx.now, self.policy)
         d = KitchenDecision(

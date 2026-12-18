@@ -228,6 +228,7 @@ class HallwayLightEngine:
                 lux=None,
                 now=self._clock(),
                 local_time=dt_util.now().time(),
+                instant=("on", "brighten"),
             )
         control = self._control()
         d = HallwayDecision(

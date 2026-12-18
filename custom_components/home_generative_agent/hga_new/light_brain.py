@@ -27,6 +27,7 @@ LABELS = {
     "brighten": "POJAČAVANJE",
     "dim": "SMANJIVANJE",
 }
+_BACKGROUND: set[asyncio.Future[Any]] = set()
 MEMO_S = 600.0  # the same question is not asked again within 10 minutes
 MIN_BRIGHTNESS = 10
 
@@ -164,6 +165,7 @@ async def vet_plan(  # noqa: PLR0913
     home: bool = True,
     now: float,
     local_time: Any,
+    instant: tuple[str, ...] = (),
 ) -> None:
     """Let the model confirm or stop a rule's plan (it never adds an action)."""
     facts = LightFacts(
@@ -178,6 +180,14 @@ async def vet_plan(  # noqa: PLR0913
         brightness=None,
         reasons="; ".join(plan.reasons),
     )
+    if plan.action in instant:
+        # Someone just walked in: the light goes on at once. The model looks at it
+        # in the background (its opinion is kept in ``brain.last``, not waited for).
+        task = asyncio.ensure_future(brain.review(facts, now))
+        _BACKGROUND.add(task)
+        task.add_done_callback(_BACKGROUND.discard)
+        plan.reasons.append("AI proverava u pozadini")
+        return
     verdict = await brain.review(facts, now)
     if verdict is None:
         return
