@@ -257,16 +257,21 @@ class ClimateBrain:
             lines.append("Još nisi ništa naredio.")
         return [
             {"role": "system", "content": SYSTEM},
-            {"role": "user", "content": "\n".join(lines)},
+            {
+                "role": "user",
+                "content": "\n".join(lines)
+                + "\n\nOdgovori ODMAH samo JSON objektom, bez razmišljanja "
+                "naglas i bez objašnjenja oko njega.",
+            },
         ]
 
     async def _ask(self, messages: list[dict[str, str]]) -> tuple[Any, str]:
         """Ask the quick models, then the planning ones: (answer, error)."""
         errs: list[str] = []
-        for profile in (TaskProfile.FAST, TaskProfile.PLAN):
+        for profile in (TaskProfile.FAST, TaskProfile.FAST, TaskProfile.PLAN):
             try:
                 routed = await asyncio.wait_for(
-                    self._router.complete(profile, messages, max_tokens=900),
+                    self._router.complete(profile, messages, max_tokens=2500),
                     self._timeout,
                 )
             except (TimeoutError, NoModelAvailableError, ProviderError) as e:
