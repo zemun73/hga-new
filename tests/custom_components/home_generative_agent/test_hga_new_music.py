@@ -1391,3 +1391,17 @@ def test_house_words_keep_volume_away_from_music() -> None:
     for text in ("pojacaj televizor", "pojacaj tv", "pojacaj ventilator"):
         assert re.search(_HOUSE_WORDS, text)
     assert not re.search(_HOUSE_WORDS, "pojacaj")
+
+
+def test_tv_volume_request() -> None:
+    """The television volume commands are recognised; music asks are not."""
+    from custom_components.home_generative_agent.hga_new.music.agent import (
+        tv_volume_request,
+    )
+
+    assert tv_volume_request("pojacaj televizor") == (0.05, None)
+    assert tv_volume_request("smanji tv") == (-0.05, None)
+    assert tv_volume_request("stavi televizor na 20") == (None, 0.2)
+    assert tv_volume_request("pojacaj") is None
+    assert tv_volume_request("pusti muziku na tv") is None
+    assert tv_volume_request("pojacaj lampe") is None
