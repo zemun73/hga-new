@@ -164,6 +164,29 @@ def parse_plan(text: str, facts: Facts) -> Plan | None:
     return Plan(mode, temperature, fan, raw.get("resend") is True, recheck, why)
 
 
+async def ask_json(
+    router: Any,
+    messages: list[dict[str, str]],
+    timeout: float,  # noqa: ASYNC109
+) -> tuple[Any, str]:
+    """Ask the quick models, then the planning one: (answer, error)."""
+    errs: list[str] = []
+    for profile in (TaskProfile.FAST, TaskProfile.FAST, TaskProfile.PLAN):
+        try:
+            routed = await asyncio.wait_for(
+                router.complete(profile, messages, max_tokens=2500), timeout
+            )
+        except (TimeoutError, NoModelAvailableError, ProviderError) as e:
+            errs.append(f"{profile}: {type(e).__name__}: {e}")
+            continue
+        text = routed.result.text or ""
+        if parse_json_object(text) is not None:
+            return routed, ""
+        snippet = " ".join(text.split())[:300]
+        errs.append(f"{profile}: nema JSON od {routed.model_key}: {snippet!r}")
+    return None, " | ".join(errs)[:400]
+
+
 class ClimateBrain:
     """Asks the model, keeps the trend and the last order, paces the questions."""
 
@@ -278,23 +301,8 @@ class ClimateBrain:
         ]
 
     async def _ask(self, messages: list[dict[str, str]]) -> tuple[Any, str]:
-        """Ask the quick models, then the planning ones: (answer, error)."""
-        errs: list[str] = []
-        for profile in (TaskProfile.FAST, TaskProfile.FAST, TaskProfile.PLAN):
-            try:
-                routed = await asyncio.wait_for(
-                    self._router.complete(profile, messages, max_tokens=2500),
-                    self._timeout,
-                )
-            except (TimeoutError, NoModelAvailableError, ProviderError) as e:
-                errs.append(f"{profile}: {type(e).__name__}: {e}")
-                continue
-            text = routed.result.text or ""
-            if parse_json_object(text) is not None:
-                return routed, ""
-            snippet = " ".join(text.split())[:300]
-            errs.append(f"{profile}: nema JSON od {routed.model_key}: {snippet!r}")
-        return None, " | ".join(errs)[:400]
+        """Ask the models (see ``ask_json``): (answer, error)."""
+        return await ask_json(self._router, messages, self._timeout)
 
     async def turn(self, f: Facts, now: float) -> Turn:
         """Ask the model when it is time; otherwise stay idle."""

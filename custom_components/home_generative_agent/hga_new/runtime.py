@@ -41,6 +41,7 @@ from homeassistant.util import dt as dt_util
 from . import quality, tvapp
 from . import refs as broken_refs
 from . import shadow as shadow_mod
+from .air_brain import AirBrain
 from .arrival import ArrivalAgent
 from .away import AWAY_SWITCH, AwayLights
 from .catalog import CatalogCommandAgent, EntityCatalog
@@ -301,6 +302,11 @@ class HgaNewRuntime:
                 "strict": self.gateway.strict_identities,
             },
             "shadow": self.shadow.summary() if self.shadow else None,
+            "air_brain": (
+                self.environment.air_brain.last
+                if self.environment is not None and self.environment.air_brain
+                else None
+            ),
             "climate_brain": (
                 self.environment.brain.last
                 if self.environment is not None and self.environment.brain
@@ -596,6 +602,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
         )
         runtime.environment.listeners.append(runtime.notify)
         runtime.environment.brain = ClimateBrain(runtime.router)
+        runtime.environment.air_brain = AirBrain(runtime.router)
         runtime.environment.async_start()
         entry.async_on_unload(runtime.environment.async_stop)
         if env.humidifier:
