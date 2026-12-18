@@ -228,7 +228,12 @@ class HallwayLightEngine:
                 lux=None,
                 now=self._clock(),
                 local_time=dt_util.now().time(),
-                instant=("on", "brighten"),
+                instant=(
+                    "on",
+                    "brighten",
+                    "dim",
+                    "off",
+                ),  # presence decides, not the model
             )
         control = self._control()
         d = HallwayDecision(

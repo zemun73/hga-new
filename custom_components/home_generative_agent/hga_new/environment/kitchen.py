@@ -11,7 +11,7 @@ exactly these bulbs because the user asked for it, and every other check
 What decides (as the user set it, 2026-12-10):
 
 * the light level at the sensor switches the lights ON, even with nobody
-  there, at a soft look (30 %, 3200 K);
+  there, at a soft look (30 %, 2700 K, set by the user 2026-12-18);
 * somebody comes in: the same lights go to the bright look (60 %, 5600 K);
   when they leave, back to the soft look;
 * from 07:00 to 18:00 daylight switches them OFF again (2026-12-14). The
@@ -104,10 +104,10 @@ class KitchenPolicy:
     min_brightness: int = 10
     day: Look = Look(60, 5600)
     evening: Look = Look(50, 4000)
-    night: Look = Look(30, 3200)
-    ambient: Look = Look(30, 3200)  # dark and nobody there, and after leaving
+    night: Look = Look(30, 2700)
+    ambient: Look = Look(30, 2700)  # dark and nobody there, and after leaving
     active: Look = Look(60, 5600)  # somebody is in the kitchen
-    away: Look = Look(30, 3200)  # the soft level after leaving
+    away: Look = Look(30, 2700)  # the soft level after leaving
     tv: Look = Look(10, 2700)  # "gledam televizor": warm and low, in and out
     tv_max_s: float = 21600.0  # the television mode ends by itself after 6 hours
     tv_grace_s: float = 600.0  # the set may still be starting when the mode begins
@@ -807,7 +807,12 @@ class KitchenLightEngine:
                 lux=ctx.lux,
                 now=self._clock(),
                 local_time=dt_util.now().time(),
-                instant=("on", "brighten"),
+                instant=(
+                    "on",
+                    "brighten",
+                    "dim",
+                    "off",
+                ),  # presence decides, not the model
             )
         name = band(ctx.now, self.policy)
         d = KitchenDecision(

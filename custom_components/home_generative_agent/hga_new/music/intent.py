@@ -736,6 +736,12 @@ def _similar(words: list[str], i: MusicIntent) -> None:
             return
 
 
+# "iznenadi me" with nothing else in the sentence (it has no verb to play).
+_SURPRISE_ONLY = re.compile(
+    r"(?:(?:molim|te|ti|opet|ponovo|jos|nesto|muzikom|pesmom|me|iznenadi)\s*)+"
+)
+
+
 def parse(text: str, players: list[str] | None = None) -> MusicIntent:  # noqa: PLR0915
     """
     Parse one sentence into a ``MusicIntent``.
@@ -796,6 +802,8 @@ def parse(text: str, players: list[str] | None = None) -> MusicIntent:  # noqa: 
     if i.similar_to and i.artist and fold(i.artist) == fold(i.similar_to):
         i.artist = None
         i.query = ""
+    if i.action == "unknown" and i.surprise and _SURPRISE_ONLY.fullmatch(f):
+        i.action = "play"  # "iznenadi me" alone means: play something
     if i.action == "play" and i.energy and not i.query and not i.similar_to:
         i.refers_previous = True
     if i.action == "play" and not any(
