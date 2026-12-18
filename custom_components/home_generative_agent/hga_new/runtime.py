@@ -44,6 +44,7 @@ from . import shadow as shadow_mod
 from .arrival import ArrivalAgent
 from .away import AWAY_SWITCH, AwayLights
 from .catalog import CatalogCommandAgent, EntityCatalog
+from .christmas import ChristmasAgent
 from .config import (
     CONF_FALLBACK_MODEL,
     CONF_MAX_ACTIONS_PER_HOUR,
@@ -1436,6 +1437,33 @@ def _start_orchestrator(  # noqa: PLR0915
             catalog_cmd.wants,
             catalog_cmd.run,
             priority=23,
+        )
+    )
+
+    async def christmas_music(text: str) -> tuple[bool, str] | None:
+        agent_ = runtime.music
+        if agent_ is None:
+            return None
+        reply = await agent_.handle(text)
+        runtime.notify()
+        return bool(reply.ok), reply.text
+
+    christmas = ChristmasAgent(
+        hass,
+        runtime.gateway,
+        runtime.catalog,
+        christmas_music,
+        lambda: runtime.kitchen,
+    )
+    orch.register(
+        AgentSpec(
+            "christmas",
+            PermissionLevel.CONTROLLED_EXECUTION,
+            "'Božićna atmosfera': dresses the house for Christmas by itself from the "
+            "catalog (colours, warm light, songs) and gives it back on 'kraj'.",
+            christmas.wants,
+            christmas.run,
+            priority=7,
         )
     )
 
