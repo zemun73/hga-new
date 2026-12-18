@@ -154,7 +154,7 @@ def parse_plan(text: str, facts: Facts) -> Plan | None:
 class ClimateBrain:
     """Asks the model, keeps the trend and the last order, paces the questions."""
 
-    def __init__(self, router: Any, *, timeout_s: float = 50.0) -> None:
+    def __init__(self, router: Any, *, timeout_s: float = 35.0) -> None:
         """Nothing is asked until ``turn``."""
         self._router = router
         self._timeout = timeout_s
@@ -164,6 +164,7 @@ class ClimateBrain:
         self._last_indoor: float | None = None
         self._last_outdoor: float | None = None
         self._ok_until: float | None = None
+        self._busy = False
         self._order: tuple[float, float, Plan, str] | None = None
         self.last: dict[str, Any] = {}
 
@@ -256,7 +257,7 @@ class ClimateBrain:
 
     async def _ask(self, messages: list[dict[str, str]]) -> tuple[Any, str]:
         """Ask the quick models, then the planning ones: (answer, error)."""
-        err = ""
+        errs: list[str] = []
         for profile in (TaskProfile.FAST, TaskProfile.PLAN):
             try:
                 routed = await asyncio.wait_for(
@@ -264,17 +265,26 @@ class ClimateBrain:
                     self._timeout,
                 )
             except (TimeoutError, NoModelAvailableError, ProviderError) as e:
-                err = f"{profile}: {type(e).__name__}: {e}"[:200]
+                errs.append(f"{profile}: {type(e).__name__}: {e}")
                 continue
-            if parse_json_object(routed.result.text) is not None:
+            text = routed.result.text or ""
+            if parse_json_object(text) is not None:
                 return routed, ""
-            err = f"{profile}: neupotrebljiv odgovor od {routed.model_key}"
-        return None, err
+            snippet = " ".join(text.split())[:120]
+            errs.append(f"{profile}: nema JSON od {routed.model_key}: {snippet!r}")
+        return None, " | ".join(errs)[:400]
 
     async def turn(self, f: Facts, now: float) -> Turn:
         """Ask the model when it is time; otherwise stay idle."""
-        if not self._due(now, f):
+        if self._busy or not self._due(now, f):
             return Turn("idle")
+        self._busy = True
+        try:
+            return await self._turn(f, now)
+        finally:
+            self._busy = False
+
+    async def _turn(self, f: Facts, now: float) -> Turn:
         self._last_at = now
         self._last_indoor, self._last_outdoor = f.indoor, f.outdoor
         routed, err = await self._ask(self.messages(f, now))
