@@ -36,6 +36,7 @@ RETRY_S = 600.0  # after a failure
 OUTDOOR_JUMP = 3.0  # °C: look again early
 INDOOR_JUMP = 1.5
 HISTORY_S = 3 * 3600.0
+ADVISOR_PREFER = ("iceman",)  # advisers ask the Iceman models first
 COMFORT_LOW, COMFORT_HIGH = 23.0, 24.0  # the owner's rule, °C
 TREND_POINTS = (0, 15, 30, 60, 90, 120, 180)  # minutes back
 
@@ -175,13 +176,15 @@ async def ask_json(
     router: Any,
     messages: list[dict[str, str]],
     timeout: float,  # noqa: ASYNC109
+    prefer: tuple[str, ...] = ADVISOR_PREFER,
 ) -> tuple[Any, str]:
     """Ask the quick models, then the planning one: (answer, error)."""
     errs: list[str] = []
     for profile in (TaskProfile.FAST, TaskProfile.FAST, TaskProfile.PLAN):
         try:
             routed = await asyncio.wait_for(
-                router.complete(profile, messages, max_tokens=2500), timeout
+                router.complete(profile, messages, max_tokens=2500, prefer=prefer),
+                timeout,
             )
         except (TimeoutError, NoModelAvailableError, ProviderError) as e:
             errs.append(f"{profile}: {type(e).__name__}: {e}")

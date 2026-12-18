@@ -17,7 +17,7 @@ import logging
 from dataclasses import dataclass
 from typing import Any
 
-from .climate_brain import _num, ask_json, parse_json_object
+from .climate_brain import ADVISOR_PREFER, _num, ask_json, parse_json_object
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -29,6 +29,7 @@ LABELS = {
 }
 _BACKGROUND: set[asyncio.Future[Any]] = set()
 BACKGROUND_TIMEOUT_S = 40.0  # nobody waits for a background review
+QUICK_S = 15.0  # at most this long: ask the fastest model, not the preferred one
 MEMO_S = 600.0  # the same question is not asked again within 10 minutes
 MIN_BRIGHTNESS = 10
 
@@ -132,7 +133,13 @@ class LightBrain:
         try:
             try:
                 routed, err = await asyncio.wait_for(
-                    ask_json(self._router, self.messages(f), limit),
+                    ask_json(
+                        self._router,
+                        self.messages(f),
+                        limit,
+                        # a fast answer is needed when someone waits for it
+                        prefer=ADVISOR_PREFER if limit > QUICK_S else (),
+                    ),
                     limit,
                 )
             except TimeoutError:

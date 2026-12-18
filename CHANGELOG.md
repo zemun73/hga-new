@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- **Iceman models advise first.** The advisers (climate, air, report, atmospheres, away lights, fault filter, music) ask the Iceman models first and the other free models after them; lamp checks that someone waits for keep the fastest model. The router takes a `prefer` list.
+
 - **"Pojačaj lampe" while music plays.** A bare volume control ("pojačaj", "stišaj") is no longer taken by the music assistant when the sentence names lights, lamps, climate, heating, the humidifier or the purifier; it goes to the house agents.
 
 - **Model chain with a checker.** The router grades every model's answers (usable and logical or not) and puts models that are often wrong behind the reliable ones (`model_grades` in the status). For climate and air, a second, different model checks the decision before it is carried out; a "no" drops it (the fixed rules decide) and counts against the proposer. If no other model answers, the decision stands, with the hard limits in code on top.

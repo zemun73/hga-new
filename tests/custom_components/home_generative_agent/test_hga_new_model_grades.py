@@ -36,3 +36,10 @@ def test_bad_model_goes_behind_and_can_be_avoided() -> None:
     assert order == ["b", "a"]
     only = router.candidates(TaskProfile.FAST, avoid=frozenset({"p/b"}))[0]
     assert [s.model for s in only] == ["a"]
+
+
+def test_preferred_model_goes_first() -> None:
+    """A preferred name part moves a model to the front of the order."""
+    router = _router()
+    first = router.candidates(TaskProfile.FAST, prefer=("p/b",))[0]
+    assert [s.model for s in first] == ["b", "a"]

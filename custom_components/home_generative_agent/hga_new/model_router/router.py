@@ -211,6 +211,7 @@ class ModelRouter:
         needs_tools: bool = False,
         est_tokens: int = 0,
         avoid: frozenset[str] = frozenset(),
+        prefer: tuple[str, ...] = (),
     ) -> tuple[list[ModelSpec], list[Attempt]]:
         """Return usable specs in order, and the skips with reasons."""
         usable: list[ModelSpec] = []
@@ -233,11 +234,12 @@ class ModelRouter:
                 continue
             usable.append(spec)
 
-        def order(s: ModelSpec) -> tuple[int, int, int]:
+        def order(s: ModelSpec) -> tuple[int, int, int, int]:
             unknown_tools = 1 if needs_tools and s.supports_tools is None else 0
             ratio = self.bad_ratio(s.key)
             unreliable = 1 if ratio is not None and ratio > BAD_RATIO_LIMIT else 0
-            return (unknown_tools, unreliable, s.priority)
+            wanted = 0 if any(p in s.key for p in prefer) else 1
+            return (unknown_tools, unreliable, wanted, s.priority)
 
         usable.sort(key=order)
         return usable, skipped
@@ -252,11 +254,12 @@ class ModelRouter:
         temperature: float | None = None,
         response_json: bool = False,
         avoid: frozenset[str] = frozenset(),
+        prefer: tuple[str, ...] = (),
     ) -> RoutedResult:
         """Answer with the first model that succeeds; raise when none does."""
         est = estimate_tokens(messages, tools)
         usable, attempts = self.candidates(
-            profile, needs_tools=bool(tools), est_tokens=est, avoid=avoid
+            profile, needs_tools=bool(tools), est_tokens=est, avoid=avoid, prefer=prefer
         )
         tries = 0
         for spec in usable:
