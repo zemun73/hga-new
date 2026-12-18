@@ -204,3 +204,42 @@ async def test_unarmed_arrival_only_suggests(hass) -> None:
     await ins.check_approach(at(), clock=400.0)
     assert [c.domain for _, c in gw.calls] == ["notify"]
     assert "isključi ga na tabli" in gw.calls[0][1].data["message"]
+
+
+async def test_a_nearly_used_filter_is_told_once_then_at_10_then_weekly(hass) -> None:
+    add_bot(hass)
+    ins, gw = make(hass)
+    hass.states.async_set("sensor.zhimi_mb5_e4cb_filter_life_level", "52")
+    await ins.check_filter(at(), clock=1000.0)
+    assert gw.calls == []  # plenty left
+    hass.states.async_set("sensor.zhimi_mb5_e4cb_filter_life_level", "20")
+    hass.states.async_set("sensor.zhimi_mb5_e4cb_filter_left_time", "30")
+    await ins.check_filter(at(), clock=1000.0)
+    (_, call), *_ = gw.calls
+    assert "pri kraju" in call.data["message"]
+    assert "20 %" in call.data["message"]
+    await ins.check_filter(at(), clock=1000.0 + 3600)
+    assert len(gw.calls) == 1  # not again the same day
+    hass.states.async_set("sensor.zhimi_mb5_e4cb_filter_life_level", "10")
+    await ins.check_filter(at(), clock=1000.0 + 7200)
+    assert len(gw.calls) == 2  # worse: told at once
+    assert "Zameni" in gw.calls[1][1].data["message"]
+    await ins.check_filter(at(), clock=1000.0 + 7200 + 7 * 86400)
+    assert len(gw.calls) == 3  # weekly reminder
+    hass.states.async_set("sensor.zhimi_mb5_e4cb_filter_life_level", "100")
+    await ins.check_filter(at(), clock=1.0e7)
+    hass.states.async_set("sensor.zhimi_mb5_e4cb_filter_life_level", "18")
+    await ins.check_filter(at(), clock=1.0e7 + 60)
+    assert len(gw.calls) == 4  # a new filter arms the warning again
+
+
+async def test_the_filter_is_in_the_daily_report_only_when_nearly_used_up(
+    hass,
+) -> None:
+    ins, _ = make(hass)
+    hass.states.async_set("sensor.zhimi_mb5_e4cb_filter_life_level", "52")
+    assert ins.filter_line() is None
+    hass.states.async_set("sensor.zhimi_mb5_e4cb_filter_life_level", "unavailable")
+    assert ins.filter_line() is None
+    hass.states.async_set("sensor.zhimi_mb5_e4cb_filter_life_level", "15")
+    assert "ostalo 15 %" in (ins.filter_line() or "")

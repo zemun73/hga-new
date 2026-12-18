@@ -1024,6 +1024,7 @@ async def _start_insight(
             await insight.check_presence(now)
             await insight.check_approach(now)
             await insight.check_habits(now)
+            await insight.check_filter(now)
         except Exception:
             LOGGER.exception("insight failed")
         runtime.notify()

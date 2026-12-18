@@ -1,7 +1,7 @@
 """
 Insight: the brain notices things and tells you (it never switches anything).
 
-Three read-only observations, all sent as Telegram messages through the Tool
+Four read-only observations, all sent as Telegram messages through the Tool
 Gateway (``notify.send_message``, recommendation level):
 
 * Presence: nobody home for 45 minutes while the away switch is off (or
@@ -9,6 +9,8 @@ Gateway (``notify.send_message``, recommendation level):
   asks you to do it on the dashboard.
 * Habits: a lamp you switch yourself (from the app or voice) at about the same
   hour on 5 of the last 14 days. It is only reported; it makes no automation.
+* Filter: the air purifier's filter is nearly used up (20 % left, again at
+  10 %, then once a week until it is replaced).
 * Energy: the daily report gets the kWh used since the last report and the
   biggest consumers, from sensors with an energy device class.
 """
@@ -53,6 +55,11 @@ SKIP_LIGHTS = ("wiz_", "indicator")
 STANDBY_W = 20.0
 NEAR_KM = 10.0  # coming closer than this is told once
 MAX_LISTED = 3
+FILTER_LIFE = "sensor.zhimi_mb5_e4cb_filter_life_level"
+FILTER_DAYS = "sensor.zhimi_mb5_e4cb_filter_left_time"
+FILTER_WARN_PCT = 20.0  # "pri kraju"
+FILTER_URGENT_PCT = 10.0  # the maker's own "replace now" level
+FILTER_AGAIN_S = 7 * 86400.0
 
 
 class Insight:
@@ -88,6 +95,7 @@ class Insight:
             "energy_sensors": len(self._energy_now()),
             "distance_km": self.distance_km,
             "armed_day": self.state.get("armed_day"),
+            "filter_percent": self.filter_percent(),
             "messages_sent": self.sent,
             "last_error": self.last_error,
         }
@@ -308,6 +316,54 @@ class Insight:
             self.state["told"].append(key)
             self._save()
 
+    # -- filter ----------------------------------------------------------
+    def _number(self, entity_id: str) -> float | None:
+        st = self._hass.states.get(entity_id)
+        try:
+            return float(st.state) if st is not None else None
+        except ValueError:
+            return None  # unknown, unavailable
+
+    def filter_percent(self) -> float | None:
+        """Return how much of the purifier filter's life is left, if it says."""
+        return self._number(FILTER_LIFE)
+
+    async def check_filter(self, now: datetime, clock: float | None = None) -> None:
+        """Tell once when the filter is nearly used up, again at 10 % and weekly."""
+        pct = self.filter_percent()
+        if pct is None:
+            return
+        if pct > FILTER_WARN_PCT:
+            if self.state.pop("filter_told", None) is not None:
+                self._save()  # a new filter: the warning is armed again
+            return
+        urgent = pct <= FILTER_URGENT_PCT
+        told = self.state.get("filter_told") or {}
+        clock = time.time() if clock is None else clock
+        worse = urgent and not told.get("urgent")
+        if told and not worse and clock - float(told.get("at", 0)) < FILTER_AGAIN_S:
+            return
+        days = self._number(FILTER_DAYS)
+        left = f", još oko {days:g} dana rada" if days is not None else ""
+        text = (
+            f"🔧 Filter prečišćivača vazduha je pri kraju: ostalo {pct:g} %{left}.\n"
+            + (
+                "Zameni ga što pre."
+                if urgent
+                else "Pripremi novi filter (Xiaomi Smart Air Purifier 4)."
+            )
+        )
+        if await self._tell("filter", text, now):
+            self.state["filter_told"] = {"at": clock, "urgent": urgent}
+            self._save()
+
+    def filter_line(self) -> str | None:
+        """Return the daily report line about a nearly used up filter."""
+        pct = self.filter_percent()
+        if pct is None or pct > FILTER_WARN_PCT:
+            return None
+        return f"filter prečišćivača pri kraju: ostalo {pct:g} %"
+
     # -- energy ----------------------------------------------------------
     def _energy_now(self) -> dict[str, float]:
         out: dict[str, float] = {}
@@ -375,6 +431,8 @@ class Insight:
         ]
         if refused:
             lines.append(f"odbio si: {refused[0][:80]}")
+        if (line := self.filter_line()) is not None:
+            lines.append(line)
         return lines
 
     def _name(self, entity_id: str) -> str:
