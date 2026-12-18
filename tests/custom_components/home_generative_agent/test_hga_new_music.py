@@ -1369,7 +1369,7 @@ async def test_ducking_has_its_own_budget_and_comes_back_when_the_shared_one_is_
     "text", ["iznenadi me", "Iznenadi me.", "iznenadi me muzikom", "iznenadi me opet"]
 )
 def test_surprise_alone_means_play(text: str) -> None:
-    """ "Iznenadi me" without a verb is a request to play something."""
+    """A bare iznenadi me (no verb) is a request to play something."""
     intent = parse(text)
     assert intent.action == "play"
     assert intent.surprise
