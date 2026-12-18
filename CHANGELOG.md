@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- **"Pusti ton na TV" gives the sound to the television.** The music assistant took it for a request to play a song called "ton" on the TV. Now "pusti/uključi ton (zvuk) na tv/televizoru" pauses whatever music plays; the television was muted only because of the music, so the TV muter gives its sound back by itself a few seconds later. With no music playing it only says the sound is on the television.
+
 - **"Pojačaj televizor" no longer turns up the streamer.** While music played, the music assistant took any bare "pojačaj" for the music volume unless the sentence named lights, climate and the like. The house words now also include television (televizor, TV), fans and blinds, so such a sentence goes on to the normal assistant.
 
 - **AI self-test (`hga_ai_selftest`).** Made-up situations with a known sensible answer (cold room, hot room, night air cap, wet air, dark and bright lamp proposals, the kitchen leaving case, music phrases and a pick list with karaoke and cover traps) are put to each model with the real brains' prompts and answer checks. It touches no device and runs in the background; the result (passed, failed, no answer, speed per model and case) is in `hga_status` under `ai_selftest`.

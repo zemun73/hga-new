@@ -46,6 +46,8 @@ _T: dict[str, dict[str, str]] = {
         "stopped": "Zaustavljeno na {player}.",
         "stopped_all": "Ugašeno svuda gde je svirala muzika.",
         "nothing_playing": "Nigde ne svira.",
+        "tv_sound": "Pauzirao sam muziku, ton ide na televizor.",
+        "tv_sound_idle": "Muzika ne svira, ton je na televizoru.",
         "now_playing": "Na {player} svira {what}.",
         "next": "Sledeća na {player}.",
         "previous": "Prethodna na {player}.",
@@ -84,6 +86,8 @@ _T: dict[str, dict[str, str]] = {
         "now_playing": "{player} is playing {what}.",
         "next": "Next track on {player}.",
         "previous": "Previous track on {player}.",
+        "tv_sound": "Music paused, the sound goes to the television.",
+        "tv_sound_idle": "No music is playing, the sound is on the television.",
         "volume": "Volume {level} on {player}.",
         "flag": "{kind}: {state} on {player}.",
         "queue_cleared": "Queue cleared on {player} (I can restore it).",
@@ -151,6 +155,13 @@ _HOUSE_WORDS = (
     r"\b(svetl\w*|lamp\w*|osvetlj\w*|rasvet\w*|klim\w*|grejanj\w*|"
     r"ovlaziv\w*|precisc\w*|televizor\w*|tv|tvu|tiv\w*|ventilator\w*|"
     r"rolet\w*|zaves\w*)\b"
+)
+
+
+# "pusti ton na tv": the sound should come from the television, not the music.
+_TV_SOUND = re.compile(
+    r"\b(?:ton|zvuk|sound)\w*\b.*\b(?:tv|televizor\w*|tvu)\b"
+    r"|\b(?:tv|televizor\w*|tvu)\b.*\b(?:ton|zvuk|sound)\w*\b"
 )
 
 
@@ -278,6 +289,10 @@ class MusicAgent:
         pending = self.session.pending is not None and not self.session.expired
         if pending:
             return True
+        if _TV_SOUND.search(folded) and re.search(
+            r"\b(pusti|ukljuci|upali|daj|vrati)\b", folded
+        ):
+            return True
         intent = parse(text, self._player_names())
         if intent.action == "unknown":
             return False
@@ -308,6 +323,10 @@ class MusicAgent:
                 return answered
         intent = parse(text, names)
         self.session.last_intent = intent
+        if _TV_SOUND.search(fold(text)) and re.search(
+            r"\b(pusti|ukljuci|upali|daj|vrati)\b", fold(text)
+        ):
+            return await self._tv_sound(intent)
         self.stage = "obrada"
         started = time.monotonic()
         try:
@@ -362,6 +381,25 @@ class MusicAgent:
             intent.player = chosen.name
             return await self._dispatch(intent)
         return None
+
+    async def _tv_sound(self, intent: MusicIntent) -> MusicReply:
+        """
+        Pause the music so the television has the sound.
+
+        The television is muted only while music plays (TvMuter), so pausing
+        every playing player is enough: the muter gives the sound back by itself.
+        """
+        playing = [p for p in self._pb.players() if p.playing]
+        if not playing:
+            return self._reply(intent, self._t(intent.language, "tv_sound_idle"))
+        failed = ""
+        for player in playing:
+            res = await self._pb.simple("pause", player)
+            if not res.ok:
+                failed = res.message
+        if failed:
+            return self._reply(intent, failed, ok=False)
+        return self._reply(intent, self._t(intent.language, "tv_sound"))
 
     async def _dispatch(self, intent: MusicIntent) -> MusicReply:
         act = intent.action

@@ -1391,3 +1391,15 @@ def test_house_words_keep_volume_away_from_music() -> None:
     for text in ("pojacaj televizor", "pojacaj tv", "pojacaj ventilator"):
         assert re.search(_HOUSE_WORDS, text)
     assert not re.search(_HOUSE_WORDS, "pojacaj")
+
+
+def test_tv_sound_phrase_is_recognised() -> None:
+    """Ton/zvuk plus the television is the TV-sound request, not a song search."""
+    from custom_components.home_generative_agent.hga_new.music.agent import (
+        _TV_SOUND,
+    )
+
+    for text in ("pusti ton na tv", "pusti zvuk na televizoru", "ukljuci ton na tv"):
+        assert _TV_SOUND.search(text)
+    for text in ("pusti muziku na tv", "pojacaj televizor", "pusti ton"):
+        assert not _TV_SOUND.search(text)
