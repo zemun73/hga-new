@@ -1454,6 +1454,7 @@ def _start_orchestrator(  # noqa: PLR0915
         runtime.catalog,
         mood_music,
         lambda: runtime.kitchen,
+        router=runtime.router,
     )
     orch.register(
         AgentSpec(

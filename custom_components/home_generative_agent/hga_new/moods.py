@@ -20,13 +20,20 @@ all back and stops the music. Every change goes through the Tool Gateway
 
 from __future__ import annotations
 
+import asyncio
 import re
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from homeassistant.util import dt as dt_util
+
 from .lightcmd import AGENT, BUDGET_POOL
 from .memory.semantic import fold
+from .model_router import NoModelAvailableError, ProviderError
+from .model_router.router import TaskProfile
+from .moodplan import LampInfo as Lamp
+from .moodplan import build_messages, parse_plan
 from .orchestrator import BrainReply
 from .tv import find_tv
 from .types import ToolCall, new_task_id
@@ -38,6 +45,7 @@ if TYPE_CHECKING:
 
     from .catalog import EntityCatalog
     from .gateway.gateway import ToolGateway
+    from .model_router import ModelRouter
 
 
 @dataclass(frozen=True)
@@ -102,6 +110,7 @@ MOODS: tuple[Mood, ...] = (
         "pusti opustajucu muziku",
     ),
 )
+MODEL_TIMEOUT_S = 40.0
 HOLD_S = 6 * 3600
 SNAPSHOT_MAX_S = 12 * 3600
 _BAD = {"unknown", "unavailable", "none", ""}
@@ -150,27 +159,6 @@ def asks_for_unknown_mood(text: str) -> bool:
 def asks_to_end(text: str) -> bool:
     """Return whether the sentence ends a mood."""
     return bool(_END.search(fold(text)))
-
-
-@dataclass(frozen=True)
-class Lamp:
-    """What the brain knows about one lamp when it plans."""
-
-    entity_id: str
-    area: str
-    name: str
-    state: str
-    modes: frozenset[str]
-
-    @property
-    def colour(self) -> bool:
-        """Return whether the lamp can show colours."""
-        return bool(self.modes & _COLOR_MODES)
-
-    @property
-    def dims(self) -> bool:
-        """Return whether the lamp can be dimmed."""
-        return bool(self.modes - {"onoff"})
 
 
 @dataclass
@@ -223,15 +211,19 @@ def build_plan(lamps: list[Lamp], mood: Mood) -> list[Step]:
 class MoodAgent:
     """Dresses the house for a mood from the catalog, and undoes it."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         hass: HomeAssistant,
         gateway: ToolGateway,
         catalog: EntityCatalog,
         music: Callable[[str], Awaitable[tuple[bool, str] | None]],
         kitchen: Callable[[], Any] | None = None,
+        router: ModelRouter | None = None,
+        timeout_s: float = MODEL_TIMEOUT_S,
     ) -> None:
-        """Keep the handles."""
+        """Keep the handles; ``router`` is the AI that has the ideas."""
+        self._router = router
+        self._timeout = timeout_s
         self._hass = hass
         self._gateway = gateway
         self._catalog = catalog
@@ -242,10 +234,8 @@ class MoodAgent:
         self._music_on = False
 
     def wants(self, text: str) -> bool:
-        """Return whether the sentence is about a mood (or ends the active one)."""
-        if asks_for_mood(text):
-            return True
-        if asks_for_unknown_mood(text):
+        """Return whether the sentence asks for an atmosphere or ends the active one."""
+        if asks_for_mood(text) or asks_for_unknown_mood(text):
             return True
         return bool(
             self._before and _MOOD_WORD.search(fold(text)) and asks_to_end(text)
@@ -261,7 +251,9 @@ class MoodAgent:
             if st is None:
                 continue
             modes = frozenset(st.attributes.get("supported_color_modes") or ())
-            out.append(Lamp(item.entity_id, item.area, item.name, st.state, modes))
+            b = st.attributes.get("brightness")
+            pct = round(b * 100 / 255) if st.state == "on" and b is not None else None
+            out.append(Lamp(item.entity_id, item.area, item.name, st.state, modes, pct))
         return out
 
     def _snapshot(self, eids: list[str]) -> dict[str, tuple[str, dict[str, Any]]]:
@@ -304,23 +296,80 @@ class MoodAgent:
         """Dress the house, or give it back."""
         if asks_to_end(text):
             return await self._end()
-        mood = mood_of(text)
-        if mood is None:
-            names = ", ".join(m.label for m in MOODS)
-            return BrainReply(
-                handled=True,
-                text=f"Takvu atmosferu još ne znam. Znam: {names}.",
-                ok=False,
-                agent="moods",
+        return await self._start(text, mood_of(text))
+
+    async def _ask_model(self, text: str, lamps: list[Lamp]) -> tuple[Any, str] | None:
+        """Ask the AI for a plan; return (checked plan, model key) or None."""
+        if self._router is None:
+            return None
+        messages = build_messages(text, lamps, dt_util.now().hour)
+        try:
+            routed = await asyncio.wait_for(
+                self._router.complete(
+                    TaskProfile.PLAN, messages, response_json=True, max_tokens=1500
+                ),
+                self._timeout,
             )
-        return await self._start(mood)
+        except (TimeoutError, NoModelAvailableError, ProviderError):
+            return None
+        plan = parse_plan(routed.result.text, lamps)
+        return (plan, routed.model_key) if plan is not None else None
 
     def _tv_on(self) -> bool:
         tv = find_tv(self._hass)
         return tv is not None and tv.state == "on"
 
-    async def _start(self, mood: Mood) -> BrainReply:
-        steps = build_plan(self.lamps(), mood)
+    async def _play(self, query: str | None) -> str | None:
+        """Start the mood's music and say what happened (None: nothing to say)."""
+        if not query:
+            return None
+        if self._tv_on():
+            return "Televizor je upaljen, muziku nisam puštao."
+        res = await self._music("pusti " + query)
+        if res is None:
+            return "Muzika nije dostupna."
+        if res[0]:
+            self._music_on = True
+            return "Muzika: " + res[1]
+        return "Muzika nije krenula: " + res[1]
+
+    async def _decide(
+        self, text: str, mood: Mood | None, lamps: list[Lamp]
+    ) -> BrainReply | tuple[list[Any], str | None, str, str]:
+        """Return (steps, music, title, how): the AI's plan, else the mood table."""
+        asked = await self._ask_model(text, lamps)
+        if asked is not None:
+            plan, model = asked
+            return (
+                plan.steps,
+                plan.music,
+                plan.summary or "Atmosfera",
+                f" (smislio: {model})",
+            )
+        if mood is not None:
+            return (
+                build_plan(lamps, mood),
+                mood.music.removeprefix("pusti "),
+                mood.label.capitalize(),
+                " (AI nije odgovorio, uradio sam standardnu verziju)",
+            )
+        names = ", ".join(m.label for m in MOODS)
+        return BrainReply(
+            handled=True,
+            text=(
+                "AI trenutno ne odgovara, a takvu atmosferu ne znam napamet. "
+                f"Znam: {names}."
+            ),
+            ok=False,
+            agent="moods",
+        )
+
+    async def _start(self, text: str, mood: Mood | None) -> BrainReply:
+        lamps = self.lamps()
+        decided = await self._decide(text, mood, lamps)
+        if isinstance(decided, BrainReply):
+            return decided
+        steps, music_query, title, how = decided
         if not steps:
             return BrainReply(
                 handled=True,
@@ -345,24 +394,13 @@ class MoodAgent:
                 step.entity_id,
                 step.service,
                 step.data,
-                mood.label.capitalize(),
+                title[:60],
             )
             (said if ok else failed).append(
                 step.said if ok else f"{step.entity_id} ({msg})"
             )
-        music = None
-        if self._tv_on():
-            music = "Televizor je upaljen, muziku nisam puštao."
-        else:
-            res = await self._music(mood.music)
-            if res is None:
-                music = "Muzika nije dostupna."
-            elif res[0]:
-                self._music_on = True
-                music = "Muzika: " + res[1]
-            else:
-                music = "Muzika nije krenula: " + res[1]
-        parts = [f"{mood.label.capitalize()}: " + ", ".join(said) + "."]
+        music = await self._play(music_query)
+        parts = [f"{title}: " + ", ".join(said) + "." + how]
         if failed:
             parts.append("Nije prošlo: " + "; ".join(failed) + ".")
         if music:

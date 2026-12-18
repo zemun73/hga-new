@@ -28,7 +28,7 @@ def test_sentences() -> None:
     assert mood_of("opuštanje uz svetlo").key == "opustanje"
 
 
-def test_plan_follows_what_the_lamps_can_do() -> None:
+def test_fallback_plan_follows_what_the_lamps_can_do() -> None:
     xmas = mood_of("božićna atmosfera")
     lamps = [
         lamp("light.w1", "Kuhinja", "Kuhinja 1", {"hs", "color_temp"}),
@@ -51,3 +51,37 @@ def test_plan_follows_what_the_lamps_can_do() -> None:
     assert "light.gone" not in steps
     party = {s.entity_id: s for s in build_plan(lamps, MOODS[2])}
     assert party["light.w1"].data["brightness_pct"] == MOODS[2].colour_pct
+
+
+def test_the_model_plan_is_checked_against_the_offered_lamps() -> None:
+    from custom_components.home_generative_agent.hga_new.moodplan import (
+        LampInfo,
+        parse_plan,
+    )
+
+    lamps = [
+        LampInfo("light.w1", "Kuhinja", "K1", "off", frozenset({"hs"})),
+        LampInfo("light.l1", "Dnevna", "L1", "off", frozenset({"brightness"})),
+        LampInfo("light.main", "Dnevna", "Glavno", "on", frozenset({"onoff"})),
+    ]
+    text = (
+        '```json\n{"summary": "x", "lights": ['
+        '{"entity_id": "light.w1", "on": true, "brightness_pct": 150, '
+        '"color": [0, 100]},'
+        '{"entity_id": "light.l1", "on": true, "color": [10, 10]},'
+        '{"entity_id": "light.main", "on": false},'
+        '{"entity_id": "light.evil", "on": true}], "music": "bozicne"}\n```'
+    )
+    plan = parse_plan(text, lamps)
+    assert plan is not None
+    by = {s.entity_id: s for s in plan.steps}
+    assert by["light.w1"].data == {
+        "brightness_pct": 100,
+        "hs_color": [0.0, 100.0],
+    }
+    assert by["light.l1"].data == {}  # no colour for a lamp that has none
+    assert by["light.main"].service == "turn_off"
+    assert "light.evil" not in by
+    assert plan.dropped == 1
+    assert plan.music == "bozicne"
+    assert parse_plan("nema pojma", lamps) is None
