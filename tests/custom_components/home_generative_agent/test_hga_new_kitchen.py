@@ -75,7 +75,7 @@ def test_television_look_holds_in_and_out_of_the_kitchen() -> None:
 def test_dark_with_nobody_switches_on_soft_and_with_somebody_bright() -> None:
     soft = decide(ctx(present=False), P)
     assert soft.action == "on"
-    assert soft.look == Look(30, 3200)
+    assert soft.look == Look(30, 2300)
     bright = decide(ctx(present=True), P)
     assert bright.action == "on"
     assert bright.look == Look(60, 5600)
@@ -124,7 +124,7 @@ def test_somebody_coming_in_brightens_and_leaving_goes_back_but_never_off() -> N
     assert decide(ctx(**gone, absent_for_s=60.0), P).action == "none"
     dim = decide(ctx(**gone, absent_for_s=130.0), P)
     assert dim.action == "dim"
-    assert dim.look == Look(30, 3200)
+    assert dim.look == Look(30, 2300)
     for gap in (950.0, 20000.0):  # however long: it never switches off
         assert decide(ctx(**gone, absent_for_s=gap), P).action == "dim"
     already = decide(
@@ -136,7 +136,7 @@ def test_somebody_coming_in_brightens_and_leaving_goes_back_but_never_off() -> N
 def test_a_missing_presence_sensor_means_nobody_but_the_light_still_works() -> None:
     plan = decide(ctx(present=None), P)
     assert plan.action == "on"
-    assert plan.look == Look(30, 3200)
+    assert plan.look == Look(30, 2300)
 
 
 def test_manual_hold_is_longer_after_repeated_rejections() -> None:
@@ -273,7 +273,7 @@ async def test_an_absent_kitchen_goes_soft_and_stays_on(hass, kitchen) -> None:
     d = await engine.async_evaluate()
     assert d.action == "dim"
     assert kitchen[-1].data["brightness_pct"] == 30
-    assert kitchen[-1].data["color_temp_kelvin"] == 3200
+    assert kitchen[-1].data["color_temp_kelvin"] == 2300
     clock.t += 5000
     await engine.async_evaluate()
     assert all(c.service == "turn_on" for c in kitchen)  # never turned off
@@ -290,7 +290,7 @@ async def test_a_dark_empty_kitchen_is_lit_soft_and_brightens_when_somebody_ente
     assert (
         kitchen[-1].data["brightness_pct"],
         kitchen[-1].data["color_temp_kelvin"],
-    ) == (30, 3200)
+    ) == (30, 2300)
     hass.states.async_set("binary_sensor.k_presence", "on")
     clock.t += 120
     d = await engine.async_evaluate()
