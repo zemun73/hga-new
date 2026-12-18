@@ -42,7 +42,12 @@ from homeassistant.helpers.event import (
 from homeassistant.util import dt as dt_util
 
 from ..air_brain import AirBrain, AirFacts  # noqa: TID252
-from ..climate_brain import COMFORT_HIGH, COMFORT_LOW, ClimateBrain, Facts  # noqa: TID252
+from ..climate_brain import (  # noqa: TID252
+    COMFORT_HIGH,
+    COMFORT_LOW,
+    ClimateBrain,
+    Facts,
+)
 from ..types import (  # noqa: TID252
     AgentIdentity,
     ExecutionOutcome,
@@ -805,7 +810,7 @@ class EnvironmentEngine:
             level = plan.humidifier_level
         return run, level if run else None
 
-    async def _climate_ai(  # noqa: PLR0911
+    async def _climate_ai(  # noqa: PLR0911, PLR0912
         self, d: EnvDecision, st: Any, indoor: float, now: float, out: DeviceDecision
     ) -> bool:
         """
