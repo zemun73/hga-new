@@ -19,6 +19,7 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from .heard import HeardFixer
 from .music.models import fold
 
 if TYPE_CHECKING:
@@ -102,6 +103,7 @@ class AgentOrchestrator:
         self.outcomes: dict[str, deque[bool]] = {}
         self.unrouted = 0
         self._last: tuple[str, float] | None = None  # (request, when)
+        self.heard = HeardFixer()
 
     def register(self, spec: AgentSpec) -> None:
         """Add (or replace) an agent."""
@@ -129,9 +131,35 @@ class AgentOrchestrator:
             return text
         return last
 
+    def heard_fix(self, text: str) -> str:
+        """
+        Return the sentence with a mis-heard verb repaired, or ``text`` as it is.
+
+        Only when no rule owns the sentence as heard and a rule owns the
+        repaired one ("Ustiti televizor" -> "pusti televizor").
+        """
+        owner = self._owner(text)
+        if owner is not None and owner.name != "intent":
+            return text
+        fixed, repairs = self.heard.correct(text)
+        if not repairs:
+            return text
+        new_owner = self._owner(fixed)
+        if new_owner is None or new_owner.name == "intent":
+            return text
+        self.heard.note_attempt(repairs)
+        self._audit.record(
+            "heard_repaired",
+            heard=text[:120],
+            meant=fixed[:120],
+            agent=new_owner.name,
+        )
+        return fixed
+
     async def handle(self, text: str, *, source: str = "user") -> BrainReply:
         """Route ``text``; unhandled sentences are reported, never guessed."""
         text = self._resolve_followup(text)
+        text = self.heard_fix(text)
         for agent in self._agents:
             try:
                 mine = agent.wants(text)
@@ -156,9 +184,11 @@ class AgentOrchestrator:
                     "orchestrator_failed", agent=agent.name, error=str(err)[:200]
                 )
                 self._outcome(agent.name, ok=False)
+                self.heard.note_result(ok=False)
                 return BrainReply(handled=False, agent=agent.name, ok=False)
             reply.agent = agent.name
             self._outcome(agent.name, ok=bool(reply.ok) or reply.asked)
+            self.heard.note_result(ok=bool(reply.handled and reply.ok))
             if reply.handled and reply.ok and not reply.asked:
                 self._remember(text, agent.name)
             return reply
@@ -284,6 +314,7 @@ class AgentOrchestrator:
             ],
             "routes": dict(self.routes),
             "failing": self.failing_agents(),
+            "heard": self.heard.status(),
         }
 
 

@@ -1354,6 +1354,15 @@ def _start_orchestrator(  # noqa: PLR0915
     runtime.mcp = McpManager(hass, runtime.gateway, runtime.audit)
     orch = AgentOrchestrator(runtime.audit, runtime.working)
     runtime.orchestrator = orch
+    heard_store: Store = Store(hass, 1, "home_generative_agent.hga_new_heard")
+    orch.heard._on_change = lambda: heard_store.async_delay_save(  # noqa: SLF001
+        orch.heard.dump, 1
+    )
+
+    async def _load_heard() -> None:
+        orch.heard.load(await heard_store.async_load())
+
+    hass.async_create_task(_load_heard())
     music = runtime.music
     if music is not None:
 

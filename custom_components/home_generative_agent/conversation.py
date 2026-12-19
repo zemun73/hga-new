@@ -669,6 +669,10 @@ def _music_play_for_llm(text: str) -> bool:
 
         if asks_for_tv_app(text):
             return False  # "pusti Netflix" is the television, not music
+        from .hga_new.music.agent import tv_sound_request  # noqa: PLC0415
+
+        if tv_sound_request(fold(text)):
+            return False  # "pusti televizor" hands the sound to the television
         folded = fold(text)
         if any(w in folded for w in ("sledec", "prethodn", "ponovo", "opet")):
             return False
@@ -2670,20 +2674,27 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
         the sentence is not clearly about music.
         """
         rt = getattr(self.entry.runtime_data, "hga_new", None)
-        if _music_play_for_llm(user_input.text):
+        orch = getattr(rt, "orchestrator", None)
+        # Speech-to-text often writes Serbian in Cyrillic ("Гледам телевизор");
+        # the agents read Latin, so the brain gets it as such.
+        heard = user_input.text
+        if orch is not None and _CYRILLIC_RE.search(heard):
+            from .hga_new.night_rules import CYRILLIC  # noqa: PLC0415
+
+            heard = heard.lower().translate(CYRILLIC)
+        if orch is not None:
+            # A word the speech-to-text slipped on ("Ustiti televizor") is put
+            # right first, so the hard rules own the sentence, not a slow model.
+            try:
+                heard = orch.heard_fix(heard)
+            except Exception:  # noqa: BLE001
+                _LOGGER.debug("Heard-fix failed", exc_info=True)
+        if _music_play_for_llm(heard):
             # "Pusti ..." (artist, genre, occasion, "something similar") goes
             # to the model, which composes a whole list with the music scripts;
             # the music module keeps the controls (next, pause, volume...).
             return None
-        orch = getattr(rt, "orchestrator", None)
         if orch is not None:
-            # Speech-to-text often writes Serbian in Cyrillic ("Гледам
-            # телевизор"); the agents read Latin, so the brain gets it as such.
-            heard = user_input.text
-            if _CYRILLIC_RE.search(heard):
-                from .hga_new.night_rules import CYRILLIC  # noqa: PLC0415
-
-                heard = heard.lower().translate(CYRILLIC)
             brain = await orch.handle(heard, source="voice")
             if not brain.handled:
                 return None

@@ -1,0 +1,68 @@
+"""Mis-heard commands are put right, never for locks, and the pairs are learned."""
+
+from __future__ import annotations
+
+import pytest
+
+from custom_components.home_generative_agent.hga_new.heard import (
+    LEARN_AFTER,
+    HeardFixer,
+)
+
+
+@pytest.mark.parametrize(
+    ("heard", "meant"),
+    [
+        ("Ustiti televizor.", "pusti televizor"),
+        ("ugazi svetlo u kuhinji", "ugasi svetlo u kuhinji"),
+        ("upalli lampu", "upali lampu"),
+        ("pojasaj televizor", "pojacaj televizor"),
+        ("smanjii klimu", "smanji klimu"),
+    ],
+)
+def test_slips_are_repaired(heard: str, meant: str) -> None:
+    """A slipped verb next to a known device becomes the verb meant."""
+    fixed, repairs = HeardFixer().correct(heard)
+    assert fixed == meant
+    assert repairs
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "pusti televizor",
+        "ustiti",  # no device named: not guessed
+        "kako je vreme",
+        "ustiti bravu",  # a lock is never guessed at
+        "otkljucaj vrata",
+        "iskljuci alarm",
+        "ustiti kameru",
+    ],
+)
+def test_nothing_else_is_touched(text: str) -> None:
+    """Right words, sentences without a device and protected devices stay as heard."""
+    fixed, repairs = HeardFixer().correct(text)
+    assert fixed == text
+    assert not repairs
+
+
+def test_a_pair_is_learned_after_enough_successes() -> None:
+    """Only a repair that ended well counts, and a failed one never does."""
+    saved = []
+    fixer = HeardFixer(on_change=lambda: saved.append(1))
+    # "ustitt" is two letters from nothing in the seed: use a made-up slip
+    word = "pustii"
+    for _ in range(LEARN_AFTER - 1):
+        fixer.note_attempt([(word, "pusti")])
+        fixer.note_result(ok=True)
+    assert word not in fixer.learned
+    fixer.note_attempt([(word, "pusti")])
+    fixer.note_result(ok=False)
+    assert word not in fixer.learned
+    fixer.note_attempt([(word, "pusti")])
+    fixer.note_result(ok=True)
+    assert fixer.learned[word] == "pusti"
+    again = HeardFixer()
+    again.load(fixer.dump())
+    assert again.learned[word] == "pusti"
+    assert saved
