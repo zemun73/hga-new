@@ -36,6 +36,9 @@ if TYPE_CHECKING:
 
 DOMAINS = ("light", "switch", "fan", "climate", "humidifier", "media_player")
 CACHE_S = 60.0
+AMP_PLAYER = (
+    "media_player.cambrige_strimer"  # the amplifier is a plug: this is its volume
+)
 _BAD = {"unknown", "unavailable", "none", ""}
 _WORD = re.compile(r"[a-z0-9]+")
 
@@ -111,9 +114,35 @@ class Item:
     area_words: tuple[str, ...]
 
 
+_NUMBER_WORDS = {
+    "jedan": "1",
+    "jedna": "1",
+    "dva": "2",
+    "dve": "2",
+    "tri": "3",
+    "cetiri": "4",
+    "pet": "5",
+    "sest": "6",
+    "sedam": "7",
+    "osam": "8",
+    "devet": "9",
+    "deset": "10",
+}
+_PART = re.compile(r"[a-z]+|\d+")
+
+
 def words(text: str) -> list[str]:
-    """Return the folded words of a text."""
-    return _WORD.findall(fold(text))
+    """
+    Return the folded words of a text, a number as digits.
+
+    "Lampa tri" and a lamp called "Lampa 3" (or "lampa3") are then the same
+    words; before, "lampa tri" matched the lamps "Lampa1" and "Lampa2" by their
+    first letters and never the third one.
+    """
+    out: list[str] = []
+    for word in _WORD.findall(fold(text)):
+        out.extend(_NUMBER_WORDS.get(part, part) for part in _PART.findall(word))
+    return out
 
 
 def same_word(a: str, b: str) -> bool:
@@ -233,7 +262,7 @@ class EntityCatalog:
             if area_hits or hits:
                 scored.append((area_hits, hits, whole, item))
         if not scored:
-            return [], []
+            return self._all_of_a_kind(t), []
         # a device called by its own name ("ormar", "akvarijum")
         called = [s for s in scored if s[2] and s[1]]
         if called:
@@ -250,7 +279,20 @@ class EntityCatalog:
         if in_room and (kinds or _AREA_ALL.search(t)):
             top = max(s[0] for s in in_room)
             return [s[3] for s in in_room if s[0] == top], []
-        return [], []
+        return self._all_of_a_kind(t), []
+
+    def _all_of_a_kind(self, t: str) -> list[Item]:
+        """Return every lamp for "sve lampe" / "sva svetla" with no room named."""
+        if not _AREA_ALL.search(t):
+            return []
+        stem = next((m for m in ("lamp", "svetl", "sijalic") if m in t), None)
+        if stem is None:
+            return []
+        return [
+            i
+            for i in self.items()
+            if i.domain == "light" and any(w.startswith(stem) for w in i.name_words)
+        ]
 
     def on_in(self, text: str) -> tuple[str, list[Item]] | None:
         """Return (room, devices that are on) for "šta je upaljeno u X"."""
@@ -332,6 +374,24 @@ class CatalogCommandAgent:
         named, tied = self._catalog.resolve(text)
         return bool(named or tied)
 
+    def _amp_volume(self, item: Item, verb: str, pct: int | None) -> Item:
+        """Make "pojačaj pojačalo na 60" the streamer's volume: the amp is a plug."""
+        if (
+            item.domain == "switch"
+            and "pojacal" in fold(item.name)
+            and (pct is not None or verb in {"up", "down"})
+            and self._hass.states.get(AMP_PLAYER) is not None
+        ):
+            return Item(
+                AMP_PLAYER,
+                "media_player",
+                item.name,
+                item.area,
+                item.name_words,
+                item.area_words,
+            )
+        return item
+
     def _live(self, item: Item) -> bool:
         st = self._hass.states.get(item.entity_id)
         return st is not None and st.state not in _BAD
@@ -369,6 +429,8 @@ class CatalogCommandAgent:
                 return d, "", {}, "već je upaljeno"
             return d, "turn_on", {}, "upaljeno"
         if d == "media_player":
+            if pct is not None and verb in {"set", "up", "down"}:
+                return d, "volume_set", {"volume_level": pct / 100}, f"{pct} posto"
             if verb == "pause":
                 return d, "media_pause", {}, "pauzirano"
             if verb == "play":
@@ -407,7 +469,7 @@ class CatalogCommandAgent:
             return None
         return None
 
-    async def run(self, text: str) -> BrainReply:
+    async def run(self, text: str) -> BrainReply:  # noqa: PLR0912
         """Do the command (or answer the question) and say what happened."""
         if _LISTING.search(fold(text)):
             return self._listing(text)
@@ -427,8 +489,10 @@ class CatalogCommandAgent:
         task_id = new_task_id()
         said: list[str] = []
         failed: list[str] = []
+        cannot: list[str] = []
         skipped = 0
-        for item in named:
+        pct_asked = parse_percent(fold(text))
+        for item in (self._amp_volume(i, verb, pct_asked) for i in named):
             label = item.name
             if not self._live(item):
                 failed.append(f"{label}: ne javlja se")
@@ -437,6 +501,8 @@ class CatalogCommandAgent:
             if plan is None:
                 if len(named) == 1:
                     failed.append(f"{label}: to ne znam da uradim")
+                else:
+                    cannot.append(label)
                 skipped += 1
                 continue
             domain, service, data, done = plan
@@ -476,6 +542,9 @@ class CatalogCommandAgent:
                 ok=False,
                 data={"failed": failed},
             )
+        if said and cannot:
+            failed_note = "Ne mogu to: " + ", ".join(cannot)
+            said.append(failed_note)
         return BrainReply(
             handled=True,
             text=". ".join(said + failed) + ".",

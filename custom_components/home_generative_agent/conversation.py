@@ -167,6 +167,7 @@ from .core.utils import (
     verify_pin,
 )
 from .hga_new.house import HOUSE_NOTES
+from .hga_new.noise import is_foreign_noise
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -680,7 +681,7 @@ def _music_play_for_llm(text: str) -> bool:
         return action in {"play", "recommend"} or (
             action == "resume" and "pusti" in folded
         )
-    except Exception:  # noqa: BLE001
+    except Exception:
         _LOGGER.debug("Music intent parse failed", exc_info=True)
         return False
 
@@ -811,6 +812,18 @@ def _reply_before_this_turn(
             return getattr(entry, "content", None)
         return None
     return None
+
+
+_FORGET_RE = re.compile(
+    r"\b(zaboravi\w*|obri[sš]i\w*|izbri[sš]i\w*|forget|delete)\b|"
+    r"\b(забрав\w*|обриш\w*|избриш\w*)",
+    re.IGNORECASE,
+)
+
+
+def _may_forget(text: str, device_id: str | None) -> bool:
+    """Return whether this turn may delete a memory: typed, and asked for."""
+    return device_id is None and bool(_FORGET_RE.search(text or ""))
 
 
 def _get_stt_hallucination_patterns(
@@ -2687,7 +2700,7 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
             # right first, so the hard rules own the sentence, not a slow model.
             try:
                 heard = orch.heard_fix(heard)
-            except Exception:  # noqa: BLE001
+            except Exception:
                 _LOGGER.debug("Heard-fix failed", exc_info=True)
         if _music_play_for_llm(heard):
             # "Pusti ..." (artist, genre, occasion, "something similar") goes
@@ -2762,7 +2775,7 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
         finally:
             end_pin_turn(runtime_data.pending_actions, pin_turn_id)
 
-    async def _async_handle_message_active(  # noqa: PLR0911, PLR0913, PLR0915
+    async def _async_handle_message_active(  # noqa: PLR0911, PLR0912, PLR0913, PLR0915
         self,
         user_input: conversation.ConversationInput,
         chat_log: conversation.ChatLog,
@@ -2779,7 +2792,7 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
         options = runtime_data.options
 
         # Silently drop phantom STT transcriptions of silence/background noise.
-        if _is_stt_hallucination(
+        if is_foreign_noise(user_input.text) or _is_stt_hallucination(
             user_input.text,
             _get_stt_hallucination_patterns(options),
             _get_stt_hallucination_exact_patterns(options),
@@ -2858,6 +2871,12 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
         await self._async_index_tools(llm_context, runtime_data, llm_api)
 
         tools, langchain_tools = self._async_get_all_tools(llm_api.apis)
+        if not _may_forget(user_input.text, llm_context.device_id):
+            # Nothing is deleted from memory by voice, or by a sentence that
+            # does not ask for it: a television in the room once got "I
+            # deleted that information" for an English line of a film.
+            langchain_tools.pop("forget_memory", None)
+            tools = [t for t in tools if t is not forget_memory]
 
         # Resolve user name (None means automation)
         user_name = None
