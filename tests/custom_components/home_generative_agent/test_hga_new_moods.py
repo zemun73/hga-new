@@ -292,3 +292,50 @@ def test_no_catalog_lights_means_no_lamps(hass_states: dict[str, Any]) -> None:
     agent, _ = _agent()
     agent._hass = _Hass(hass_states)  # type: ignore[assignment]
     assert agent.lamps() == []
+
+
+async def test_the_kitchen_is_given_the_scene_the_mood_set_there() -> None:
+    """The kitchen's own presence rules get what the mood put on its bulbs."""
+    seen: list[dict[str, Any]] = []
+    kitchen = SimpleNamespace(
+        mark_command=lambda: None,
+        hold_scene=lambda _s: None,
+        release_scene=lambda: None,
+        bulbs=("light.w1",),
+        set_mood_scene=seen.append,
+    )
+    agent, _ = _agent(kitchen=lambda: kitchen)
+    await agent.run(_XMAS)
+    assert len(seen) == 1
+    assert seen[0]["on"] is True
+    assert "hs_color" in seen[0]["data"]
+
+
+async def test_a_kitchen_the_mood_left_alone_keeps_its_own_look_as_the_scene() -> None:
+    """With no step for the kitchen, its look at that moment is the scene."""
+    seen: list[dict[str, Any]] = []
+    kitchen = SimpleNamespace(
+        mark_command=lambda: None,
+        hold_scene=lambda _s: None,
+        release_scene=lambda: None,
+        bulbs=("light.l1",),
+        set_mood_scene=seen.append,
+    )
+    agent, _ = _agent(kitchen=lambda: kitchen)
+    agent._hass.states = SimpleNamespace(  # type: ignore[assignment]
+        get={
+            "light.l1": _state(
+                "on",
+                supported_color_modes=["brightness"],
+                brightness=128,
+                color_mode="brightness",
+            )
+        }.get,
+        async_all=lambda _domain=None: [],
+    )
+    assert agent._scene_of("light.l1") == {
+        "on": True,
+        "data": {"brightness_pct": 50},
+    }
+    assert agent._scene_of("light.missing") is None
+    assert seen == []

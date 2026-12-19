@@ -453,3 +453,73 @@ async def test_the_engine_waits_out_spikes_and_counts_its_own_light(
     hass.states.async_set("sensor.k_lux", "200")  # daylight alone: stays off
     clock.t += 200.0
     assert (await engine.async_evaluate()).action == "none"
+
+
+# -- a mood: bright while somebody is in, the mood's scene when nobody is ---
+
+
+async def test_a_mood_gives_the_bright_look_to_somebody_and_the_scene_back(
+    hass, kitchen
+) -> None:
+    hass.states.async_set("binary_sensor.k_presence", "off")
+    engine, _, clock, _ = make(hass)
+    engine.hold_scene(21600)
+    engine.set_mood_scene(
+        {"on": True, "data": {"brightness_pct": 25, "color_temp_kelvin": 2200}}
+    )
+    await hass.async_block_till_done()
+    assert kitchen == []  # the mood has just set it: nothing to repeat
+    hass.states.async_set("binary_sensor.k_presence", "on")
+    engine._absent_since = None
+    d = await engine.async_evaluate()
+    assert d.action == "mood_bright"
+    assert kitchen[-1].data["brightness_pct"] == 60
+    assert kitchen[-1].data["color_temp_kelvin"] == 5600
+    clock.t += 120
+    await engine.async_evaluate()
+    assert len(kitchen) == 1  # still there, nothing new to say
+    hass.states.async_set("binary_sensor.k_presence", "off")
+    engine._absent_since = clock.t
+    clock.t += 30
+    assert (await engine.async_evaluate()).action == "none"  # not a minute yet
+    clock.t += 60
+    d = await engine.async_evaluate()
+    assert d.action == "mood_scene"
+    assert kitchen[-1].data["brightness_pct"] == 25
+    assert kitchen[-1].data["color_temp_kelvin"] == 2200
+
+
+async def test_a_mood_scene_that_was_off_turns_the_kitchen_off_again(
+    hass, kitchen
+) -> None:
+    hass.states.async_set("binary_sensor.k_presence", "on")
+    engine, _, clock, _ = make(hass)
+    engine.hold_scene(21600)
+    engine.set_mood_scene({"on": False, "data": {}})
+    await hass.async_block_till_done()  # somebody is already in: bright at once
+    assert kitchen[-1].data["brightness_pct"] == 60
+    hass.states.async_set("binary_sensor.k_presence", "off")
+    engine._absent_since = clock.t
+    clock.t += 100
+    d = await engine.async_evaluate()
+    assert d.action == "mood_scene"
+    assert kitchen[-1].service == "turn_off"
+
+
+async def test_ending_the_mood_gives_the_kitchen_its_usual_rules(hass, kitchen) -> None:
+    engine, *_ = make(hass)
+    engine.hold_scene(21600)
+    engine.set_mood_scene({"on": True, "data": {}})
+    engine.release_scene()
+    assert engine._mood_scene is None
+    assert engine._mood_shown is None
+
+
+async def test_a_guard_keeps_the_mood_from_changing_the_kitchen(hass, kitchen) -> None:
+    hass.states.async_set("input_boolean.sleep_mode", "on")
+    engine, *_ = make(hass)
+    engine.hold_scene(21600)
+    engine.set_mood_scene({"on": True, "data": {}})
+    d = await engine.async_evaluate()
+    assert d.action == "none"
+    assert kitchen == []

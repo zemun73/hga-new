@@ -115,6 +115,7 @@ HOLD_S = 6 * 3600
 SNAPSHOT_MAX_S = 12 * 3600
 _BAD = {"unknown", "unavailable", "none", ""}
 _COLOR_MODES = {"hs", "xy", "rgb", "rgbw", "rgbww"}
+_SCENE_KEYS = ("brightness_pct", "hs_color", "color_temp_kelvin")
 _PLAIN_OFF = re.compile(r"glavn|radn")
 
 _THING = re.compile(
@@ -389,6 +390,7 @@ class MoodAgent:
         task_id = new_task_id()
         said: list[str] = []
         failed: list[str] = []
+        done: list[Step] = []
         for step in steps:
             ok, msg = await self._light(
                 task_id,
@@ -397,9 +399,12 @@ class MoodAgent:
                 step.data,
                 title[:60],
             )
+            if ok:
+                done.append(step)
             (said if ok else failed).append(
                 step.said if ok else f"{step.entity_id} ({msg})"
             )
+        self._kitchen_follows_presence(engine, done)
         music = await self._play(music_query)
         parts = [f"{title}: " + ", ".join(said) + "." + how]
         if failed:
@@ -413,6 +418,43 @@ class MoodAgent:
             agent="moods",
             data={"said": said, "failed": failed},
         )
+
+    def _kitchen_follows_presence(self, engine: Any, done: list[Step]) -> None:
+        """Give the kitchen its mood scene: bright with somebody in, else the scene."""
+        bulbs = set(getattr(engine, "bulbs", ()) or ())
+        setter = getattr(engine, "set_mood_scene", None)
+        if not bulbs or setter is None:
+            return
+        scene: dict[str, Any] | None = None
+        for step in done:
+            st = self._hass.states.get(step.entity_id)
+            members = set(st.attributes.get("entity_id") or ()) if st else set()
+            if step.entity_id in bulbs or members & bulbs:
+                scene = {
+                    "on": step.service != "turn_off",
+                    "data": {k: v for k, v in step.data.items() if k in _SCENE_KEYS},
+                }
+        if scene is None:  # the mood left the kitchen as it is: that is its scene
+            scene = self._scene_of(min(bulbs))
+        if scene is not None:
+            setter(scene)
+
+    def _scene_of(self, eid: str) -> dict[str, Any] | None:
+        """Return the look a bulb has now, as a scene."""
+        st = self._hass.states.get(eid)
+        if st is None or st.state in _BAD:
+            return None
+        if st.state == "off":
+            return {"on": False, "data": {}}
+        at = st.attributes
+        data: dict[str, Any] = {}
+        if at.get("brightness") is not None:
+            data["brightness_pct"] = max(1, round(int(at["brightness"]) * 100 / 255))
+        if at.get("color_mode") == "color_temp" and at.get("color_temp_kelvin"):
+            data["color_temp_kelvin"] = int(at["color_temp_kelvin"])
+        elif at.get("hs_color"):
+            data["hs_color"] = list(at["hs_color"])
+        return {"on": True, "data": data}
 
     async def _end(self) -> BrainReply:
         engine = self._kitchen()
