@@ -5,8 +5,8 @@ It switches the living room and kitchen lights off, lights the bedside lamp
 and keeps the kitchen in a soft night mode until 07:00.
 
 * living room and kitchen lights go off (only the lights that are on);
-* the bedside lamp (``light.spavaca_soba_lampa_krevet_socket``) goes on and stays on: nothing here
-  ever switches it off again;
+* the bedside lamp (``light.spavaca_soba_lampa_krevet_socket``) goes on and stays
+  on: nothing here ever switches it off again;
 * the kitchen night mode (see ``environment/kitchen.py``) takes the kitchen
   over until 07:00: ten percent when somebody walks in, off after two minutes
   without presence. At 07:00 the mode ends by itself and the normal kitchen
