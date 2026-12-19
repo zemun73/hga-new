@@ -84,6 +84,7 @@ their own. See [RELEASING.md](RELEASING.md).
 - HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
 ### Fixed
+- **A reload of HGA no longer logs nine "Unable to remove unknown job listener" errors.** The HGA NEW parts that wait for Home Assistant to finish starting tried to remove their one-shot listener again on unload, after it had already fired. They now use the same guarded listener as the rest of the integration. Nothing stopped working because of it.
 - Music: "zaustavi muziku" failed with `ServiceNotSupported` because parts of the Cambridge streamer do not support `media_stop`; a part that cannot stop is now paused instead, one that can do neither is skipped, and the others are stopped as before.
 - Voice: the quick answer about the air is spoken in words ("sto pedeset četiri", "dvadeset dva zarez pet stepeni"), and a question only about temperature or humidity gets only that.
 - Voice: the answers now know the weekday (the model used to guess it, e.g. "sreda" on a Thursday), and the
