@@ -190,6 +190,7 @@ from .report import (
 )
 from .scenes import DEFAULT_SCENE_LAMPS, SceneManager, lamp_candidates
 from .situation import SituationAgent
+from .smalltalk import SmallTalkAgent
 from .speech_sr import air_sentence
 from .spots import SpotsAgent
 from .tasks import Incident, IncidentManager, Task, TaskEngine
@@ -1566,6 +1567,17 @@ def _start_orchestrator(  # noqa: PLR0915
             overview.wants,
             overview.run,
             priority=25,
+        )
+    )
+    small_talk = SmallTalkAgent()
+    orch.register(
+        AgentSpec(
+            "smalltalk",
+            PermissionLevel.READ_ONLY,
+            "Greetings and the time of day, from the clock, without a model.",
+            small_talk.wants,
+            small_talk.run,
+            priority=3,
         )
     )
     tv_agent = TvAgent(hass)

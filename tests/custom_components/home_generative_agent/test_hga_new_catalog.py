@@ -1,3 +1,4 @@
+# ruff: noqa: S101, ANN202, PLC0415, D210, ANN
 """House catalog: rooms, names, colours and the commands built on them."""
 
 from __future__ import annotations
@@ -63,3 +64,81 @@ async def test_wants_only_real_commands(hass) -> None:
     agent = CatalogCommandAgent(hass, None, build(hass))  # type: ignore[arg-type]
     assert agent.wants("ugasi svetlo u hodniku")
     assert not agent.wants("koliko je sati")
+
+
+def _lamps(hass):
+    for eid, name, modes in (
+        ("light.lampa1", "Lampa1", ["brightness"]),
+        ("light.lampa2", "Lampa2", ["brightness"]),
+        ("light.lampa_3", "lampa 3", ["color_temp", "xy"]),
+    ):
+        hass.states.async_set(
+            eid, "on", {"friendly_name": name, "supported_color_modes": modes}
+        )
+    areas = [
+        {
+            "name": "Dnevna soba",
+            "entities": ["light.lampa1", "light.lampa2", "light.lampa_3"],
+        }
+    ]
+    return EntityCatalog(hass, lambda: areas)
+
+
+async def test_a_lamp_called_by_its_number_in_words(hass) -> None:
+    """ "Lampa tri" is lamp 3, not Lampa1 and Lampa2 by their first letters."""
+    cat = _lamps(hass)
+    for said in ("lampa tri u crvenom", "upali lampu tri da bude crvena"):
+        named, _ = cat.resolve(said)
+        assert [i.entity_id for i in named] == ["light.lampa_3"], said
+
+
+async def test_all_lamps_in_a_colour_and_the_ones_that_cannot(hass) -> None:
+    """ "Sve lampe u crveno" reaches every lamp; those without colour are named."""
+    from types import SimpleNamespace
+
+    cat = _lamps(hass)
+    calls = []
+
+    class Gw:
+        async def async_execute(self, _agent, call):
+            calls.append(call)
+            return SimpleNamespace(
+                ok=True, detail="", outcome=SimpleNamespace(value="x")
+            )
+
+    agent = CatalogCommandAgent(hass, Gw(), cat)  # type: ignore[arg-type]
+    assert agent.wants("sve lampe u crveno")
+    reply = await agent.run("sve lampe u crveno")
+    assert [c.entity_ids for c in calls] == [["light.lampa_3"]]
+    assert calls[0].data == {"hs_color": [0, 100]}
+    assert "Ne mogu to: Lampa1, Lampa2" in reply.text
+
+
+async def test_the_amplifier_volume_is_the_streamers(hass) -> None:
+    """The amplifier is a plug: its "volume" is the streamer's."""
+    from types import SimpleNamespace
+
+    hass.states.async_set("switch.pojacalo", "on", {"friendly_name": "Pojačalo"})
+    hass.states.async_set(
+        "media_player.cambrige_strimer", "idle", {"friendly_name": "Strimer"}
+    )
+    calls = []
+
+    class Gw:
+        async def async_execute(self, _agent, call):
+            calls.append(call)
+            return SimpleNamespace(
+                ok=True, detail="", outcome=SimpleNamespace(value="x")
+            )
+
+    cat = EntityCatalog(
+        hass, lambda: [{"name": "Dnevna soba", "entities": ["switch.pojacalo"]}]
+    )
+    agent = CatalogCommandAgent(hass, Gw(), cat)  # type: ignore[arg-type]
+    assert agent.wants("pojačaj pojačalo na šezdeset")
+    reply = await agent.run("pojačaj pojačalo na šezdeset")
+    assert reply.ok
+    assert calls[0].domain == "media_player"
+    assert calls[0].service == "volume_set"
+    assert calls[0].entity_ids == ["media_player.cambrige_strimer"]
+    assert calls[0].data == {"volume_level": 0.6}
