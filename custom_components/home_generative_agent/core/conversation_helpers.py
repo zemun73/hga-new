@@ -23,6 +23,17 @@ _ENTITY_ID_PATTERN = re.compile(r"^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$")
 _ENTITY_ID_TOKEN_PATTERN = re.compile(r"\b[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*\b")
 _ENTITY_ID_MATCH_SCORE_MIN = 0.6
 _ENTITY_ID_TOKEN_OVERLAP_WEIGHT = 0.2
+_AUTOMATION_BLOCK_KEYS = frozenset({"trigger", "action", "condition"})
+_AUTOMATION_TOP_LEVEL_KEYS = _AUTOMATION_BLOCK_KEYS | {
+    "alias",
+    "description",
+    "mode",
+    "max",
+    "max_exceeded",
+    "id",
+    "variables",
+    "trace",
+}
 
 
 class _IndentDumper(yaml.SafeDumper):
@@ -368,9 +379,12 @@ def _fix_automation_yaml_indentation(yaml_text: str) -> str:
     for line in lines:
         stripped = line.lstrip()
         indent = len(line) - len(stripped)
-        if indent == 0 and stripped.endswith(":"):
-            key = stripped[:-1]
-            in_block = key if key in {"trigger", "action", "condition"} else None
+        top_key = stripped.split(":", 1)[0] if ":" in stripped else None
+        if indent == 0 and top_key in _AUTOMATION_TOP_LEVEL_KEYS:
+            # A known top-level key ends the previous block; only a bare
+            # ``trigger:``/``action:``/``condition:`` opens a new one.
+            bare = stripped.endswith(":")
+            in_block = top_key if bare and top_key in _AUTOMATION_BLOCK_KEYS else None
             out.append(line)
             continue
         if in_block:
