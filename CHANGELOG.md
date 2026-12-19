@@ -79,6 +79,7 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Changed
 - Music: while a music player plays and the television is on, the television is muted; when the music has stopped for 5 seconds its sound comes back (only if we muted it and nobody touched it meanwhile), and the volume is checked after. What was muted is remembered across a restart, so the television is never left muted.
+- **The television is muted as soon as music is asked for.** The streamer needs about 40 seconds to wake up and load the first song, and the television was only muted once the player reported "playing", so for that time it stayed loud. Starting any of the music scripts ("pusti …") or a player entering "buffering" now mutes it at once, and the sound is not given back while the first song is still loading (up to 90 seconds).
 - "Laku noć": the audit log and `hga_night status` now say which sentence started the night mode and what was playing at the time, so a false start from the TV can be traced.
 - HGA NEW: spoken light commands ("pojačaj svetlo u kuhinji na 60 posto", "ugasi radno svetlo", "upali lampe", "ugasi svetlo slika") are done by the brain at once through the Tool Gateway, without a language model. A slow or failing model used to make them take minutes. Questions and any sentence that also names music, TV, scenes, climate or locks still go to the model.
 
