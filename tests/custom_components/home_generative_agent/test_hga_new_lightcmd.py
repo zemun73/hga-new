@@ -48,3 +48,149 @@ def test_targets() -> None:
     assert [g[0] for g in targets("ugasi radno svetlo u kuhinji")] == ["kitchen_work"]
     assert [g[0] for g in targets("pojačaj svetlo u kuhinji")] == ["kitchen"]
     assert [g[0] for g in targets("ugasi svetlo slika")] == ["picture"]
+
+
+# --- the agent that sends the commands -----------------------------------------
+
+from types import SimpleNamespace  # noqa: E402
+from typing import Any  # noqa: E402
+
+from custom_components.home_generative_agent.hga_new.lightcmd import (  # noqa: E402
+    LightCommandAgent,
+)
+
+_WORK_LAMP = "light.radno_svetlo_kuhinja"
+_KITCHEN_LAMPS = (
+    "light.wiz_rgbw_tunable_fa41fc",
+    "light.wiz_rgbw_tunable_fd57a4",
+    "light.wiz_rgbw_tunable_fa593e",
+    "light.wiz_rgbw_tunable_fd54fe",
+)
+
+
+class _States:
+    def __init__(self, states: dict[str, tuple[str, dict[str, Any]]]) -> None:
+        self._states = states
+
+    def get(self, eid: str) -> SimpleNamespace | None:
+        item = self._states.get(eid)
+        if item is None:
+            return None
+        return SimpleNamespace(state=item[0], attributes=item[1])
+
+
+class _Gateway:
+    def __init__(self, *, ok: bool = True, detail: str = "") -> None:
+        self.calls: list[Any] = []
+        self._ok = ok
+        self._detail = detail
+
+    async def async_execute(self, _agent: Any, call: Any) -> SimpleNamespace:
+        self.calls.append(call)
+        return SimpleNamespace(
+            ok=self._ok,
+            detail=self._detail,
+            outcome=SimpleNamespace(value="denied"),
+        )
+
+
+def _agent(
+    states: dict[str, tuple[str, dict[str, Any]]], gateway: _Gateway
+) -> LightCommandAgent:
+    hass = SimpleNamespace(states=_States(states))
+    return LightCommandAgent(hass, gateway)  # type: ignore[arg-type]
+
+
+def test_wants_matches_is_command() -> None:
+    """The agent takes exactly the sentences is_command accepts."""
+    agent = _agent({}, _Gateway())
+    assert agent.wants("ugasi radno svetlo u kuhinji")
+    assert not agent.wants("kakvo je svetlo u kuhinji")
+
+
+async def test_percent_command_sends_brightness() -> None:
+    """A named percent goes out as brightness_pct and is spoken back."""
+    gw = _Gateway()
+    agent = _agent({_WORK_LAMP: ("on", {"brightness": 255})}, gw)
+    reply = await agent.run("radno svetlo u kuhinji na 40 posto")
+    assert reply.ok
+    assert reply.text == "Radno svetlo u kuhinji: 40 posto."
+    assert gw.calls[0].data == {"brightness_pct": 40}
+
+
+async def test_off_command_turns_the_lamp_off() -> None:
+    """Ugasi turns the group off and says so."""
+    gw = _Gateway()
+    agent = _agent({_WORK_LAMP: ("on", {})}, gw)
+    reply = await agent.run("ugasi radno svetlo u kuhinji")
+    assert reply.text == "Radno svetlo u kuhinji: ugašeno."
+    assert gw.calls[0].data == {}
+
+
+async def test_zero_percent_means_off() -> None:
+    """0 posto is the same as off, never a 1 percent glow."""
+    gw = _Gateway()
+    agent = _agent({_WORK_LAMP: ("on", {})}, gw)
+    reply = await agent.run("radno svetlo u kuhinji na 0 posto")
+    assert "ugašeno" in reply.text
+
+
+async def test_picture_light_cannot_dim() -> None:
+    """The picture light has no dimming: a percent is just "on"."""
+    gw = _Gateway()
+    agent = _agent({"light.svetlo_slika": ("off", {})}, gw)
+    reply = await agent.run("upali svetlo slika")
+    assert reply.text == "Svetlo slika: upaljeno."
+    assert gw.calls[0].data == {}
+
+
+async def test_brighter_steps_up_from_the_current_level() -> None:
+    """Pojačaj adds a step to the mean brightness of the lamps that are on."""
+    gw = _Gateway()
+    states = {lamp: ("on", {"brightness": 128}) for lamp in _KITCHEN_LAMPS}
+    states[_KITCHEN_LAMPS[0]] = ("off", {})
+    agent = _agent(states, gw)
+    reply = await agent.run("pojačaj svetlo u kuhinji")
+    assert reply.text == "Svetlo u kuhinji: 70 posto."
+    assert gw.calls[0].data == {"brightness_pct": 70}
+
+
+async def test_dimmer_never_goes_below_minimum() -> None:
+    """Smanji from a dim level stops at 1 percent, not 0."""
+    gw = _Gateway()
+    agent = _agent({_WORK_LAMP: ("on", {"brightness": 5})}, gw)
+    reply = await agent.run("smanji radno svetlo u kuhinji")
+    assert gw.calls[0].data == {"brightness_pct": 1}
+    assert reply.ok
+
+
+async def test_max_and_min_words() -> None:
+    """Maksimum is 100 and minimum is 10."""
+    gw = _Gateway()
+    agent = _agent({_WORK_LAMP: ("on", {})}, gw)
+    await agent.run("radno svetlo u kuhinji maksimalno")
+    await agent.run("radno svetlo u kuhinji minimalno")
+    assert [c.data for c in gw.calls] == [
+        {"brightness_pct": 100},
+        {"brightness_pct": 10},
+    ]
+
+
+async def test_unreachable_lamp_is_reported_without_a_call() -> None:
+    """An unavailable lamp is named, and nothing is sent."""
+    gw = _Gateway()
+    agent = _agent({_WORK_LAMP: ("unavailable", {})}, gw)
+    reply = await agent.run("ugasi radno svetlo u kuhinji")
+    assert not reply.ok
+    assert reply.text == "Nije prošlo. Radno svetlo u kuhinji: ne javlja se."
+    assert gw.calls == []
+
+
+async def test_refused_call_is_reported() -> None:
+    """A gateway refusal is spoken, with its reason."""
+    gw = _Gateway(ok=False, detail="budget")
+    agent = _agent({_WORK_LAMP: ("on", {})}, gw)
+    reply = await agent.run("ugasi radno svetlo u kuhinji")
+    assert not reply.ok
+    assert "nije prošlo (budget)" in reply.text
+    assert reply.data["failed"]
