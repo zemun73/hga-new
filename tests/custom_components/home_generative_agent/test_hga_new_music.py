@@ -1405,3 +1405,18 @@ def test_tv_volume_request() -> None:
     assert tv_volume_request("pojacaj") is None
     assert tv_volume_request("pusti muziku na tv") is None
     assert tv_volume_request("pojacaj lampe") is None
+
+
+def test_tv_sound_request() -> None:
+    """ "Pusti televizor" hands the sound to the television; music asks do not."""
+    from custom_components.home_generative_agent.hga_new.music.agent import (
+        tv_sound_request,
+    )
+
+    assert tv_sound_request("pusti televizor")
+    assert tv_sound_request("pusti ton na tv")
+    assert tv_sound_request("prebaci na televizor")
+    assert not tv_sound_request("pusti muziku na tv")
+    assert not tv_sound_request("pusti netflix na televizoru")
+    assert not tv_sound_request("da li je televizor upaljen")
+    assert not tv_sound_request("pojacaj televizor")

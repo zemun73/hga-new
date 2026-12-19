@@ -45,6 +45,7 @@ _PAUSE = re.compile(r"\b(pauza|pauziraj|pauziran\w*|zastani|stani|stop)\b")
 _RESUME = re.compile(
     r"\b(nastavi|nastavljam|nastavljamo|nastavite|pusti|pustam|play|plej|dalje)\b"
 )
+_FILM_WORD = re.compile(r"\b(film\w*|serij\w*|utakmic\w*)\b")
 _BARE_PLAY = re.compile(r"\b(play|plej)\b")
 _NOT_FILM = re.compile(r"\b(muzik\w*|pesm\w*|radio|album\w*|netflix|youtube)\b")
 _QUESTION = re.compile(r"\b(da li|dal|jel|je li|koliko|zasto|sta|zar|ima li)\b")
@@ -100,6 +101,8 @@ class TvSceneAgent:
         tv = find_tv(self._hass)
         if tv is None or tv.state != "on":
             return False  # the set is off: "pusti ..." is something else
+        if "playing" in self._music_states() and not _FILM_WORD.search(t):
+            return False  # "pusti televizor" over music: the sound moves, no scene
         if _THING.search(t):
             return True
         # a bare "play" belongs to the music when it plays or waits paused

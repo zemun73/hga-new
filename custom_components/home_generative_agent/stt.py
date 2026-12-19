@@ -190,6 +190,38 @@ def _supports_translations(model_name: Any, provider_type: str) -> bool:
     return model_name == "whisper-1"
 
 
+def _letters(text: str) -> str:
+    """Return the letters of ``text`` in Latin, lower case, with nothing else."""
+    from .hga_new.memory.semantic import fold  # noqa: PLC0415
+    from .hga_new.night_rules import CYRILLIC  # noqa: PLC0415
+
+    return "".join(ch for ch in fold(text.lower().translate(CYRILLIC)) if ch.isalpha())
+
+
+def _echoes_prompt(text: str, prompt: Any) -> bool:
+    """
+    Return whether the transcript is the prompt read back, not speech.
+
+    Whisper-style models answer a silent or unclear clip with the prompt they
+    were given. That sentence then reached the assistant as if it had been
+    said, and was answered ("Done") or sent to a language model.
+    """
+    if not prompt or not isinstance(prompt, str):
+        return False
+    heard, given = _letters(text), _letters(prompt)
+    if len(heard) < 12 or len(given) < 12:  # noqa: PLR2004
+        return False
+    return heard in given or heard.startswith(given[:30])
+
+
+def _without_prompt_echo(text: str | None, prompt: Any) -> str | None:
+    """Return ``text``, or None when it is the prompt read back (no speech)."""
+    if text and _echoes_prompt(text, prompt):
+        LOGGER.info("STT returned its own prompt; ignored")
+        return None
+    return text
+
+
 def _extract_text_response(response: Any) -> str | None:
     """Extract text from OpenAI STT responses."""
     if isinstance(response, str):
@@ -484,7 +516,9 @@ class HGASttEntity(SpeechToTextEntity):
         except Exception:
             LOGGER.exception("Unexpected error during STT processing")
         else:
-            text = _extract_text_response(response)
+            text = _without_prompt_echo(
+                _extract_text_response(response), model_data.get(CONF_STT_PROMPT)
+            )
             if not text:
                 LOGGER.warning(
                     "STT response missing text for %s (format=%s)",
