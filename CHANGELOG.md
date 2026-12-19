@@ -9,6 +9,9 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- **The bedside lamp is a light now.** Home Assistant shows it as `light.spavaca_soba_lampa_krevet_socket` (a switch-as-light over the Tuya plug), so the voice assistant finds it like every other light. "Laku noć" switches it on through the light, not through the hidden switch.
+- **The 24 °C rule no longer depends on who started the climate.** At 24 °C or more the climate is switched off even when the unit is held by someone else, and, because an IR remote gives no feedback and Home Assistant may only assume "off", the "off" is sent again every 15 minutes while the room stays at 24 °C or more. Before, the rule ran only when HGA held the unit and Home Assistant showed it as on, so a unit started with the real remote could keep heating past 24 °C.
+
 - **"Pojačaj televizor" by voice is a hard rule.** A model answered "pojačao sam" without doing it, and the television stayed muted because HGA mutes it while the music plays. Now "pojačaj/smanji televizor (tv)" (five points a step) and "stavi televizor na N" are handled in the music agent: it pauses the music so the television can be heard, lifts the mute the music put on, sets the volume through the Tool Gateway, reads it back and reports only the volume the television really has. If no television is on it says so.
 
 - **"Pojačaj televizor" no longer turns up the streamer.** While music played, the music assistant took any bare "pojačaj" for the music volume unless the sentence named lights, climate and the like. The house words now also include television (televizor, TV), fans and blinds, so such a sentence goes on to the normal assistant.

@@ -5,8 +5,8 @@ It switches the living room and kitchen lights off, lights the bedside lamp
 and keeps the kitchen in a soft night mode until 07:00.
 
 * living room and kitchen lights go off (only the lights that are on);
-* the bedside lamp (``switch.svetlo_lampa``) goes on and stays on: nothing here
-  ever switches it off again;
+* the bedside lamp (``light.spavaca_soba_lampa_krevet_socket``) goes on and stays
+  on: nothing here ever switches it off again;
 * the kitchen night mode (see ``environment/kitchen.py``) takes the kitchen
   over until 07:00: ten percent when somebody walks in, off after two minutes
   without presence. At 07:00 the mode ends by itself and the normal kitchen
@@ -62,7 +62,9 @@ STORAGE_VERSION = 1
 NIGHT_AGENT = AgentIdentity("night", PermissionLevel.CONTROLLED_EXECUTION)
 END_AT = time(7, 0)
 
-BEDSIDE_LAMP = "switch.svetlo_lampa"  # "Lampa pored kreveta", Spavaća soba
+BEDSIDE_LAMP = (
+    "light.spavaca_soba_lampa_krevet_socket"  # "Lampa pored kreveta", Spavaća soba
+)
 LIVING_ROOM_LIGHTS = (
     "light.lampa1",
     "light.lampa2",
@@ -471,7 +473,7 @@ class NightMode:
             if self._hass.states.get(BEDSIDE_LAMP).state == "on":  # type: ignore[union-attr]
                 res.already.append(BEDSIDE_LAMP)
             else:
-                await self._send(NIGHT_AGENT, "switch", "turn_on", lamp, res)
+                await self._send(NIGHT_AGENT, "light", "turn_on", lamp, res)
         await self._media_off(res)
         blocked = res.attempted > 0 and not res.done
         if blocked and not was_on:

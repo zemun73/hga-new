@@ -448,7 +448,7 @@ async def test_the_service_reports_and_ends_the_mode(
 
 
 def test_the_entity_ids_are_the_ones_found_in_this_home() -> None:
-    assert BEDSIDE_LAMP == "switch.svetlo_lampa"
+    assert BEDSIDE_LAMP == "light.spavaca_soba_lampa_krevet_socket"
     assert set(DEFAULT_BULBS) <= set(KITCHEN_LIGHTS)
     assert "light.radno_svetlo_kuhinja" in KITCHEN_LIGHTS
     assert "light.hodnik_svetlo" not in {*KITCHEN_LIGHTS, *LIVING_ROOM_LIGHTS}
