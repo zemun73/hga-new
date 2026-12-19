@@ -193,6 +193,7 @@ class NightMode:
         self.state: dict[str, Any] = {}
         self.last: dict[str, Any] | None = None
         self._heard: list[tuple[str, str]] = []
+        self._said = ""  # the sentence that is being handled right now
 
     # -- state ---------------------------------------------------------------
 
@@ -248,6 +249,7 @@ class NightMode:
         "Laku noć" was not recognised.
         """
         text = text.strip()[:120]
+        self._said = text
         if text and (not self._heard or self._heard[-1][1] != text):
             stamp = dt_util.now().strftime("%H:%M:%S")
             self._heard.append((stamp, text))
@@ -480,13 +482,25 @@ class NightMode:
             self.state = {}  # nothing could be done: do not claim a night mode
             self._save()
         elif not was_on:
+            playing = sorted(
+                s.entity_id
+                for s in self._hass.states.async_all("media_player")
+                if s.state in _PLAYING
+            )
+            LOGGER.info("Laku noć started by %r (playing: %s)", self._said, playing)
             self._rt.audit.record(
                 "night_started",
+                heard=self._said,
+                playing=playing,
                 until=res.until,
                 done=sorted(res.done),
                 failed=res.failed,
             )
-        self.last = {"at": now.isoformat(), **res.as_dict()}
+        self.last = {
+            "at": now.isoformat(),
+            "heard": self._said,
+            **res.as_dict(),
+        }
         self._rt.notify()
         return not blocked, self._say(res, blocked), res
 
