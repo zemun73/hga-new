@@ -65,6 +65,12 @@ GROUPS: tuple[tuple[str, str, tuple[str, ...], bool], ...] = (
 _KITCHEN = re.compile(r"\bkuhinj\w*")
 _WORK = re.compile(r"\bradn\w*")
 _LIVING = re.compile(r"\b(lamp\w*|dnevn\w*)\b")
+_LIVING_NAMED = re.compile(r"\bdnevn\w*")
+# another room or fixture: "lampu pored kreveta" is not the living-room lamps
+_ELSEWHERE = re.compile(
+    r"\b(spavac\w*|krevet\w*|kupatil\w*|hodnik\w*|terasa|terasi|balkon\w*|"
+    r"detinj\w*|kancelarij\w*|podrum\w*|garaz\w*|dvoris\w*|wc|toalet\w*)\b"
+)
 _PICTURE = re.compile(r"\bsvetl\w*\s+slik\w*|\bslik[aeiu]\b")
 _LIGHT = re.compile(r"\b(svetl\w*|lamp\w*|osvetlj\w*|rasvet\w*)\b")
 _QUESTION = re.compile(
@@ -150,11 +156,13 @@ def targets(text: str) -> list[tuple[str, str, tuple[str, ...], bool]]:
     found = []
     work = bool(_WORK.search(t)) and bool(_KITCHEN.search(t) or "svetl" in t)
     kitchen = bool(_KITCHEN.search(t))
+    # another room is named and the living room is not: the house catalog does it
+    away = bool(_ELSEWHERE.search(t)) and not _LIVING_NAMED.search(t)
     for key, label, eids, dim in GROUPS:
         if (
             (key == "kitchen_work" and (work and (kitchen or _WORK.search(t))))
             or (key == "kitchen" and kitchen and not work)
-            or (key == "living" and _LIVING.search(t) and not kitchen)
+            or (key == "living" and _LIVING.search(t) and not kitchen and not away)
             or (key == "picture" and _PICTURE.search(t))
         ):
             found.append((key, label, eids, dim))
