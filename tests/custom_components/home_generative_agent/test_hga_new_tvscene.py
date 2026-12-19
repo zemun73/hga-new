@@ -211,3 +211,20 @@ async def test_pause_without_a_memory_uses_the_usual_evening(hass) -> None:
         ["light.wiz_rgbw_tunable_fa41fc"],
         {"brightness_pct": 30, "color_temp_kelvin": 3200},
     ) in gateway.calls
+
+
+async def test_pusti_televizor_over_music_moves_the_sound_only(hass) -> None:
+    """While music plays, "pusti televizor" is the music agent's (pause), no scene."""
+    _lights(hass)
+    hass.states.async_set("media_player.tv", "on", {"device_class": "tv"})
+    state = {"music": {"playing"}}
+
+    async def stop():
+        return None
+
+    agent = TvSceneAgent(hass, _Gateway(), stop, music_states=lambda: state["music"])
+    assert not agent.wants("pusti televizor")
+    assert not agent.wants("pusti ton na tv")
+    assert agent.wants("pusti film")  # a film word still starts the scene
+    state["music"] = set()
+    assert agent.wants("pusti televizor")  # no music: the film goes on
