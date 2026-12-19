@@ -18,6 +18,8 @@ from custom_components.home_generative_agent.hga_new.heard import (
         ("upalli lampu", "upali lampu"),
         ("pojasaj televizor", "pojacaj televizor"),
         ("smanjii klimu", "smanji klimu"),
+        ("Usteknaj televizor.", "utisaj televizor"),
+        ("Ustani Netflix", "pusti netflix"),
     ],
 )
 def test_slips_are_repaired(heard: str, meant: str) -> None:
@@ -66,3 +68,22 @@ def test_a_pair_is_learned_after_enough_successes() -> None:
     again.load(fixer.dump())
     assert again.learned[word] == "pusti"
     assert saved
+
+
+def test_a_transcript_that_is_the_prompt_is_not_speech() -> None:
+    """A silent clip comes back as the STT prompt; it must never be a command."""
+    from custom_components.home_generative_agent.stt import _echoes_prompt
+
+    prompt = (
+        "Korisnik pametne kuće govori srpskim jezikom i izdaje kratke komande. "
+        "Primeri: laku noć, dobro jutro, upali svetlo, ugasi svetlo, lampa."
+    )
+    assert _echoes_prompt(prompt, prompt)
+    assert _echoes_prompt(
+        "Корисник паметне куће говори српским језиком и издаје кратке команде.",
+        prompt,
+    )
+    assert _echoes_prompt("Korisnik pametne kuće govori srpskim jezikom", prompt)
+    assert not _echoes_prompt("Pusti televizor.", prompt)
+    assert not _echoes_prompt("Laku noć.", prompt)
+    assert not _echoes_prompt("Korisnik pametne kuće govori srpskim jezikom", None)

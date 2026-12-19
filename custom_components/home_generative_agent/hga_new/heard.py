@@ -52,7 +52,6 @@ VERBS = (
 # Slips the Echo Show makes again and again; the first words of the list
 # are the verb it should have been.
 SEED: dict[str, str] = {
-    "ustiti": "pusti",
     "ustit": "pusti",
     "pustu": "pusti",
     "pusi": "pusti",
@@ -66,11 +65,17 @@ SEED: dict[str, str] = {
     "pojasaj": "pojacaj",
     "smanjii": "smanji",
     "pauzira": "pauziraj",
+    # heard on the Echo Show on 2026-12-19
+    "usteknaj": "utisaj",
+    "ustedi": "utisaj",
+    "ustani": "pusti",
+    "ustiti": "pusti",
 }
 
 _DEVICE = re.compile(
     r"^(televizor\w*|tv|tvu|lamp\w*|svetl\w*|klim\w*|muzik\w*|strimer\w*|"
-    r"ventilator\w*|precistac\w*|ovlazivac\w*|pojacal\w*|zvuk\w*|ton|tona)$"
+    r"ventilator\w*|precistac\w*|ovlazivac\w*|pojacal\w*|zvuk\w*|ton|tona|"
+    r"netflix|youtube|jutjub\w*)$"
 )
 # Never guessed at: locks, alarm, cameras, covers, doors.
 _PROTECTED = re.compile(
