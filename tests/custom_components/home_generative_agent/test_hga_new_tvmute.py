@@ -82,3 +82,86 @@ async def test_a_restored_tv_is_remembered_across_a_restart(
     await m.async_restore()
     assert not m.muted
     assert gw.async_execute.await_args.args[1].data == {"is_volume_muted": False}
+
+
+# --- mute as soon as the music is asked for ------------------------------------
+
+
+def _event(eid: str, old: str | None, new: str) -> MagicMock:
+    ev = MagicMock()
+    ev.data = {
+        "entity_id": eid,
+        "old_state": None if old is None else SimpleNamespace(state=old),
+        "new_state": SimpleNamespace(state=new),
+    }
+    return ev
+
+
+def _wired(*, playing: bool = False) -> tuple[TvMuter, MagicMock]:
+    m, _gw, _st = _make()
+    m._hass.async_create_task = MagicMock(side_effect=lambda c: c.close())
+    m._adapter.players.return_value = [
+        SimpleNamespace(entity_id="media_player.strimer", playing=playing)
+    ]
+    return m, m._hass.async_create_task
+
+
+def test_a_music_script_starting_mutes_the_tv() -> None:
+    """The streamer needs ~40 s to wake up: mute when the script starts."""
+    m, spawn = _wired()
+    m._changed(_event("script.pusti_iz_biblioteke", "off", "on"))
+    spawn.assert_called_once()
+    assert m._starting_until > 0
+
+
+def test_a_music_script_finishing_does_not_mute() -> None:
+    """Only the start counts, not the script going back to off."""
+    m, spawn = _wired()
+    m._changed(_event("script.pusti_zanr", "on", "off"))
+    spawn.assert_not_called()
+
+
+def test_other_scripts_are_ignored() -> None:
+    """A script that does not start music leaves the television alone."""
+    m, spawn = _wired()
+    m._changed(_event("script.ugasi_muziku", "off", "on"))
+    spawn.assert_not_called()
+
+
+def test_buffering_counts_as_music_starting() -> None:
+    """A player that starts buffering is about to play."""
+    m, spawn = _wired()
+    m._changed(_event("media_player.strimer", "idle", "buffering"))
+    spawn.assert_called_once()
+
+
+def test_buffering_then_playing_mutes_once() -> None:
+    """The step from buffering to playing is not a second start."""
+    m, spawn = _wired()
+    m._changed(_event("media_player.strimer", "buffering", "playing"))
+    spawn.assert_not_called()
+
+
+def test_a_waking_streamer_is_not_taken_for_silence() -> None:
+    """While a music script waits for the first sound the sound is not given back."""
+    m, spawn = _wired()
+    m.muted[TV] = mod.Muted(0.3)
+    m._changed(_event("script.pusti_muziku", "off", "on"))
+    spawn.reset_mock()
+    for _ in range(5):
+        m._tick(None)
+    spawn.assert_not_called()
+    assert m.muted
+
+
+def test_silence_after_the_grace_gives_the_sound_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """If the music never starts, the television is not left muted for good."""
+    m, spawn = _wired()
+    m.muted[TV] = mod.Muted(0.3)
+    m._starting_until = 0.0
+    m._quiet_since = -100.0
+    monkeypatch.setattr(mod.time, "monotonic", lambda: 100.0)
+    m._tick(None)
+    spawn.assert_called_once()

@@ -45,6 +45,22 @@ STORAGE_KEY = "home_generative_agent.hga_new.tv_mute"
 STORAGE_VERSION = 1
 VOLUME_TOLERANCE = 0.015
 _TV_ON = "on"  # the working set; the idle duplicates in Home Assistant are left alone
+# The scripts that start music. The streamer needs about 40 seconds to wake up
+# and load the first song, so the television is muted when one of these starts,
+# not only when the player finally reports "playing".
+MUSIC_SCRIPTS = frozenset(
+    {
+        "script.pusti_muziku",
+        "script.pusti_izvodjaca",
+        "script.pusti_album",
+        "script.pusti_slicno",
+        "script.pusti_iz_biblioteke",
+        "script.pusti_zanr",
+        "script.pusti_plejlistu",
+    }
+)
+START_GRACE_S = 90.0  # how long a started script may take to reach the first sound
+_STARTING = ("playing", "buffering")
 
 
 @dataclass(slots=True)
@@ -73,6 +89,7 @@ class TvMuter:
         self._unsub: Callable[[], None] | None = None
         self._tick_unsub: Callable[[], None] | None = None
         self._quiet_since: float | None = None  # no music since (monotonic)
+        self._starting_until = 0.0  # a music script started: wait for the sound
         self._store: Store = Store(hass, STORAGE_VERSION, STORAGE_KEY)
         self._lock = asyncio.Lock()
 
@@ -125,16 +142,23 @@ class TvMuter:
     @callback
     def _changed(self, event: Event) -> None:
         eid = str(event.data.get("entity_id", ""))
-        if not eid.startswith("media_player."):
-            return
         new = event.data.get("new_state")
         old = event.data.get("old_state")
         if new is None or (old is not None and old.state == new.state):
             return  # only a real change of state, not an attribute update
-        if new.state != "playing" or (old is not None and old.state == "playing"):
+        if eid in MUSIC_SCRIPTS:
+            if new.state == "on":
+                self._starting_until = time.monotonic() + START_GRACE_S
+                self._quiet_since = None
+                self._hass.async_create_task(self.async_mute())
+            return
+        if not eid.startswith("media_player."):
+            return
+        if new.state not in _STARTING or (old is not None and old.state in _STARTING):
             return
         if eid not in {p.entity_id for p in self._adapter.players()}:
             return
+        self._starting_until = 0.0
         self._quiet_since = None
         self._hass.async_create_task(self.async_mute())
 
@@ -148,6 +172,9 @@ class TvMuter:
             self._quiet_since = None
             return
         now = time.monotonic()
+        if now < self._starting_until:
+            self._quiet_since = None  # a music script is still waking the streamer
+            return
         if self._quiet_since is None:
             self._quiet_since = now
         elif now - self._quiet_since >= BACK_AFTER_S:
