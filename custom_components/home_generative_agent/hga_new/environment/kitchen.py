@@ -108,6 +108,7 @@ class KitchenPolicy:
     ambient: Look = Look(30, 2700)  # dark and nobody there, and after leaving
     active: Look = Look(60, 5600)  # somebody is in the kitchen
     away: Look = Look(30, 2700)  # the soft level after leaving
+    mood_absent_s: float = 60.0  # during a mood: nobody this long, back to its scene
     tv: Look = Look(10, 2700)  # "gledam televizor": warm and low, in and out
     tv_max_s: float = 21600.0  # the television mode ends by itself after 6 hours
     tv_grace_s: float = 600.0  # the set may still be starting when the mode begins
@@ -429,6 +430,8 @@ class KitchenLightEngine:
         self._acted_at: float | None = None
         self._manual_at: float | None = None
         self._scene_until: float | None = None
+        self._mood_scene: dict[str, Any] | None = None  # what the mood set here
+        self._mood_shown: str | None = None  # "scene" or "bright": what is lit now
         self._manual_off_at: float | None = None
         self._brain_on_at: float | None = None
         self._tv_since: float | None = None
@@ -484,9 +487,24 @@ class KitchenLightEngine:
         """Keep the usual rules away while a scene (Christmas) holds the bulbs."""
         self._scene_until = self._wall() + seconds
 
+    def set_mood_scene(self, scene: dict[str, Any]) -> None:
+        """
+        Follow the kitchen's presence inside a mood.
+
+        ``scene`` is what the mood set on the bulbs (``{"on": bool, "data": {...}}``).
+        Somebody in the kitchen gets the bright look (60 %, 5600 K); when the room
+        has been empty for a minute the mood's own scene comes back. It lasts as
+        long as the scene hold does.
+        """
+        self._mood_scene = scene
+        self._mood_shown = "scene"  # the mood has just put it there
+        self._hass.async_create_task(self.async_evaluate())
+
     def release_scene(self) -> None:
         """End the scene hold: the kitchen goes back to its usual rules."""
         self._scene_until = None
+        self._mood_scene = None
+        self._mood_shown = None
         self._hass.async_create_task(self.async_evaluate())
 
     def _scene_active(self) -> bool:
@@ -495,6 +513,8 @@ class KitchenLightEngine:
             return False
         if self._wall() > until:
             self._scene_until = None
+            self._mood_scene = None
+            self._mood_shown = None
             return False
         return True
 
@@ -752,6 +772,8 @@ class KitchenLightEngine:
             self._absent_since = now  # first look: count from here
         if present:
             self._absent_since = None
+        if self._mood_scene is not None and self._scene_active():
+            return await self._follow_mood(present=present, act=act)
         on, pct, available = self._group_state()
         wall = self._wall()
         learned = self._learned()
@@ -837,6 +859,79 @@ class KitchenLightEngine:
         )
         if plan.action != "none" and act:
             await self._act(plan, ctx, d, now)
+        self._remember(d)
+        return d
+
+    async def _follow_mood(self, *, present: bool | None, act: bool) -> KitchenDecision:
+        """Inside a mood: bright while somebody is here, the mood's scene when not."""
+        scene = self._mood_scene or {}
+        now = self._clock()
+        want: str | None = None
+        if present:
+            want = "bright"
+        elif (
+            present is False
+            and self._absent_since is not None
+            and now - self._absent_since >= self.policy.mood_absent_s
+        ):
+            want = "scene"
+        on, pct, _ = self._group_state()
+        guards = [g for g in self.guards if self._state(g) == "on"]
+        d = KitchenDecision(
+            action="none",
+            reasons=["atmosfera je upaljena, kuhinja prati prisustvo"],
+            present=present,
+            lux=_num(self._state(self.lux_sensor)),
+            lights_on=on,
+            brightness_pct=pct,
+            owned=self._owned(),
+            band=band(dt_util.now().time(), self.policy),
+            bulbs=self._bulb_info(),
+        )
+        if want is None or want == self._mood_shown or guards or not act:
+            self._remember(d)
+            return d
+        targets = [b for b in self.bulbs if self._state(b) in ("on", "off")]
+        last = self._last_action.get("mood_" + want)
+        if not targets or (last is not None and now - last < _MIN_ACTION_GAP_S):
+            self._remember(d)
+            return d
+        self._last_action["mood_" + want] = now
+        self._acted_at = self._wall()
+        look = self.policy.active
+        if want == "bright":
+            service = "turn_on"
+            data: dict[str, Any] = {
+                "brightness_pct": look.brightness,
+                "color_temp_kelvin": look.kelvin,
+                "transition": 2,
+            }
+            why = f"atmosfera: neko je u kuhinji, {look.brightness}% / {look.kelvin} K"
+        else:
+            service = "turn_on" if scene.get("on", True) else "turn_off"
+            data = (
+                {**scene.get("data", {}), "transition": 2}
+                if service == "turn_on"
+                else {}
+            )
+            why = "atmosfera: niko u kuhinji, vraćam scenu atmosfere"
+        res = await self._gw.async_execute(
+            AGENT,
+            ToolCall(
+                "light",
+                service,
+                list(targets),
+                data=data,
+                task_id=new_task_id(),
+                reason=why,
+                budget_pool=BUDGET_POOL,
+            ),
+        )
+        d.action = "mood_" + want
+        d.reasons = [why]
+        d.results = dict.fromkeys(targets, res.outcome.value)
+        if res.outcome in (ExecutionOutcome.VERIFIED, ExecutionOutcome.EXECUTED):
+            self._mood_shown = want
         self._remember(d)
         return d
 
