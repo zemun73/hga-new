@@ -79,6 +79,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Changed
 
+- **Atmospheres are quicker and the living-room lamps stay warm white.** The wait for the AI's plan is 15 s instead of 40 s, so when the model is slow the standard version is ready in about 40 s instead of about 80 s. In the standard version only kitchen lamps get the mood's colours; every other lamp gets the mood's soft white (a warm hue when the lamp has no white tone). Before, a colour lamp such as lampa 3 came out orange.
+
 - **The kitchen follows you during an atmosphere.** While a mood is on ("napravi atmosferu"), the kitchen bulbs go to 60 % / 5600 K as soon as somebody is in the kitchen, and back to what the mood set there once the room has been empty for a minute. Before, the kitchen stayed on the mood's colours whether or not anybody was there. "Kraj atmosfere" hands it back to the usual kitchen rules.
 
 - **Spoken light commands may use 100 actions an hour, not 20.** One mood (a "napravi atmosferu" sentence) sends a command to every lamp, about seven, so three moods used the whole hour and the next one was refused with "budget of 20/h used". The cap (`voice-light` pool in `hga_new/lightcmd.py`) stays as a guard against a runaway loop but now allows about fourteen moods an hour.
