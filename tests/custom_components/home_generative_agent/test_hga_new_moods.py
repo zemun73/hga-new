@@ -8,6 +8,7 @@ from custom_components.home_generative_agent.hga_new.moodplan import (
     parse_plan,
 )
 from custom_components.home_generative_agent.hga_new.moods import (
+    MODEL_TIMEOUT_S,
     MOODS,
     Lamp,
     asks_for_mood,
@@ -339,3 +340,28 @@ async def test_a_kitchen_the_mood_left_alone_keeps_its_own_look_as_the_scene() -
     }
     assert agent._scene_of("light.missing") is None
     assert seen == []
+
+
+def test_only_kitchen_lamps_get_colours_the_rest_get_a_warm_white() -> None:
+    """A colour lamp outside the kitchen is warm white, with or without a white tone."""
+    relax = mood_of("opuštanje uz svetlo")
+    lamps = [
+        lamp("light.k1", "Kuhinja", "Kuhinja 1", {"hs", "color_temp"}),
+        lamp("light.l3", "Dnevna soba", "Lampa3", {"xy", "color_temp"}),
+        lamp("light.l4", "Dnevna soba", "Lampa4", {"hs"}),
+    ]
+    steps = {s.entity_id: s for s in build_plan(lamps, relax)}
+    assert "hs_color" in steps["light.k1"].data
+    assert steps["light.l3"].data == {
+        "brightness_pct": relax.warm_pct,
+        "color_temp_kelvin": relax.warm_kelvin,
+    }
+    assert steps["light.l4"].data == {
+        "brightness_pct": relax.warm_pct,
+        "hs_color": [30.0, 45.0],
+    }
+
+
+def test_the_model_gets_a_short_wait() -> None:
+    """A slow model must not keep the house waiting for more than 15 seconds."""
+    assert MODEL_TIMEOUT_S == 15.0

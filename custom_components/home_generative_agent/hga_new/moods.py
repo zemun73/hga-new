@@ -5,8 +5,8 @@ The house dresses itself for a mood, without a model and without any lamp
 named in the code. The brain reads every light of the house from the house
 catalog (room, name, what the lamp can do) and decides by itself:
 
-- a lamp that can show colours gets the mood's colours in turn;
-- a lamp that only dims (or has a white tone) gets the mood's soft white;
+- a kitchen lamp that can show colours gets the mood's colours in turn;
+- every other lamp that dims (or has a white tone) gets the mood's soft white;
 - a lamp that only switches on and off is switched on when its room already has
   dimmable lamps (the picture light next to the living room lamps), and left
   alone when it is alone in its room (the hallway);
@@ -110,13 +110,14 @@ MOODS: tuple[Mood, ...] = (
         "pusti opustajucu muziku",
     ),
 )
-MODEL_TIMEOUT_S = 40.0
+MODEL_TIMEOUT_S = 15.0
 HOLD_S = 6 * 3600
 SNAPSHOT_MAX_S = 12 * 3600
 _BAD = {"unknown", "unavailable", "none", ""}
 _COLOR_MODES = {"hs", "xy", "rgb", "rgbw", "rgbww"}
 _SCENE_KEYS = ("brightness_pct", "hs_color", "color_temp_kelvin")
 _PLAIN_OFF = re.compile(r"glavn|radn")
+_KITCHEN_AREA = re.compile(r"kuhinj")
 
 _THING = re.compile(
     r"\b(atmosfer\w*|raspolozenj\w*|ugodjaj\w*|ugadjaj\w*|scen\w*|dekoracij\w*|"
@@ -188,7 +189,7 @@ def build_plan(lamps: list[Lamp], mood: Mood) -> list[Step]:
                 steps.append(
                     Step(lamp.entity_id, "turn_off", {}, f"{lamp.name} ugašeno")
                 )
-        elif lamp.colour:
+        elif lamp.colour and _KITCHEN_AREA.search(fold(lamp.area)):
             label, hue, sat = mood.palette[turn % len(mood.palette)]
             turn += 1
             steps.append(
@@ -203,6 +204,8 @@ def build_plan(lamps: list[Lamp], mood: Mood) -> list[Step]:
             data: dict[str, Any] = {"brightness_pct": mood.warm_pct}
             if lamp.modes & {"color_temp"}:
                 data["color_temp_kelvin"] = mood.warm_kelvin
+            elif lamp.colour:  # a colour lamp with no white tone: a warm hue
+                data["hs_color"] = [30.0, 45.0]
             steps.append(Step(lamp.entity_id, "turn_on", data, f"{lamp.name} toplo"))
         elif lamp.area in rooms:
             steps.append(Step(lamp.entity_id, "turn_on", {}, f"{lamp.name} upaljeno"))
