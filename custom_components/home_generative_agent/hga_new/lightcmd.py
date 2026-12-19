@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 AGENT = AgentIdentity("iceman", PermissionLevel.CONTROLLED_EXECUTION)
 BUDGET_POOL = "voice-light"
-BUDGET_POOL_LIMIT = 20
+BUDGET_POOL_LIMIT = 100
 STEP = 20  # "pojačaj" / "smanji" without a number, in percent
 MIN_ON = 1
 _BAD = {"unknown", "unavailable", "none", ""}

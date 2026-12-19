@@ -78,6 +78,8 @@ their own. See [RELEASING.md](RELEASING.md).
   switched off. What ICEMAN sends to a free provider goes to it, and its free tier may keep it.
 
 ### Changed
+
+- **Spoken light commands may use 100 actions an hour, not 20.** One mood (a "napravi atmosferu" sentence) sends a command to every lamp, about seven, so three moods used the whole hour and the next one was refused with "budget of 20/h used". The cap (`voice-light` pool in `hga_new/lightcmd.py`) stays as a guard against a runaway loop but now allows about fourteen moods an hour.
 - Music: while a music player plays and the television is on, the television is muted; when the music has stopped for 5 seconds its sound comes back (only if we muted it and nobody touched it meanwhile), and the volume is checked after. What was muted is remembered across a restart, so the television is never left muted.
 - **The television is muted as soon as music is asked for.** The streamer needs about 40 seconds to wake up and load the first song, and the television was only muted once the player reported "playing", so for that time it stayed loud. Starting any of the music scripts ("pusti …") or a player entering "buffering" now mutes it at once, and the sound is not given back while the first song is still loading (up to 90 seconds).
 - "Laku noć": the audit log and `hga_night status` now say which sentence started the night mode and what was playing at the time, so a false start from the TV can be traced.
