@@ -38,6 +38,7 @@ from homeassistant.helpers.event import (
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from ..core.lifecycle import listen_once_safe  # noqa: TID252
 from . import quality, tvapp
 from . import refs as broken_refs
 from . import shadow as shadow_mod
@@ -723,9 +724,7 @@ def _start_kitchen(
         return
     # Home Assistant is still starting and the bulbs' integration may not have
     # loaded yet: look again once everything is up.
-    entry.async_on_unload(
-        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, begin)
-    )
+    entry.async_on_unload(listen_once_safe(hass, EVENT_HOMEASSISTANT_STARTED, begin))
 
 
 def _start_picture_light(
@@ -758,9 +757,7 @@ def _start_picture_light(
     if engine.has_light() or hass.state is CoreState.running:
         begin()
         return
-    entry.async_on_unload(
-        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, begin)
-    )
+    entry.async_on_unload(listen_once_safe(hass, EVENT_HOMEASSISTANT_STARTED, begin))
 
 
 def _start_hallway(
@@ -786,9 +783,7 @@ def _start_hallway(
     if engine.has_light() or hass.state is CoreState.running:
         begin()
         return
-    entry.async_on_unload(
-        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, begin)
-    )
+    entry.async_on_unload(listen_once_safe(hass, EVENT_HOMEASSISTANT_STARTED, begin))
 
 
 def _start_logic(
@@ -832,7 +827,7 @@ def _start_logic(
         watch()
     else:
         entry.async_on_unload(
-            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, watch)
+            listen_once_safe(hass, EVENT_HOMEASSISTANT_STARTED, watch)
         )
     # The LG regulation: knowledge for Iceman, deterministic decisions in shadow.
     # Only in a home that has that air conditioner.
@@ -859,9 +854,7 @@ def _start_logic(
     if hass.states.get(CLIMATE) is not None or hass.state is CoreState.running:
         begin()
         return
-    entry.async_on_unload(
-        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, begin)
-    )
+    entry.async_on_unload(listen_once_safe(hass, EVENT_HOMEASSISTANT_STARTED, begin))
 
 
 MIN_SAMPLE_GAP_S = 240.0
@@ -935,7 +928,7 @@ async def _start_night(
             cancel.pop()()
 
     entry.async_on_unload(stop)
-    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, stop))
+    entry.async_on_unload(listen_once_safe(hass, EVENT_HOMEASSISTANT_STOP, stop))
 
 
 async def _start_report(
@@ -954,9 +947,7 @@ async def _start_report(
 
     # Unload, and the shutdown of Home Assistant itself, both stop the timers.
     entry.async_on_unload(cancel_all)
-    entry.async_on_unload(
-        hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, cancel_all)
-    )
+    entry.async_on_unload(listen_once_safe(hass, EVENT_HOMEASSISTANT_STOP, cancel_all))
 
     async def attempt(*_: Any) -> None:
         now = dt_util.now()
@@ -983,7 +974,7 @@ async def _start_report(
         after_start()
     else:
         entry.async_on_unload(
-            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, after_start)
+            listen_once_safe(hass, EVENT_HOMEASSISTANT_STARTED, after_start)
         )
 
 
@@ -1001,7 +992,7 @@ async def _start_watch(
             cancel.pop()()
 
     entry.async_on_unload(stop)
-    entry.async_on_unload(hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, stop))
+    entry.async_on_unload(listen_once_safe(hass, EVENT_HOMEASSISTANT_STOP, stop))
 
     async def scan(*_: Any) -> None:
         try:
@@ -1022,7 +1013,7 @@ async def _start_watch(
         begin()
     else:
         entry.async_on_unload(
-            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, begin)
+            listen_once_safe(hass, EVENT_HOMEASSISTANT_STARTED, begin)
         )
 
 
@@ -1077,14 +1068,14 @@ async def _start_insight(
         cancel = async_track_time_interval(hass, tick, timedelta(minutes=5))
         entry.async_on_unload(cancel)
         entry.async_on_unload(
-            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, lambda *_: cancel())
+            listen_once_safe(hass, EVENT_HOMEASSISTANT_STOP, lambda *_: cancel())
         )
 
     if hass.state is CoreState.running:
         begin()
     else:
         entry.async_on_unload(
-            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, begin)
+            listen_once_safe(hass, EVENT_HOMEASSISTANT_STARTED, begin)
         )
 
 
@@ -1293,7 +1284,7 @@ def _start_music(
         start_ducking()
     else:
         entry.async_on_unload(
-            hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, start_ducking)
+            listen_once_safe(hass, EVENT_HOMEASSISTANT_STARTED, start_ducking)
         )
 
 

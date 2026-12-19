@@ -10,7 +10,7 @@ from homeassistant.config_entries import (
     ConfigEntryState,
 )
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
-from homeassistant.core import callback
+from homeassistant.core import HassJob, callback
 from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.event import async_track_state_added_domain
 
@@ -25,6 +25,38 @@ if TYPE_CHECKING:
 
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import Event, EventStateChangedData, HomeAssistant
+
+
+def listen_once_safe(
+    hass: HomeAssistant,
+    event_type: str,
+    listener: Callable[[Event], object],
+) -> Callable[[], None]:
+    """
+    Listen for an event once and return a remover that is safe to call at any time.
+
+    ``async_listen_once`` unsubscribes itself when it fires, so calling the
+    remover it returns afterwards (on an entry unload or reload) makes Home
+    Assistant log "Unable to remove unknown job listener". The remover returned
+    here does nothing once the event has fired.
+    """
+    fired = False
+
+    @callback
+    def _fire(event: Event) -> None:
+        nonlocal fired
+        fired = True
+        hass.async_run_hass_job(HassJob(listener), event)
+
+    remove = hass.bus.async_listen_once(event_type, _fire)
+
+    @callback
+    def _remove() -> None:
+        if not fired:
+            remove()
+
+    return _remove
+
 
 # An entry that is not running because of its database: waiting to retry on
 # one it cannot reach, or failed on settings it cannot use. A change to the

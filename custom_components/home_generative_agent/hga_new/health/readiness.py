@@ -21,6 +21,8 @@ from homeassistant.const import EVENT_HOMEASSISTANT_STARTED
 from homeassistant.core import CoreState
 from homeassistant.helpers import entity_registry as er
 
+from ...core.lifecycle import listen_once_safe  # noqa: TID252
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
@@ -101,8 +103,8 @@ class Readiness:
         self._seen: set[str] = set()
         self._unsub: Callable[[], None] | None = None
         if self.ha_started is None:
-            self._unsub = hass.bus.async_listen_once(
-                EVENT_HOMEASSISTANT_STARTED, self._started
+            self._unsub = listen_once_safe(
+                hass, EVENT_HOMEASSISTANT_STARTED, self._started
             )
 
     def _started(self, _: Event) -> None:
