@@ -194,3 +194,19 @@ async def test_refused_call_is_reported() -> None:
     assert not reply.ok
     assert "nije prošlo (budget)" in reply.text
     assert reply.data["failed"]
+
+
+def test_a_lamp_in_another_room_is_not_the_living_room_lamps() -> None:
+    """A lamp in the bedroom goes to the catalog, not to Lampa1-3."""
+    for said in (
+        "ugasi lampu u spavaćoj sobi",
+        "ugasi lampu pored kreveta",
+        "ugasi lampe u spavacoj",
+        "upali lampu u kupatilu",
+    ):
+        assert not targets(said), said
+        assert not is_command(said), said
+    # the living room still answers to lamps, named or not
+    assert targets("ugasi lampe")
+    assert targets("ugasi lampe u dnevnoj sobi")
+    assert targets("ugasi lampu u dnevnoj sobi i spavaćoj")
