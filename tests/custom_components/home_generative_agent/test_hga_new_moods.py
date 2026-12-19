@@ -1,7 +1,12 @@
+# ruff: noqa: S101
 """Moods: the plan comes from what each lamp can do, not from names."""
 
 from __future__ import annotations
 
+from custom_components.home_generative_agent.hga_new.moodplan import (
+    LampInfo,
+    parse_plan,
+)
 from custom_components.home_generative_agent.hga_new.moods import (
     MOODS,
     Lamp,
@@ -54,11 +59,6 @@ def test_fallback_plan_follows_what_the_lamps_can_do() -> None:
 
 
 def test_the_model_plan_is_checked_against_the_offered_lamps() -> None:
-    from custom_components.home_generative_agent.hga_new.moodplan import (
-        LampInfo,
-        parse_plan,
-    )
-
     lamps = [
         LampInfo("light.w1", "Kuhinja", "K1", "off", frozenset({"hs"})),
         LampInfo("light.l1", "Dnevna", "L1", "off", frozenset({"brightness"})),
@@ -85,3 +85,210 @@ def test_the_model_plan_is_checked_against_the_offered_lamps() -> None:
     assert plan.dropped == 1
     assert plan.music == "bozicne"
     assert parse_plan("nema pojma", lamps) is None
+
+
+# --- the agent that dresses the house ------------------------------------------
+
+from types import SimpleNamespace  # noqa: E402
+from typing import Any  # noqa: E402
+
+import pytest  # noqa: E402
+
+from custom_components.home_generative_agent.hga_new.catalog import Item  # noqa: E402
+from custom_components.home_generative_agent.hga_new.moods import (  # noqa: E402
+    MoodAgent,
+)
+
+_XMAS = "napravi božićnu atmosferu"
+
+
+def _state(state: str, **attrs: Any) -> SimpleNamespace:
+    return SimpleNamespace(state=state, attributes=attrs, entity_id="x")
+
+
+class _Hass:
+    def __init__(self, states: dict[str, SimpleNamespace]) -> None:
+        self.states = SimpleNamespace(
+            get=states.get,
+            async_all=lambda domain=None: [
+                s
+                for eid, s in states.items()
+                if domain is None or eid.startswith(f"{domain}.")
+            ],
+        )
+
+
+class _Catalog:
+    def __init__(self, eids: list[str]) -> None:
+        self._items = [
+            Item(e, "light", e.split(".")[1], "Dnevna soba", (), ()) for e in eids
+        ]
+
+    def items(self, *, fresh: bool = False) -> list[Item]:
+        return self._items
+
+
+class _Gateway:
+    def __init__(self, *, ok: bool = True) -> None:
+        self.calls: list[Any] = []
+        self._ok = ok
+
+    async def async_execute(self, _agent: Any, call: Any) -> SimpleNamespace:
+        self.calls.append(call)
+        return SimpleNamespace(
+            ok=self._ok, detail="", outcome=SimpleNamespace(value="denied")
+        )
+
+
+def _agent(
+    *,
+    ok: bool = True,
+    tv: str | None = None,
+    music: Any = None,
+    kitchen: Any = None,
+) -> tuple[MoodAgent, _Gateway]:
+    states = {
+        "light.w1": _state(
+            "on", supported_color_modes=["hs"], brightness=255, hs_color=[10, 50]
+        ),
+        "light.w2": _state(
+            "off", supported_color_modes=["hs", "color_temp"], brightness=None
+        ),
+        "light.l1": _state("on", supported_color_modes=["brightness"], brightness=128),
+    }
+    if tv is not None:
+        states["media_player.tv"] = _state(tv, device_class="tv")
+    gw = _Gateway(ok=ok)
+
+    async def _music(_q: str) -> tuple[bool, str] | None:
+        return (True, "svira") if music is None else music
+
+    agent = MoodAgent(
+        _Hass(states),  # type: ignore[arg-type]
+        gw,  # type: ignore[arg-type]
+        _Catalog(["light.w1", "light.w2", "light.l1"]),  # type: ignore[arg-type]
+        _music,
+        kitchen=kitchen,
+    )
+    return agent, gw
+
+
+def test_wants_an_atmosphere_but_not_the_end_without_one() -> None:
+    """The end of an atmosphere is ours only while one is active."""
+    agent, _ = _agent()
+    assert agent.wants(_XMAS)
+    assert not agent.wants("kraj atmosfere")
+
+
+def test_lamps_report_what_each_can_do() -> None:
+    """The catalog's lights come with their colour modes and brightness."""
+    agent, _ = _agent()
+    lamps = {lamp_.entity_id: lamp_ for lamp_ in agent.lamps()}
+    assert set(lamps) == {"light.w1", "light.w2", "light.l1"}
+    assert lamps["light.w1"].modes == frozenset({"hs"})
+    assert lamps["light.l1"].state == "on"
+
+
+async def test_a_mood_without_an_ai_uses_the_table_and_plays_music() -> None:
+    """With no model the standard version is done, with its music."""
+    agent, gw = _agent()
+    reply = await agent.run(_XMAS)
+    assert reply.handled
+    assert reply.ok
+    assert "standardnu verziju" in reply.text
+    assert "Muzika: svira" in reply.text
+    assert {c.entity_ids[0] for c in gw.calls} >= {"light.w1", "light.w2"}
+
+
+async def test_the_television_on_means_no_music() -> None:
+    """Music is not started over a television that is on."""
+    agent, _ = _agent(tv="on")
+    reply = await agent.run(_XMAS)
+    assert "Televizor je upaljen, muziku nisam puštao." in reply.text
+
+
+async def test_music_that_is_not_available_is_said() -> None:
+    """No music backend is reported, not hidden."""
+    agent, _ = _agent()
+
+    async def none(_q: str) -> None:
+        return None
+
+    agent._music = none  # type: ignore[method-assign]
+    reply = await agent.run(_XMAS)
+    assert "Muzika nije dostupna." in reply.text
+
+
+async def test_music_that_fails_is_said() -> None:
+    """A refused music request is reported with its reason."""
+    agent, _ = _agent(music=(False, "nema veze"))
+    reply = await agent.run(_XMAS)
+    assert "Muzika nije krenula: nema veze" in reply.text
+
+
+async def test_failed_lights_are_named() -> None:
+    """When the Gateway refuses, nothing is claimed as done."""
+    agent, _ = _agent(ok=False)
+    reply = await agent.run(_XMAS)
+    assert not reply.ok
+    assert "Nije prošlo:" in reply.text
+
+
+async def test_an_unknown_mood_without_an_ai_lists_the_known_ones() -> None:
+    """No model and no table entry: the known moods are listed."""
+    agent, _ = _agent()
+    reply = await agent.run("napravi atmosferu za slavu")
+    assert not reply.ok
+    assert "Znam:" in reply.text
+
+
+async def test_the_kitchen_rules_wait_while_the_mood_is_on() -> None:
+    """The kitchen engine is held while the colours are set."""
+    kitchen = SimpleNamespace(
+        mark_command=lambda: None,
+        hold_scene=lambda _s: None,
+        release_scene=lambda: None,
+    )
+    held: list[float] = []
+    kitchen.hold_scene = held.append  # type: ignore[assignment]
+    agent, _ = _agent(kitchen=lambda: kitchen)
+    await agent.run(_XMAS)
+    assert len(held) == 1
+
+
+async def test_the_end_gives_the_lamps_back_and_stops_the_music() -> None:
+    """After "kraj atmosfere" every lamp is as it was and the music stops."""
+    music: list[str] = []
+
+    async def _music(q: str) -> tuple[bool, str]:
+        music.append(q)
+        return True, "svira"
+
+    agent, gw = _agent()
+    agent._music = _music  # type: ignore[method-assign]
+    await agent.run(_XMAS)
+    gw.calls.clear()
+    assert agent.wants("kraj božićne atmosfere")
+    reply = await agent.run("kraj božićne atmosfere")
+    assert reply.ok
+    assert reply.text == "Svetla su kao pre atmosfere. Muzika zaustavljena."
+    services = {c.entity_ids[0]: c.service for c in gw.calls}
+    assert services["light.w2"] == "turn_off"  # it was off before
+    assert services["light.w1"] == "turn_on"
+    assert music[-1] == "zaustavi muziku"
+
+
+async def test_the_end_without_a_mood_says_so() -> None:
+    """Nothing was on, so nothing is undone."""
+    agent, gw = _agent()
+    reply = await agent.run("kraj atmosfere")
+    assert reply.text == "Nijedna atmosfera nije bila upaljena."
+    assert gw.calls == []
+
+
+@pytest.mark.parametrize("hass_states", [{}])
+def test_no_catalog_lights_means_no_lamps(hass_states: dict[str, Any]) -> None:
+    """A catalog light the state machine does not know is skipped."""
+    agent, _ = _agent()
+    agent._hass = _Hass(hass_states)  # type: ignore[assignment]
+    assert agent.lamps() == []
