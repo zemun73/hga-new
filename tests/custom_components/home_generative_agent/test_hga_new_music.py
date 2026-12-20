@@ -1444,7 +1444,10 @@ def test_plain_instrumental_searches_playlists_not_the_word_in_titles() -> None:
     plan = _queries("pusti instrumentalnu muziku")
     assert plan
     assert all(types == ["playlist"] for _, types in plan)
-    assert any("relaxing instrumental" in text for text, _ in plan)
+    texts = " ".join(text for text, _ in plan)
+    assert "instrumental rock" in texts  # not only the calm kinds
+    assert "instrumental jazz" in texts
+    assert "relaxing" not in texts  # nobody asked for calm
 
 
 def test_instrumental_of_an_artist_still_looks_for_his_albums() -> None:

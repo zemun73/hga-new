@@ -212,9 +212,15 @@ def build_plan(intent: MusicIntent, session: MusicSession | None) -> SearchPlan:
             # title (an "Instrumental" version of a band's song). Playlists made
             # for listening to music without vocals are the better source.
             p.queries += [
-                Query(text="relaxing instrumental music", types=["playlist"]),
-                Query(text="instrumental piano", types=["playlist"]),
-                Query(text="film soundtrack instrumental", types=["playlist"]),
+                Query(text=text, types=["playlist"])
+                for text in (
+                    "instrumental music",
+                    "instrumental rock",
+                    "instrumental jazz",
+                    "instrumental guitar",
+                    "film soundtrack instrumental",
+                    "instrumental electronic",
+                )
             ]
             p.prefer_types = ["playlist"]
         p.boost_words = ["instrumental"]

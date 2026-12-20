@@ -78,6 +78,7 @@ their own. See [RELEASING.md](RELEASING.md).
   switched off. What ICEMAN sends to a free provider goes to it, and its free tier may keep it.
 
 ### Changed
+- **Instrumental music is not only calm.** A plain request for instrumentals now searches rock, jazz, guitar, film and electronic playlists too, not only relaxing ones.
 - **Fix: HGA NEW did not start with the evening dim (.205/.206).** The lamp event filter was not a Home Assistant callback, so setup stopped and the kitchen, lights and scenes were off until this fix.
 - **Better search for instrumental music.** "Instrumentalnu muziku" was read as an artist name, and "opuštajuću instrumentalnu" lost the word instrumental. Now a request for music without vocals searches playlists made for it (and keeps the word when a mood, genre or occasion is asked too); ordinary requests are untouched.
 - **The evening dim.** When you lower the living room lamps in the evening, HGA remembers the time and the levels. After five evenings with nearly the same time (±45 min) and levels (±12 %), it lowers lamps 1, 2 and 3 by itself at that time, once an evening, only when somebody is home and only for lamps it owns and nobody touched in the last 30 minutes. Raising them again within half an hour counts as a no; two of those pause the habit for two weeks.
