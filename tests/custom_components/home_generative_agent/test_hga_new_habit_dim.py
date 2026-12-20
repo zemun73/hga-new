@@ -145,3 +145,13 @@ async def test_nothing_happens_when_nobody_is_home_or_the_lamp_is_not_owned(
     assert await dim.async_check(at) == {}  # nobody home
     hass.states.async_set("person.d", "home")
     assert await dim.async_check(at) == {}  # the lamps are not owned by the brain
+
+
+async def test_it_starts_and_stops_in_a_real_home(hass) -> None:
+    from custom_components.home_generative_agent.hga_new.habit_dim import EveningDim  # noqa: PLC0415
+
+    dim = EveningDim(hass, None, None, None)  # noqa: PLC0415, RUF100
+    dim.async_start()  # the event filter must be a callback, or HA refuses it
+    hass.states.async_set("light.lampa1", "on", {"brightness": 255})
+    await hass.async_block_till_done()
+    dim.async_stop()
