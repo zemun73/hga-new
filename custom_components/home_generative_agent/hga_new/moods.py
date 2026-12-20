@@ -128,6 +128,10 @@ _END = re.compile(
 )
 _MOOD_WORD = re.compile(r"\b(atmosfer\w*|raspolozenj\w*)\b")
 _QUESTION = re.compile(r"\b(da li|dal|jel|je li|koliko|zasto|sta|zar|ima li)\b")
+_LAYOUT = re.compile(
+    r"^##\s*PLAN\s+KU[ĆC]E[^\n]*\n(.*?)(?=^##\s|\Z)",
+    re.IGNORECASE | re.DOTALL | re.MULTILINE,
+)
 _SCENE_WORD = re.compile(r"\bscen\w*")
 _MAKE = re.compile(
     r"\b(napravi\w*|postavi\w*|namesti\w*|smisli\w*|osmisli\w*|pripremi\w*|"
@@ -266,6 +270,19 @@ class MoodAgent:
             and asks_to_end(text)
         )
 
+    def layout(self) -> str:
+        """
+        Return the "PLAN KUĆE" section of the assistant's prompt (where lamps stand).
+
+        The owner writes it once in the integration's instructions; it is the
+        single place that says how the rooms and lamps are laid out.
+        """
+        for entry in self._hass.config_entries.async_entries("home_generative_agent"):
+            found = _LAYOUT.search(str(entry.options.get("prompt") or ""))
+            if found:
+                return found.group(1).strip()
+        return ""
+
     def lamps(self) -> list[Lamp]:
         """Return every light of the house with what it can do."""
         out = []
@@ -327,7 +344,7 @@ class MoodAgent:
         """Ask the AI for a plan; return (checked plan, model key) or None."""
         if self._router is None:
             return None
-        messages = build_messages(text, lamps, dt_util.now().hour)
+        messages = build_messages(text, lamps, dt_util.now().hour, self.layout())
         for profile in (TaskProfile.FAST, TaskProfile.FAST):
             try:
                 routed = await asyncio.wait_for(
