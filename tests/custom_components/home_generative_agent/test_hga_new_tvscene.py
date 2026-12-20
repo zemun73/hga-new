@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import Any
 
 from custom_components.home_generative_agent.hga_new.tvscene import (
     TvSceneAgent,
@@ -228,3 +229,38 @@ async def test_pusti_televizor_over_music_moves_the_sound_only(hass) -> None:
     assert agent.wants("pusti film")  # a film word still starts the scene
     state["music"] = set()
     assert agent.wants("pusti televizor")  # no music: the film goes on
+
+
+async def test_the_scene_gives_the_television_its_sound(hass: Any) -> None:
+    """A set muted before the film is unmuted by the scene, and says so."""
+    calls: list[int] = []
+
+    async def stop() -> tuple[bool, str] | None:
+        return None
+
+    async def sound() -> float | None:
+        calls.append(1)
+        return 0.15
+
+    reply = await TvSceneAgent(hass, _Gateway(), stop, tv_sound=sound).run(
+        "gledam televizor"
+    )
+    assert calls == [1]
+    assert "ton na televizoru (15 posto)" in reply.data["said"]
+
+
+async def test_the_scene_admits_a_television_that_stays_silent(
+    hass: Any,
+) -> None:
+    """No sound back means the answer says so, not 'prijatno gledanje' alone."""
+
+    async def stop() -> tuple[bool, str] | None:
+        return None
+
+    async def sound() -> float | None:
+        return None
+
+    reply = await TvSceneAgent(hass, _Gateway(), stop, tv_sound=sound).run(
+        "gledam televizor"
+    )
+    assert "televizor nije dobio ton" in reply.data["failed"]

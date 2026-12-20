@@ -65,13 +65,14 @@ def asks_for_tv_scene(text: str) -> bool:
 class TvSceneAgent:
     """Stops the music and dims the living room when the person watches TV."""
 
-    def __init__(
+    def __init__(  # noqa: PLR0913
         self,
         hass: HomeAssistant,
         gateway: ToolGateway,
         stop_music: Callable[[], Awaitable[tuple[bool, str] | None]],
         kitchen: Callable[[], Any] | None = None,
         music_states: Callable[[], set[str]] | None = None,
+        tv_sound: Callable[[], Awaitable[float | None]] | None = None,
     ) -> None:
         """Keep the handles."""
         self._hass = hass
@@ -79,6 +80,7 @@ class TvSceneAgent:
         self._stop_music = stop_music
         self._kitchen = kitchen or (lambda: None)
         self._music_states = music_states or (lambda: set())  # noqa: PLW0108
+        self._tv_sound = tv_sound
         self._before: dict[str, tuple[str, dict[str, Any]]] = {}
         self._paused_at: float | None = None
 
@@ -275,7 +277,19 @@ class TvSceneAgent:
             self._paused_at = None
         return await self._scene(stop_music=not was_paused, play=resume)
 
-    async def _scene(self, *, stop_music: bool, play: bool = False) -> BrainReply:
+    async def _sound(self, said: list[str], failed: list[str]) -> None:
+        """Give the television its sound: a set muted before the film stays silent."""
+        if self._tv_sound is None:
+            return
+        level = await self._tv_sound()
+        if level is None:
+            failed.append("televizor nije dobio ton")
+        else:
+            said.append(f"ton na televizoru ({round(level * 100)} posto)")
+
+    async def _scene(  # noqa: PLR0912
+        self, *, stop_music: bool, play: bool = False
+    ) -> BrainReply:
         said: list[str] = []
         failed: list[str] = []
         key = self._hass.async_create_task(self._tv_key("media_play")) if play else None
@@ -288,6 +302,8 @@ class TvSceneAgent:
             (said if ok else failed).append(
                 "muzika ugašena" if ok else f"muziku nisam uspeo da ugasim ({msg})"
             )
+        if stop_music or play:
+            await self._sound(said, failed)
         task_id = new_task_id()
         lamps = self._live(_LIVING[2])
         if lamps:
