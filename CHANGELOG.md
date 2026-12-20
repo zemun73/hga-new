@@ -78,6 +78,7 @@ their own. See [RELEASING.md](RELEASING.md).
   switched off. What ICEMAN sends to a free provider goes to it, and its free tier may keep it.
 
 ### Changed
+- A scene never leaves the kitchen bulbs dark: they stay soft (30 %) and the kitchen rules brighten them to 60 % when somebody is there, then return to the soft level.
 - The AI that designs atmospheres and scenes now reads the "## PLAN KUĆE" section of the assistant's instructions (where each lamp stands and where you look from) and lays colours out in space accordingly.
 - Any scene asked for ("napravi horor scenu", "scenu kao u kafiću") is now designed by the AI like an atmosphere, not only sentences with "atmosfera"; scenes for the television still go to the television scene.
 - The air and climate AI brains ask the model less often to spare the free-tier limits: at most every 10 minutes (air) and 15 minutes (climate), with a 1-hour history in each request instead of 3 hours.

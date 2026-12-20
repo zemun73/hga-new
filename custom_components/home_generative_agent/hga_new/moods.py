@@ -140,6 +140,41 @@ _MAKE = re.compile(
 _TV_WORDS = re.compile(r"\b(televizor\w*|tv|gledam\w*|serij\w*)\b")
 
 
+KITCHEN_SOFT_PCT = 30
+KITCHEN_SOFT_KELVIN = 2700
+
+
+def keep_kitchen_soft(steps: list[Any], lamps: list[Lamp]) -> list[Any]:
+    """
+    Return the plan with the kitchen bulbs never off: soft (30 %) in a scene.
+
+    The living room and the kitchen are one space. A scene that switches the
+    kitchen off leaves it dark until somebody walks in; the kitchen engine then
+    brightens it to 60 % with somebody there and returns to this soft level.
+    """
+    soft: dict[str, Step] = {}
+    for lamp in lamps:
+        if (
+            lamp.dims
+            and _KITCHEN_AREA.search(fold(lamp.area))
+            and not _PLAIN_OFF.search(fold(lamp.name))
+        ):
+            data: dict[str, Any] = {"brightness_pct": KITCHEN_SOFT_PCT}
+            if lamp.white:
+                data["color_temp_kelvin"] = KITCHEN_SOFT_KELVIN
+            soft[lamp.entity_id] = Step(
+                lamp.entity_id, "turn_on", data, f"{lamp.name} tiho"
+            )
+    out: list[Any] = []
+    for step in steps:
+        if step.entity_id in soft and step.service == "turn_off":
+            out.append(soft.pop(step.entity_id))
+        else:
+            soft.pop(step.entity_id, None)  # the plan set it: that is its scene
+            out.append(step)
+    return out + list(soft.values())
+
+
 def mood_of(text: str) -> Mood | None:
     """Return the mood a sentence names, or None."""
     t = fold(text)
@@ -384,7 +419,7 @@ class MoodAgent:
         if asked is not None:
             plan, model = asked
             return (
-                plan.steps,
+                keep_kitchen_soft(plan.steps, lamps),
                 plan.music,
                 plan.summary or "Atmosfera",
                 f" (smislio: {model})",
