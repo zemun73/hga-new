@@ -113,6 +113,7 @@ from .environment.policy import RULES_SOURCE, AirPolicy
 from .gateway import AgentRegistry, AuditLog, ToolGateway, ToolPolicy
 from .grounding import Grounding
 from .ha_adapter import HomeAssistantAdapter
+from .habits import learned_habits
 from .health import HealthSupervisor, Readiness
 from .health.components import build_checks
 from .iceman import IcemanAgent, IcemanResult, IcemanTask, OpenCodeClient
@@ -1528,6 +1529,7 @@ def _start_orchestrator(  # noqa: PLR0915
         mood_music,
         lambda: runtime.kitchen,
         router=runtime.router,
+        habits=lambda: learned_habits(runtime.memory),
     )
     orch.register(
         AgentSpec(

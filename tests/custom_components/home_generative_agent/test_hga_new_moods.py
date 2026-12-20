@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+from custom_components.home_generative_agent.hga_new.habits import learned_habits
 from custom_components.home_generative_agent.hga_new.moodplan import (
     LampInfo,
     build_messages,
@@ -426,3 +427,34 @@ def test_a_scene_never_leaves_the_kitchen_bulbs_dark() -> None:
     planned = Step("light.k2", "turn_on", {"brightness_pct": 55}, "k2")
     out = keep_kitchen_soft([planned], [k1, k2])
     assert [s for s in out if s.entity_id == "light.k2"] == [planned]
+
+
+def test_what_the_user_set_by_hand_goes_to_the_scene_designer() -> None:
+    items = [
+        SimpleNamespace(
+            text="light.lampa1: korisnik je ručno podesio jačinu na 40% u 21:30 (night)",
+            data={"ts": 20.0, "entity": "light.lampa1", "band": "night", "pct": 40},
+        ),
+        SimpleNamespace(
+            text="light.lampa1: korisnik je ručno podesio jačinu na 90% u 09:00 (day)",
+            data={"ts": 10.0, "entity": "light.lampa1", "band": "day", "pct": 90},
+        ),
+    ]
+    kitchen = [
+        SimpleNamespace(
+            text="kuhinja",
+            data={"ts": 30.0, "band": "night", "brightness": 18, "kelvin": 2700},
+        )
+    ]
+
+    class Memory:
+        def recall_quiet(self, *, tags, limit):  # noqa: ANN202
+            return items if "light:brightness" in tags else kitchen
+
+    lines = learned_habits(Memory())
+    assert any("40%" in line for line in lines)
+    assert any("kuhinja (night): ručno 18% / 2700 K" in line for line in lines)
+    assert learned_habits(None) == []
+    msgs = build_messages("scena", [], 21, "", lines)
+    assert "navike_korisnika" in msgs[1]["content"]
+    assert "navike_korisnika" not in build_messages("x", [], 21)[1]["content"]

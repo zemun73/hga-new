@@ -78,6 +78,7 @@ their own. See [RELEASING.md](RELEASING.md).
   switched off. What ICEMAN sends to a free provider goes to it, and its free tier may keep it.
 
 ### Changed
+- **Scenes use what you set by hand.** The scene designer now also gets your latest hand-made lamp brightness per time of day and the kitchen look, and keeps to them when the scene allows. (The step where the assistant dims the lights by itself after five matching actions is still to come.)
 - **"Laku noć" by voice is ignored from 07:00 to 22:00.** The Echo mistook a television or a song for it at 13:10 and switched the house off; now the assistant answers that it is too early. The service call `hga_night start` still works at any hour.
 - A scene never leaves the kitchen bulbs dark: they stay soft (30 %) and the kitchen rules brighten them to 60 % when somebody is there, then return to the soft level.
 - The AI that designs atmospheres and scenes now reads the "## PLAN KUĆE" section of the assistant's instructions (where each lamp stands and where you look from) and lays colours out in space accordingly.

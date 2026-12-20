@@ -281,8 +281,10 @@ class MoodAgent:
         kitchen: Callable[[], Any] | None = None,
         router: ModelRouter | None = None,
         timeout_s: float = MODEL_TIMEOUT_S,
+        habits: Callable[[], list[str]] | None = None,
     ) -> None:
         """Keep the handles; ``router`` is the AI that has the ideas."""
+        self._habits = habits or (list)
         self._router = router
         self._timeout = timeout_s
         self._hass = hass
@@ -379,7 +381,9 @@ class MoodAgent:
         """Ask the AI for a plan; return (checked plan, model key) or None."""
         if self._router is None:
             return None
-        messages = build_messages(text, lamps, dt_util.now().hour, self.layout())
+        messages = build_messages(
+            text, lamps, dt_util.now().hour, self.layout(), self._habits()
+        )
         for profile in (TaskProfile.FAST, TaskProfile.FAST):
             try:
                 routed = await asyncio.wait_for(
