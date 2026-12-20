@@ -61,6 +61,7 @@ STORAGE_KEY = "home_generative_agent.hga_new_night"
 STORAGE_VERSION = 1
 NIGHT_AGENT = AgentIdentity("night", PermissionLevel.CONTROLLED_EXECUTION)
 END_AT = time(7, 0)
+EARLIEST = time(22, 0)  # spoken "Laku noć" is ignored from 07:00 until here
 
 BEDSIDE_LAMP = (
     "light.spavaca_soba_lampa_krevet_socket"  # "Lampa pored kreveta", Spavaća soba
@@ -150,6 +151,16 @@ def next_end(now: datetime) -> datetime:
     return end if end > now else end + timedelta(days=1)
 
 
+def too_early(now: datetime) -> bool:
+    """
+    Return whether it is too early for a spoken "Laku noć" (07:00 until 22:00).
+
+    The Echo hears a television or a song and takes it for "laku noć"; in the
+    middle of the day that switched the house off (2026-12-20, 13:10).
+    """
+    return END_AT <= now.timetz().replace(tzinfo=None) < EARLIEST
+
+
 @dataclass
 class NightResult:
     """What one "Laku noć" really did."""
@@ -218,6 +229,11 @@ class NightMode:
             return dt_util.now() < datetime.fromisoformat(str(until))
         except ValueError:
             return False
+
+    @property
+    def said(self) -> str:
+        """Return the sentence that is being handled right now."""
+        return self._said
 
     def since(self) -> float | None:
         """Return when the mode began (epoch seconds), or ``None`` when it is off."""
