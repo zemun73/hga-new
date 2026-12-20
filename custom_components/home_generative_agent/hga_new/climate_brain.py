@@ -177,10 +177,15 @@ async def ask_json(
     messages: list[dict[str, str]],
     timeout: float,  # noqa: ASYNC109
     prefer: tuple[str, ...] = ADVISOR_PREFER,
+    profiles: tuple[TaskProfile, ...] = (
+        TaskProfile.FAST,
+        TaskProfile.FAST,
+        TaskProfile.PLAN,
+    ),
 ) -> tuple[Any, str]:
     """Ask the quick models, then the planning one: (answer, error)."""
     errs: list[str] = []
-    for profile in (TaskProfile.FAST, TaskProfile.FAST, TaskProfile.PLAN):
+    for profile in profiles:
         try:
             routed = await asyncio.wait_for(
                 router.complete(profile, messages, max_tokens=2500, prefer=prefer),

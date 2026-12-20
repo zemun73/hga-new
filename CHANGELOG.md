@@ -78,6 +78,7 @@ their own. See [RELEASING.md](RELEASING.md).
   switched off. What ICEMAN sends to a free provider goes to it, and its free tier may keep it.
 
 ### Changed
+- **Free-text music requests really reach the model now, with the best model first.** A wish such as "pusti audiofilsku muziku" found nothing in the music search and fell through to the chat model, so the queue helper never ran. HGA now hands such a request to the queue helper, which plays the first pick and lines up up to ten more. The queue helper asks the strongest (planning) models first (`best_quality`) and records in `hga_status` which model answered, the search phrases and the songs it chose.
 - **Free-text music requests: our search plays one, the model lines up the rest.** "Pusti audiofilsku muziku" names no artist, song or genre. HGA plays the first song its own search finds; while it plays the model asks for search phrases that fit what you asked and picks up to ten real results for the queue. Named artists, albums, moods and genres are handled as before.
 - **Instrumental music is not only calm.** A plain request for instrumentals now searches rock, jazz, guitar, film and electronic playlists too, not only relaxing ones.
 - **Fix: HGA NEW did not start with the evening dim (.205/.206).** The lamp event filter was not a Home Assistant callback, so setup stopped and the kitchen, lights and scenes were off until this fix.

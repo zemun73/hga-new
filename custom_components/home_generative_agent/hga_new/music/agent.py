@@ -24,7 +24,7 @@ from .intent import parse
 from .models import MusicIntent, MusicItem, PlayerInfo, fold
 from .monitor import FULL_PLAY_SECONDS
 from .playback import PlayResult
-from .reasoning import Query, build_plan
+from .reasoning import Query, SearchPlan, build_plan
 from .search import UnifiedSearch
 from .session import MusicSession, Pending
 
@@ -42,6 +42,9 @@ _T: dict[str, dict[str, str]] = {
         "playing": "Puštam {what} na {player}.",
         "queued": "Dodato u red na {player}: {what}.",
         "theme_rest": "Dok ova svira, AI slaže ostatak reda po tvom zahtevu.",
+        "theme_ai": (
+            "Tačno to nisam našao, pa AI bira pesme po tvom zahtevu i uskoro počinje."
+        ),
         "paused": "Pauzirano na {player}.",
         "resumed": "Nastavljam na {player}.",
         "stopped": "Zaustavljeno na {player}.",
@@ -84,6 +87,9 @@ _T: dict[str, dict[str, str]] = {
         "playing": "Playing {what} on {player}.",
         "queued": "Added to the queue on {player}: {what}.",
         "theme_rest": "While this plays, the model lines up the rest of the queue.",
+        "theme_ai": (
+            "I found nothing by that name, so the model is picking songs for you."
+        ),
         "paused": "Paused on {player}.",
         "resumed": "Resuming on {player}.",
         "stopped": "Stopped on {player}.",
@@ -224,16 +230,18 @@ THEME_TRACKS = (
 _THEME_SKIP = frozenset({"muziku", "muzika", "muzike", "pesme", "pesmu", "nesto"})
 
 
-def is_theme(intent: MusicIntent, item: MusicItem) -> bool:
-    """
-    Return whether a request is a free-text theme, not a name we found.
+def _theme_words(intent: MusicIntent) -> list[str]:
+    """Return the significant words of a free-text wish (none for a plain name)."""
+    return [
+        w
+        for w in fold(intent.query or intent.artist or "").split()
+        if len(w) > 3 and w not in _THEME_SKIP  # noqa: PLR2004
+    ]
 
-    "pusti audiofilsku muziku" names no artist, song or genre: the words are
-    only a wish. The search finds something that merely sounds alike, so the
-    model should line up the music. "pusti Dire Straits" finds the artist, whose
-    name holds the words, and is left alone.
-    """
-    if (
+
+def _is_wish(intent: MusicIntent) -> bool:
+    """Return whether only free words were said (no name, mood, genre, ...)."""
+    return not (
         intent.track
         or intent.album
         or intent.media_type
@@ -247,13 +255,21 @@ def is_theme(intent: MusicIntent, item: MusicItem) -> bool:
         or intent.similar_to
         or intent.surprise
         or intent.enqueue
-    ):
+    ) and bool(_theme_words(intent))
+
+
+def is_theme(intent: MusicIntent, item: MusicItem) -> bool:
+    """
+    Return whether a request is a free-text theme, not a name we found.
+
+    "pusti audiofilsku muziku" names no artist, song or genre: the words are
+    only a wish. The search finds something that merely sounds alike, so the
+    model should line up the music. "pusti Dire Straits" finds the artist, whose
+    name holds the words, and is left alone.
+    """
+    if not _is_wish(intent):
         return False
-    words = [
-        w
-        for w in fold(intent.query or intent.artist or "").split()
-        if len(w) > 3 and w not in _THEME_SKIP  # noqa: PLR2004
-    ]
+    words = _theme_words(intent)
     if not words:
         return False
     hay = fold(item.label())
@@ -891,6 +907,10 @@ class MusicAgent:
             )
         res = await self._search.run(plan)
         if not res.items:
+            if self.queue_filler is not None and _is_wish(intent):
+                theme = intent.query or intent.artist or intent.text
+                self.queue_filler(tgt.player, theme, start=True)
+                return self._reply(intent, self._t(lang, "theme_ai"))
             return self._not_found(intent, plan.provider, res.errors)
         if res.ambiguous:
             self.session.pending = Pending(
@@ -904,9 +924,12 @@ class MusicAgent:
         item = res.items[0]
         if plan.radio_of:
             item = next((i for i in res.items if i.media_type == "artist"), item)
-        tracks = [i for i in res.items if i.media_type == "track"][:THEME_TRACKS]
-        if self.queue_filler is not None and tracks and is_theme(intent, item):
-            return await self._play_theme(intent, tgt.player, tracks)
+        if self.queue_filler is not None and is_theme(intent, item):
+            tracks = [i for i in res.items if i.media_type == "track"]
+            if not tracks:  # a wish is searched as an artist: look for songs too
+                tracks = await self._theme_tracks(intent)
+            if tracks:
+                return await self._play_theme(intent, tgt.player, tracks[:THEME_TRACKS])
         offered = [
             i for i in res.items if i.media_type == "album" and i.uri != item.uri
         ][:3]
@@ -926,6 +949,17 @@ class MusicAgent:
             and item.media_type == "artist"
             and not intent.refers_previous,
         )
+
+    async def _theme_tracks(self, intent: MusicIntent) -> list[MusicItem]:
+        """Search songs for the words of a free-text wish."""
+        text = intent.query or intent.artist or ""
+        if not text:
+            return []
+        plan = SearchPlan(
+            queries=[Query(text=text, types=["track"])], prefer_types=["track"]
+        )
+        found = await self._search.run(plan)
+        return [i for i in found.items if i.media_type == "track"]
 
     async def _play_theme(
         self, intent: MusicIntent, player: PlayerInfo, tracks: list[MusicItem]
