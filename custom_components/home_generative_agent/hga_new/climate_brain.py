@@ -31,14 +31,14 @@ from .model_router.router import TaskProfile
 _LOGGER = logging.getLogger(__name__)
 
 RECHECK_MIN, RECHECK_MAX, RECHECK_DEFAULT = 10, 60, 20  # minutes
-MIN_GAP_S = 300.0  # never ask more often than this
-RETRY_S = 600.0  # after a failure
+MIN_GAP_S = 900.0  # never ask more often than this
+RETRY_S = 900.0  # after a failure
 OUTDOOR_JUMP = 3.0  # °C: look again early
 INDOOR_JUMP = 1.5
-HISTORY_S = 3 * 3600.0
+HISTORY_S = 3600.0  # a shorter history keeps each request small
 ADVISOR_PREFER = ("iceman",)  # advisers ask the Iceman models first
 COMFORT_LOW, COMFORT_HIGH = 23.0, 24.0  # the owner's rule, °C
-TREND_POINTS = (0, 15, 30, 60, 90, 120, 180)  # minutes back
+TREND_POINTS = (0, 15, 30, 60)  # minutes back
 
 SYSTEM = (
     "Ti upravljaš klimom (toplotnom pumpom) u stanu. Dobijaš činjenice: "
