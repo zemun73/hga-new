@@ -19,6 +19,7 @@ from typing import Any
 
 MAX_STEPS = 24
 LAYOUT_MAX = 1800
+HABITS_MAX = 8
 KELVIN_MIN, KELVIN_MAX = 1800, 6500
 _COLOR_MODES = frozenset({"hs", "xy", "rgb", "rgbw", "rgbww"})
 
@@ -39,7 +40,9 @@ SYSTEM = (
     "'raspored_prostora', koristi ga: gde koje svetlo stoji i odakle se gleda, "
     "pa boje i jačinu rasporedi prostorno (pozadinsko svetlo, akcenat na slici, "
     "dubina prostora), ne nasumično. Dnevna soba i kuhinja su jedan prostor: "
-    "svetla u kuhinji se u sceni ne gase, neka budu tiha (oko 30 %)."
+    "svetla u kuhinji se u sceni ne gase, neka budu tiha (oko 30 %). "
+    "Ako postoji 'navike_korisnika', to je ono što je korisnik sam ručno "
+    "namestio; kad tražena scena to dozvoljava, drži se tih jačina i boja."
 )
 
 
@@ -114,7 +117,11 @@ def describe(lamp: LampInfo) -> dict[str, Any]:
 
 
 def build_messages(
-    request: str, lamps: list[LampInfo], hour: int, layout: str = ""
+    request: str,
+    lamps: list[LampInfo],
+    hour: int,
+    layout: str = "",
+    habits: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Return the chat messages for the model."""
     part = (
@@ -131,6 +138,8 @@ def build_messages(
     }
     if layout:
         payload["raspored_prostora"] = layout[:LAYOUT_MAX]
+    if habits:
+        payload["navike_korisnika"] = [h[:140] for h in habits[:HABITS_MAX]]
     return [
         {"role": "system", "content": SYSTEM},
         {
