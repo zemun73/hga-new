@@ -78,6 +78,7 @@ their own. See [RELEASING.md](RELEASING.md).
   switched off. What ICEMAN sends to a free provider goes to it, and its free tier may keep it.
 
 ### Changed
+- **Fix: HGA NEW did not start with the evening dim (.205/.206).** The lamp event filter was not a Home Assistant callback, so setup stopped and the kitchen, lights and scenes were off until this fix.
 - **Better search for instrumental music.** "Instrumentalnu muziku" was read as an artist name, and "opuštajuću instrumentalnu" lost the word instrumental. Now a request for music without vocals searches playlists made for it (and keeps the word when a mood, genre or occasion is asked too); ordinary requests are untouched.
 - **The evening dim.** When you lower the living room lamps in the evening, HGA remembers the time and the levels. After five evenings with nearly the same time (±45 min) and levels (±12 %), it lowers lamps 1, 2 and 3 by itself at that time, once an evening, only when somebody is home and only for lamps it owns and nobody touched in the last 30 minutes. Raising them again within half an hour counts as a no; two of those pause the habit for two weeks.
 - **Scenes use what you set by hand.** The scene designer now also gets your latest hand-made lamp brightness per time of day and the kitchen look, and keeps to them when the scene allows. (The step where the assistant dims the lights by itself after five matching actions is still to come.)

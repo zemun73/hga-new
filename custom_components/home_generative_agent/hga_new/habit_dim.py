@@ -55,6 +55,12 @@ PAUSE_DAYS = 14
 INTERVAL = timedelta(minutes=1)
 
 
+@callback
+def _is_lamp_event(data: Any) -> bool:
+    """Return whether a state change is one of the lamps (a callback, as HA needs)."""
+    return data.get("entity_id") in LAMPS
+
+
 @dataclass(frozen=True)
 class Habit:
     """The usual evening: a time of day and a level for each lamp."""
@@ -137,7 +143,7 @@ class EveningDim:
             self._hass.bus.async_listen(
                 EVENT_STATE_CHANGED,
                 self._lamp_changed,
-                event_filter=lambda d: d.get("entity_id") in LAMPS,
+                event_filter=_is_lamp_event,
             )
         )
 
