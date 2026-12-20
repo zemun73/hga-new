@@ -78,6 +78,7 @@ their own. See [RELEASING.md](RELEASING.md).
   switched off. What ICEMAN sends to a free provider goes to it, and its free tier may keep it.
 
 ### Changed
+- **The evening dim.** When you lower the living room lamps in the evening, HGA remembers the time and the levels. After five evenings with nearly the same time (±45 min) and levels (±12 %), it lowers lamps 1, 2 and 3 by itself at that time, once an evening, only when somebody is home and only for lamps it owns and nobody touched in the last 30 minutes. Raising them again within half an hour counts as a no; two of those pause the habit for two weeks.
 - **Scenes use what you set by hand.** The scene designer now also gets your latest hand-made lamp brightness per time of day and the kitchen look, and keeps to them when the scene allows. (The step where the assistant dims the lights by itself after five matching actions is still to come.)
 - **"Laku noć" by voice is ignored from 07:00 to 22:00.** The Echo mistook a television or a song for it at 13:10 and switched the house off; now the assistant answers that it is too early. The service call `hga_night start` still works at any hour.
 - A scene never leaves the kitchen bulbs dark: they stay soft (30 %) and the kitchen rules brighten them to 60 % when somebody is there, then return to the soft level.

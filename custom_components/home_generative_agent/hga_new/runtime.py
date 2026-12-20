@@ -113,6 +113,7 @@ from .environment.policy import RULES_SOURCE, AirPolicy
 from .gateway import AgentRegistry, AuditLog, ToolGateway, ToolPolicy
 from .grounding import Grounding
 from .ha_adapter import HomeAssistantAdapter
+from .habit_dim import EveningDim
 from .habits import learned_habits
 from .health import HealthSupervisor, Readiness
 from .health.components import build_checks
@@ -692,6 +693,9 @@ def _start_lights(
     runtime.lights.listeners.append(runtime.notify)
     runtime.lights.async_start()
     entry.async_on_unload(runtime.lights.async_stop)
+    dim = EveningDim(hass, runtime.gateway, runtime.audit, runtime.memory)
+    dim.async_start()
+    entry.async_on_unload(dim.async_stop)
 
 
 def _start_kitchen(
