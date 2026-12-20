@@ -128,6 +128,12 @@ _END = re.compile(
 )
 _MOOD_WORD = re.compile(r"\b(atmosfer\w*|raspolozenj\w*)\b")
 _QUESTION = re.compile(r"\b(da li|dal|jel|je li|koliko|zasto|sta|zar|ima li)\b")
+_SCENE_WORD = re.compile(r"\bscen\w*")
+_MAKE = re.compile(
+    r"\b(napravi\w*|postavi\w*|namesti\w*|smisli\w*|osmisli\w*|pripremi\w*|"
+    r"uradi\w*|daj|hocu|zelim|treba mi|hajde)\b"
+)
+_TV_WORDS = re.compile(r"\b(televizor\w*|tv|gledam\w*|serij\w*)\b")
 
 
 def mood_of(text: str) -> Mood | None:
@@ -155,6 +161,18 @@ def asks_for_unknown_mood(text: str) -> bool:
         and mood_of(t) is None
         and not _QUESTION.search(t)
         and not _END.search(t)
+    )
+
+
+def asks_for_scene(text: str) -> bool:
+    """Return whether any scene is asked for ("napravi horor scenu")."""
+    t = fold(text)
+    return (
+        bool(_SCENE_WORD.search(t))
+        and bool(_MAKE.search(t))
+        and not _QUESTION.search(t)
+        and not _END.search(t)
+        and not _TV_WORDS.search(t)
     )
 
 
@@ -239,10 +257,13 @@ class MoodAgent:
 
     def wants(self, text: str) -> bool:
         """Return whether the sentence asks for an atmosphere or ends the active one."""
-        if asks_for_mood(text) or asks_for_unknown_mood(text):
+        if asks_for_mood(text) or asks_for_unknown_mood(text) or asks_for_scene(text):
             return True
+        t = fold(text)
         return bool(
-            self._before and _MOOD_WORD.search(fold(text)) and asks_to_end(text)
+            self._before
+            and (_MOOD_WORD.search(t) or _SCENE_WORD.search(t))
+            and asks_to_end(text)
         )
 
     def lamps(self) -> list[Lamp]:

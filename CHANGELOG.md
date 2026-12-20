@@ -78,6 +78,7 @@ their own. See [RELEASING.md](RELEASING.md).
   switched off. What ICEMAN sends to a free provider goes to it, and its free tier may keep it.
 
 ### Changed
+- Any scene asked for ("napravi horor scenu", "scenu kao u kafiću") is now designed by the AI like an atmosphere, not only sentences with "atmosfera"; scenes for the television still go to the television scene.
 - The air and climate AI brains ask the model less often to spare the free-tier limits: at most every 10 minutes (air) and 15 minutes (climate), with a 1-hour history in each request instead of 3 hours.
 - Voice commands that never needed a model no longer reach it: English TV chatter is dropped, greetings and the time of day are answered from the clock, and the voice assistant can only use `forget_memory` from a typed request. "Lampa tri" now means lamp 3, "sve lampe u crveno" reaches every lamp and names the ones that cannot take a colour, and "pojačaj pojačalo na šezdeset" sets the streamer volume.
 
