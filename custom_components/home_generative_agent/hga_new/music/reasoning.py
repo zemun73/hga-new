@@ -169,9 +169,10 @@ def build_plan(intent: MusicIntent, session: MusicSession | None) -> SearchPlan:
         )
     elif intent.occasion and intent.occasion in _OCCASION_TERMS:
         words = _OCCASION_TERMS[intent.occasion]
-        p.queries.append(Query(text=words[0], types=["playlist", "radio"]))
+        tail = " instrumental" if intent.vocals == "none" else ""
+        p.queries.append(Query(text=words[0] + tail, types=["playlist", "radio"]))
         for w in words[1:]:
-            p.queries.append(Query(text=w, types=["playlist"]))
+            p.queries.append(Query(text=w + tail, types=["playlist"]))
         p.prefer_types = ["playlist"]
         p.notes.append(
             f"prilika '{intent.occasion}': tražim plejliste "
@@ -187,21 +188,35 @@ def build_plan(intent: MusicIntent, session: MusicSession | None) -> SearchPlan:
             terms.append(intent.era)
         if intent.origin == "domestic":
             terms.append("ex yu")
-        p.queries.append(Query(text=" ".join(terms), types=["playlist", "radio"]))
+        tail = " instrumental" if intent.vocals == "none" else ""
+        p.queries.append(
+            Query(text=" ".join(terms) + tail, types=["playlist", "radio"])
+        )
         if intent.mood and len(_MOOD_TERMS.get(intent.mood, [])) > 1:
             p.queries.append(
-                Query(text=_MOOD_TERMS[intent.mood][1], types=["playlist"])
+                Query(text=_MOOD_TERMS[intent.mood][1] + tail, types=["playlist"])
             )
+        if tail:
+            p.boost_words = ["instrumental"]
+            p.notes.append("bez vokala: dodajem 'instrumental' u svaku pretragu")
         p.prefer_types = ["playlist"]
         p.notes.append("raspoloženje/žanr/period kao pretraga plejlista")
     elif intent.vocals == "none":
         base = artist or (session.artist if session else None) or ""
-        p.queries.append(
-            Query(
-                text=f"{base} instrumental".strip(),
-                types=["album", "playlist", "track"],
+        if base:
+            p.queries.append(
+                Query(text=f"{base} instrumental", types=["album", "playlist", "track"])
             )
-        )
+        else:
+            # No artist: the word alone finds tracks that merely carry it in the
+            # title (an "Instrumental" version of a band's song). Playlists made
+            # for listening to music without vocals are the better source.
+            p.queries += [
+                Query(text="relaxing instrumental music", types=["playlist"]),
+                Query(text="instrumental piano", types=["playlist"]),
+                Query(text="film soundtrack instrumental", types=["playlist"]),
+            ]
+            p.prefer_types = ["playlist"]
         p.boost_words = ["instrumental"]
         p.notes.append("bez vokala: tražim instrumental (heuristika)")
     elif intent.best_of and artist:

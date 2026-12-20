@@ -159,6 +159,8 @@ _BOUNDARY = {
 _MOODS = {
     "opusten": "relaxed",
     "opustan": "relaxed",
+    "opustaj": "relaxed",  # "opuštajuća muzika"
+    "umirujuc": "calm",
     "relax": "relaxed",
     "chill": "relaxed",
     "mirn": "calm",
@@ -644,6 +646,8 @@ _MODIFIER_WORDS = set(_ERAS) | {
 
 def _is_modifier(fw: str) -> bool:
     if fw in _MODIFIER_WORDS or fw in _SOURCES:
+        return True
+    if fw.startswith(("instrumental", "vokal")):  # "instrumentalnu", "vokala"
         return True
     return any(
         fw.startswith(stem)
