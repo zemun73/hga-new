@@ -1466,7 +1466,7 @@ def _theme_data(ma) -> None:
     }
 
 
-async def test_a_free_text_theme_plays_three_and_the_model_lines_up_the_rest(
+async def test_a_free_text_theme_plays_one_and_the_model_lines_up_the_rest(
     hass, ma
 ) -> None:
     _theme_data(ma)
@@ -1475,7 +1475,7 @@ async def test_a_free_text_theme_plays_three_and_the_model_lines_up_the_rest(
     agent.queue_filler = lambda player, theme: asked.append((player.entity_id, theme))
     r = await agent.handle("pusti audiofilsku muziku na cambridge-u")
     assert r.ok, r.text
-    assert len(ma.played()) == 3  # the first song and two more added
+    assert len(ma.played()) == 1  # one song; the model fills the queue meanwhile
     assert "AI" in r.text
     assert asked
     assert "audiofilsku" in asked[0][1]

@@ -41,7 +41,7 @@ _T: dict[str, dict[str, str]] = {
     "sr": {
         "playing": "Puštam {what} na {player}.",
         "queued": "Dodato u red na {player}: {what}.",
-        "theme_rest": "Ostatak reda slaže AI po tvom zahtevu.",
+        "theme_rest": "Dok ova svira, AI slaže ostatak reda po tvom zahtevu.",
         "paused": "Pauzirano na {player}.",
         "resumed": "Nastavljam na {player}.",
         "stopped": "Zaustavljeno na {player}.",
@@ -83,7 +83,7 @@ _T: dict[str, dict[str, str]] = {
     "en": {
         "playing": "Playing {what} on {player}.",
         "queued": "Added to the queue on {player}: {what}.",
-        "theme_rest": "The model is lining up the rest of the queue.",
+        "theme_rest": "While this plays, the model lines up the rest of the queue.",
         "paused": "Paused on {player}.",
         "resumed": "Resuming on {player}.",
         "stopped": "Stopped on {player}.",
@@ -218,7 +218,9 @@ def tv_sound_request(folded: str) -> bool:
     )
 
 
-THEME_TRACKS = 3  # songs our own search plays before the model lines up the rest
+THEME_TRACKS = (
+    1  # one song from our search; the model has its whole length to line up the rest
+)
 _THEME_SKIP = frozenset({"muziku", "muzika", "muzike", "pesme", "pesmu", "nesto"})
 
 
@@ -928,7 +930,7 @@ class MusicAgent:
     async def _play_theme(
         self, intent: MusicIntent, player: PlayerInfo, tracks: list[MusicItem]
     ) -> MusicReply:
-        """Play the first songs our search found; the model lines up the rest."""
+        """Play the first song our search found; the model lines up the rest."""
         reply = await self._play_item(intent, tracks[0], player)
         if not reply.ok:
             return reply
