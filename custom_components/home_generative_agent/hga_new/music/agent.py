@@ -41,6 +41,7 @@ _T: dict[str, dict[str, str]] = {
     "sr": {
         "playing": "Puštam {what} na {player}.",
         "queued": "Dodato u red na {player}: {what}.",
+        "album_rest": "Ostatak albuma AI slaže sa izvora najboljeg zvuka.",
         "theme_rest": "Dok ova svira, AI slaže ostatak reda po tvom zahtevu.",
         "theme_ai": (
             "Tačno to nisam našao, pa AI bira pesme po tvom zahtevu i uskoro počinje."
@@ -86,6 +87,7 @@ _T: dict[str, dict[str, str]] = {
     "en": {
         "playing": "Playing {what} on {player}.",
         "queued": "Added to the queue on {player}: {what}.",
+        "album_rest": "The model lines up the rest of the album, best sound first.",
         "theme_rest": "While this plays, the model lines up the rest of the queue.",
         "theme_ai": (
             "I found nothing by that name, so the model is picking songs for you."
@@ -272,6 +274,8 @@ def is_theme(intent: MusicIntent, item: MusicItem) -> bool:
     words = _theme_words(intent)
     if not words:
         return False
+    if item.media_type in {"playlist", "radio"}:
+        return True  # a ready-made list that merely carries the words
     hay = fold(item.label())
     return not all(w[:6] in hay for w in words)
 
@@ -282,6 +286,9 @@ class MusicAgent:
     stage: str = ""
     last_failure: dict[str, Any] | None = None
     tv_muter: Any = None  # the TvMuter, set by the runtime (television volume)
+    album_filler: Any = (
+        None  # (player, album, first_uri) -> None: model picks the copies
+    )
     queue_filler: Any = None  # (player, theme) -> None: the model lines up the rest
 
     def __init__(
@@ -924,6 +931,14 @@ class MusicAgent:
         item = res.items[0]
         if plan.radio_of:
             item = next((i for i in res.items if i.media_type == "artist"), item)
+        if (
+            self.album_filler is not None
+            and item.media_type == "album"
+            and not intent.enqueue
+        ):
+            first = await self._album_first(item)
+            if first is not None:
+                return await self._play_album(intent, tgt.player, item, first)
         if self.queue_filler is not None and is_theme(intent, item):
             tracks = [i for i in res.items if i.media_type == "track"]
             if not tracks:  # a wish is searched as an artist: look for songs too
@@ -949,6 +964,46 @@ class MusicAgent:
             and item.media_type == "artist"
             and not intent.refers_previous,
         )
+
+    async def _album_first(self, album: MusicItem) -> MusicItem | None:
+        """Return the album's first song from the best source (our own rule)."""
+        found = await self._search.run(
+            SearchPlan(
+                queries=[
+                    Query(
+                        text=album.name,
+                        types=["track"],
+                        artist=album.artist or None,
+                        album=album.name,
+                    )
+                ],
+                prefer_types=["track"],
+                want_album=album.name,
+                want_artist=album.artist or None,
+            )
+        )
+        want = fold(album.name)
+        tracks = [
+            i
+            for i in found.items
+            if i.media_type == "track" and (not i.album or want in fold(i.album))
+        ]
+        return tracks[0] if tracks else None
+
+    async def _play_album(
+        self,
+        intent: MusicIntent,
+        player: PlayerInfo,
+        album: MusicItem,
+        first: MusicItem,
+    ) -> MusicReply:
+        """Play the first song; the model lines up the rest, best sound first."""
+        reply = await self._play_item(intent, first, player)
+        if not reply.ok:
+            return reply
+        self.album_filler(player, album, first.uri)
+        extra = self._t(intent.language, "album_rest")
+        return self._reply(intent, f"{reply.text} {extra}", **reply.data)
 
     async def _theme_tracks(self, intent: MusicIntent) -> list[MusicItem]:
         """Search songs for the words of a free-text wish."""
