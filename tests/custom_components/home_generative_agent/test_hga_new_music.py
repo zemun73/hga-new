@@ -54,6 +54,13 @@ def alb(name: str, artist: str, prov: str = "library", n: int = 1) -> dict[str, 
     }
 
 
+def _only_kinds(base: dict[str, list], kinds: Any) -> dict[str, list]:
+    if not kinds:
+        return base
+    kinds = [kinds] if isinstance(kinds, str) else kinds
+    return {k: (v if k.rstrip("s") in kinds else []) for k, v in base.items()}
+
+
 def trk(name: str, artist: str, prov: str = "library", n: int = 1) -> dict[str, Any]:
     return {
         "media_type": "track",
@@ -95,7 +102,7 @@ class FakeMA:
                 if k in key:
                     for kind, items in v.items():
                         base[kind] = base[kind] + items
-            return base
+            return _only_kinds(base, call.data.get("media_type"))
 
         async def get_library(call: ServiceCall) -> dict[str, Any]:
             self.calls.append(call)
@@ -1517,3 +1524,64 @@ def test_the_model_is_told_what_the_user_asked_for() -> None:
     assert "audiofilsku" in pick[1]["content"]
     assert "10" in pick[0]["content"]
     assert "Korisnik je tražio" not in phrases_messages([], "22:00")[1]["content"]
+
+
+async def test_a_wish_searched_as_an_artist_still_gets_songs_and_the_model(
+    hass, ma
+) -> None:
+    ma.search_data["audiofilsku muziku"] = {
+        "artists": [art("Audio Fool Band", n=60)],
+        "tracks": [trk("Cold Cold Heart", "Some Quartet", n=51)],
+    }
+    agent, *_ = build(hass)
+    asked: list[str] = []
+    agent.queue_filler = lambda _player, theme: asked.append(theme)
+    r = await agent.handle("pusti audiofilsku muziku na cambridge-u")
+    assert r.ok, r.text
+    assert asked
+    assert ma.played()[-1].data["media_id"] == "library://track/51"
+
+
+async def test_the_keeper_asks_the_best_models_first_and_notes_who_answered(
+    hass,
+) -> None:
+    from custom_components.home_generative_agent.hga_new.model_router.router import (
+        TaskProfile,
+    )
+    from custom_components.home_generative_agent.hga_new.music.keeper import QueueKeeper
+
+    seen: list[tuple[TaskProfile, tuple[str, ...]]] = []
+
+    class Result:
+        text = '{"phrases": ["x"]}'
+
+    class Routed:
+        result = Result()
+        model_key = "opencode/best"
+
+    class Router:
+        async def complete(self, profile, messages, **kw: Any):
+            seen.append((profile, kw.get("prefer", ())))
+            return Routed()
+
+    keeper = QueueKeeper(hass, None, None, None, None, Router())
+    assert keeper.status["best_quality"] is True
+    await keeper._phrases([], "22:00", "audiofilsku")
+    assert seen[0] == (TaskProfile.PLAN, ())
+    assert keeper._models == ["opencode/best"]
+    keeper.best_quality = False
+    seen.clear()
+    await keeper._phrases([], "22:00")
+    assert seen[0][0] == TaskProfile.FAST
+
+
+async def test_a_wish_that_finds_nothing_is_handed_to_the_model_to_start(
+    hass, ma
+) -> None:
+    agent, *_ = build(hass)
+    asked: list[tuple[str, bool]] = []
+    agent.queue_filler = lambda _p, theme, start=False: asked.append((theme, start))
+    r = await agent.handle("pusti audiofilsku muziku na cambridge-u")
+    assert r.ok, r.text
+    assert asked == [("audiofilsku muziku", True)]
+    assert "AI" in r.text

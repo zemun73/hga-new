@@ -23,6 +23,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.helpers.event import async_track_time_interval
 
 from ..climate_brain import ask_json, parse_json_object  # noqa: TID252
+from ..model_router.router import TaskProfile  # noqa: TID252
 from .models import fold
 from .reasoning import Query, SearchPlan
 
@@ -46,6 +47,9 @@ MIN_GAP_S = 240.0  # after a round, wait before the next one
 MAX_ROUNDS_PER_HOUR = 8
 PER_ARTIST = 2
 ASK_TIMEOUT_S = 90.0  # the queue still holds minutes of music: no hurry
+# Best quality: the planning (strongest) models are asked first, the quick ones
+# only if those do not answer. The advisers' usual "iceman first" is dropped.
+BEST_PROFILES = (TaskProfile.PLAN, TaskProfile.PLAN, TaskProfile.FAST)
 
 
 def _item_list(queue: dict[str, Any]) -> list[Any]:
@@ -188,11 +192,19 @@ class QueueKeeper:
         self._s = session
         self._search = search
         self._router = router
+        self.best_quality = True
+        self._models: list[str] = []
         self._busy = False
         self._last_round = 0.0
         self._rounds: list[float] = []
         self._cancel: Any = None
-        self.status: dict[str, Any] = {"rounds": 0, "added": 0, "last": None}
+        self.status: dict[str, Any] = {
+            "rounds": 0,
+            "added": 0,
+            "last": None,
+            "models": [],
+            "best_quality": True,
+        }
 
     def async_start(self) -> None:
         """Start the minute check."""
@@ -245,17 +257,29 @@ class QueueKeeper:
         finally:
             self._busy = False
 
-    def fill_now(self, player: PlayerInfo, theme: str) -> None:
-        """Line up songs for a free-text request now (the first ones are playing)."""
+    def fill_now(self, player: PlayerInfo, theme: str, start: bool = False) -> None:  # noqa: FBT001, FBT002
+        """
+        Line up songs for a free-text request now.
+
+        With ``start`` nothing is playing yet: the first pick is played, the rest
+        are added behind it.
+        """
         if self._busy:
             return
-        self._hass.async_create_task(self._fill_theme(player, theme))
+        self._hass.async_create_task(self._fill_theme(player, theme, start))
 
-    async def _fill_theme(self, player: PlayerInfo, theme: str) -> None:
+    async def _fill_theme(
+        self,
+        player: PlayerInfo,
+        theme: str,
+        start: bool = False,  # noqa: FBT001, FBT002
+    ) -> None:
         self._busy = True
         try:
             queue = await self._pb.queue_of(player, READ_LIMIT) or {}
-            await self._refill(player, queue, theme=theme, add_max=THEME_ADD)
+            await self._refill(
+                player, queue, theme=theme, add_max=THEME_ADD, start=start
+            )
         except Exception as err:  # noqa: BLE001  music must never break the house
             self.status["last"] = f"greška: {err}"[:200]
             LOGGER.warning("music keeper failed: %s", err)
@@ -268,10 +292,13 @@ class QueueKeeper:
         queue: dict[str, Any],
         theme: str = "",
         add_max: int = ADD_MAX,
+        start: bool = False,  # noqa: FBT001, FBT002
     ) -> None:
         from homeassistant.util import dt as dt_util  # noqa: PLC0415
 
         self.status["rounds"] += 1
+        self._models = []
+        self.status["best_quality"] = self.best_quality
         history = [i.label() for i in list(self._s.history)[-8:]]
         if self._s.current:
             history.append(self._s.current.label())
@@ -308,25 +335,41 @@ class QueueKeeper:
         how = "AI izbor" if chosen else "poredak po ukusu"
         picks = chosen or self._by_rank(cands)[:add_max]
         added: list[str] = []
-        for item in picks:
-            res = await self._pb.play(item, player, enqueue="add")
+        for n, item in enumerate(picks):
+            first = start and n == 0
+            res = await self._pb.play(item, player, enqueue=None if first else "add")
             if not res.ok:
                 self.status["last"] = f"dodavanje stalo: {res.message}"[:200]
                 break
             self._s.recommended.append(item.uri)
             added.append(item.label())
         self.status["added"] += len(added)
+        self.status["models"] = list(self._models)
         if added:
+            who = ", ".join(dict.fromkeys(self._models)) or "bez modela"
             self.status["last"] = (
-                f"{used} fraze [{', '.join(phrases)}], {how}: " + "; ".join(added)
-            )[:300]
+                f"[{who}] {used} fraze [{', '.join(phrases)}], {how}"
+                + (f", tema '{theme}'" if theme else "")
+                + ": "
+                + "; ".join(added)
+            )[:500]
+
+    async def _ask(self, messages: list[dict[str, str]]) -> Any:
+        """Ask the model (best quality first when asked); remember who answered."""
+        if self.best_quality:
+            routed, _err = await ask_json(
+                self._router, messages, ASK_TIMEOUT_S, prefer=(), profiles=BEST_PROFILES
+            )
+        else:
+            routed, _err = await ask_json(self._router, messages, ASK_TIMEOUT_S)
+        if routed is not None:
+            self._models.append(str(routed.model_key))
+        return routed
 
     async def _phrases(
         self, history: list[str], hour: str, theme: str = ""
     ) -> list[str]:
-        routed, _err = await ask_json(
-            self._router, phrases_messages(history, hour, theme), ASK_TIMEOUT_S
-        )
+        routed = await self._ask(phrases_messages(history, hour, theme))
         return parse_phrases(routed.result.text or "") if routed else []
 
     async def _pick(
@@ -338,11 +381,7 @@ class QueueKeeper:
         add_max: int = ADD_MAX,
     ) -> list[MusicItem]:
         labels = [c.label() for c in cands]
-        routed, _err = await ask_json(
-            self._router,
-            pick_messages(labels, history, hour, theme, add_max),
-            ASK_TIMEOUT_S,
-        )
+        routed = await self._ask(pick_messages(labels, history, hour, theme, add_max))
         nums = parse_picks(routed.result.text or "", len(cands)) if routed else []
         return self._limit_artists([cands[n - 1] for n in nums])[:add_max]
 
