@@ -3,8 +3,11 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from custom_components.home_generative_agent.hga_new.moodplan import (
     LampInfo,
+    build_messages,
     parse_plan,
 )
 from custom_components.home_generative_agent.hga_new.moods import (
@@ -91,7 +94,6 @@ def test_the_model_plan_is_checked_against_the_offered_lamps() -> None:
 
 # --- the agent that dresses the house ------------------------------------------
 
-from types import SimpleNamespace  # noqa: E402
 from typing import Any  # noqa: E402
 
 import pytest  # noqa: E402
@@ -376,3 +378,30 @@ def test_any_scene_is_designed_by_the_ai() -> None:
     assert not asks_for_scene("pusti scenu film")
     assert not asks_for_scene("napravi scenu za gledanje televizora")
     assert not asks_for_scene("ugasi scenu")
+
+
+def test_the_house_plan_goes_to_the_model_when_the_prompt_has_one() -> None:
+    prompt = (
+        "## 15. STIL\nkratko\n\n## PLAN KUĆE\nLampa 3 je iza garniture.\n"
+        "Svetlo slika je akcenat.\n\n## 17. MUZIKA\nstrimer\n"
+    )
+    entry = SimpleNamespace(options={"prompt": prompt})
+    hass = SimpleNamespace(
+        config_entries=SimpleNamespace(async_entries=lambda _d: [entry])
+    )
+    agent = MoodAgent(hass, None, None, None)
+    text = agent.layout()
+    assert "Lampa 3 je iza garniture." in text
+    assert "strimer" not in text
+    assert "kratko" not in text
+    msgs = build_messages("horor scena", [], 21, text)
+    assert "raspored_prostora" in msgs[1]["content"]
+    assert "raspored_prostora" not in build_messages("x", [], 21)[1]["content"]
+
+
+def test_no_house_plan_means_no_layout() -> None:
+    entry = SimpleNamespace(options={"prompt": "## 1. JEZIK\nsrpski"})
+    hass = SimpleNamespace(
+        config_entries=SimpleNamespace(async_entries=lambda _d: [entry])
+    )
+    assert MoodAgent(hass, None, None, None).layout() == ""

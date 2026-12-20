@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 MAX_STEPS = 24
+LAYOUT_MAX = 1800
 KELVIN_MIN, KELVIN_MAX = 1800, 6500
 _COLOR_MODES = frozenset({"hs", "xy", "rgb", "rgbw", "rgbww"})
 
@@ -34,7 +35,10 @@ SYSTEM = (
     "samo pale i gase imaju samo on. Ne koristi treptanje ni brze promene, samo "
     "mirna, stalna svetla. Boje rasporedi smisleno po sobama i svetlima, svako "
     "svetlo može imati svoju. Svetla koja ne trebaju atmosferi ugasi ili "
-    "izostavi. Ne diraj ništa osim ponuđenih svetala."
+    "izostavi. Ne diraj ništa osim ponuđenih svetala. Ako postoji "
+    "'raspored_prostora', koristi ga: gde koje svetlo stoji i odakle se gleda, "
+    "pa boje i jačinu rasporedi prostorno (pozadinsko svetlo, akcenat na slici, "
+    "dubina prostora), ne nasumično."
 )
 
 
@@ -109,7 +113,7 @@ def describe(lamp: LampInfo) -> dict[str, Any]:
 
 
 def build_messages(
-    request: str, lamps: list[LampInfo], hour: int
+    request: str, lamps: list[LampInfo], hour: int, layout: str = ""
 ) -> list[dict[str, Any]]:
     """Return the chat messages for the model."""
     part = (
@@ -124,6 +128,8 @@ def build_messages(
         "doba_dana": f"{part} ({hour}h)",
         "svetla": [describe(lamp) for lamp in lamps],
     }
+    if layout:
+        payload["raspored_prostora"] = layout[:LAYOUT_MAX]
     return [
         {"role": "system", "content": SYSTEM},
         {
