@@ -14,11 +14,13 @@ from custom_components.home_generative_agent.hga_new.moods import (
     MODEL_TIMEOUT_S,
     MOODS,
     Lamp,
+    Step,
     asks_for_mood,
     asks_for_scene,
     asks_for_unknown_mood,
     asks_to_end,
     build_plan,
+    keep_kitchen_soft,
     mood_of,
 )
 
@@ -405,3 +407,22 @@ def test_no_house_plan_means_no_layout() -> None:
         config_entries=SimpleNamespace(async_entries=lambda _d: [entry])
     )
     assert MoodAgent(hass, None, None, None).layout() == ""
+
+
+def test_a_scene_never_leaves_the_kitchen_bulbs_dark() -> None:
+    k1 = lamp("light.k1", "Kuhinja", "Kuhinja 1", {"hs", "color_temp"}, "on")
+    k2 = lamp("light.k2", "Kuhinja", "Kuhinja 2", {"hs", "color_temp"}, "off")
+    main = lamp("light.kg", "Kuhinja", "Glavno svetlo kuhinja", {"brightness"}, "off")
+    lamp3 = lamp("light.l3", "Dnevna soba", "lampa 3", {"brightness"}, "on")
+    steps = [Step("light.k1", "turn_off", {}, "k1 ugašeno")]
+    out = keep_kitchen_soft(steps, [k1, k2, main, lamp3])
+    by = {s.entity_id: s for s in out}
+    assert by["light.k1"].service == "turn_on"
+    assert by["light.k1"].data["brightness_pct"] == 30
+    assert by["light.k1"].data["color_temp_kelvin"] == 2700
+    assert by["light.k2"].service == "turn_on"  # omitted: given the soft look
+    assert "light.kg" not in by  # the main kitchen light stays out
+    assert "light.l3" not in by
+    planned = Step("light.k2", "turn_on", {"brightness_pct": 55}, "k2")
+    out = keep_kitchen_soft([planned], [k1, k2])
+    assert [s for s in out if s.entity_id == "light.k2"] == [planned]

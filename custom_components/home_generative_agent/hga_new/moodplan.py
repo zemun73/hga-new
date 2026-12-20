@@ -38,7 +38,8 @@ SYSTEM = (
     "izostavi. Ne diraj ništa osim ponuđenih svetala. Ako postoji "
     "'raspored_prostora', koristi ga: gde koje svetlo stoji i odakle se gleda, "
     "pa boje i jačinu rasporedi prostorno (pozadinsko svetlo, akcenat na slici, "
-    "dubina prostora), ne nasumično."
+    "dubina prostora), ne nasumično. Dnevna soba i kuhinja su jedan prostor: "
+    "svetla u kuhinji se u sceni ne gase, neka budu tiha (oko 30 %)."
 )
 
 
