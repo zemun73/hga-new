@@ -1664,3 +1664,17 @@ def test_the_album_question_names_the_source_and_asks_for_the_best_sound() -> No
 )
 def test_an_english_in_inside_a_title_is_not_a_player_word(text, album) -> None:
     assert parse(text).album == album
+
+
+def test_plex_beats_deezer_and_youtube_is_only_the_last_resort() -> None:
+    from custom_components.home_generative_agent.hga_new.music.keeper import (
+        QueueKeeper,
+    )
+
+    items = [
+        MusicItem("ytmusic_x://track/1", "Only On YT", "track", ["A"]),
+        MusicItem("deezer--x://track/2", "Both", "track", ["A"]),
+        MusicItem("plex--y://track/3", "Both", "track", ["A"]),
+    ]
+    got = QueueKeeper._album_by_rule(items)  # noqa: SLF001
+    assert [g.uri for g in got] == ["ytmusic_x://track/1", "plex--y://track/3"]

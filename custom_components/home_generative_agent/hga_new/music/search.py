@@ -27,7 +27,13 @@ if TYPE_CHECKING:
 
 TIMEOUT = 12
 AMBIGUITY_GAP = 0.35
-_QUALITY = {"library": 0.4, "filesystem": 0.4, "deezer": 0.3, "ytmusic": 0.3}
+_QUALITY = {
+    "library": 0.4,
+    "filesystem": 0.4,
+    "plex": 0.4,
+    "deezer": 0.3,
+    "ytmusic": 0.1,  # last resort: lossy, used when nothing else has the song
+}
 
 
 @dataclass(slots=True)
