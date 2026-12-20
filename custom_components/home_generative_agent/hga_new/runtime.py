@@ -171,7 +171,7 @@ from .music.tvmute import BUDGET_POOL as TV_MUTE_POOL
 from .music.tvmute import BUDGET_POOL_LIMIT as TV_MUTE_POOL_LIMIT
 from .music.tvmute import TvMuter
 from .news import NewsAdapter, NewsAgent, is_news_question
-from .night import END_AT, NightMode, is_goodnight
+from .night import END_AT, NightMode, is_goodnight, too_early
 from .orchestrator import (
     AgentOrchestrator,
     AgentSpec,
@@ -1383,6 +1383,13 @@ def _start_orchestrator(  # noqa: PLR0915
     async def run_night(_: str) -> BrainReply:
         if runtime.night is None:
             return BrainReply(handled=True, text="Noćni režim nije pokrenut.", ok=False)
+        if too_early(dt_util.now()):
+            runtime.audit.record("night_ignored", heard=runtime.night.said)
+            return BrainReply(
+                handled=True,
+                text="Još je rano za laku noć, to važi tek posle 22 časa.",
+                ok=False,
+            )
         ok, text, res = await runtime.night.start()
         return BrainReply(handled=True, text=text, ok=ok, data=res.as_dict())
 

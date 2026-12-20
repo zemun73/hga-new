@@ -25,6 +25,7 @@ from custom_components.home_generative_agent.hga_new.night import (
     LIVING_ROOM_LIGHTS,
     is_goodnight,
     next_end,
+    too_early,
 )
 from custom_components.home_generative_agent.hga_new.runtime import (
     async_setup_hga_new,
@@ -452,3 +453,15 @@ def test_the_entity_ids_are_the_ones_found_in_this_home() -> None:
     assert set(DEFAULT_BULBS) <= set(KITCHEN_LIGHTS)
     assert "light.radno_svetlo_kuhinja" in KITCHEN_LIGHTS
     assert "light.hodnik_svetlo" not in {*KITCHEN_LIGHTS, *LIVING_ROOM_LIGHTS}
+
+
+def test_a_spoken_goodnight_is_ignored_between_0700_and_2200() -> None:
+    tz = dt.timezone(timedelta(hours=1))
+    day = dt.datetime(2026, 12, 20, tzinfo=tz)
+    assert too_early(day.replace(hour=13, minute=10))
+    assert too_early(day.replace(hour=7))
+    assert too_early(day.replace(hour=21, minute=59))
+    assert not too_early(day.replace(hour=22))
+    assert not too_early(day.replace(hour=23, minute=30))
+    assert not too_early(day.replace(hour=2))
+    assert not too_early(day.replace(hour=6, minute=59))
