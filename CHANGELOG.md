@@ -78,6 +78,7 @@ their own. See [RELEASING.md](RELEASING.md).
   switched off. What ICEMAN sends to a free provider goes to it, and its free tier may keep it.
 
 ### Changed
+- **Free-text music requests: our search plays three, the model lines up the rest.** "Pusti audiofilsku muziku" names no artist, song or genre. HGA now plays the first three songs its own search finds and, right away, asks the model for search phrases that fit what you asked and picks up to ten real results for the queue. Named artists, albums, moods and genres are handled as before.
 - **Instrumental music is not only calm.** A plain request for instrumentals now searches rock, jazz, guitar, film and electronic playlists too, not only relaxing ones.
 - **Fix: HGA NEW did not start with the evening dim (.205/.206).** The lamp event filter was not a Home Assistant callback, so setup stopped and the kitchen, lights and scenes were off until this fix.
 - **Better search for instrumental music.** "Instrumentalnu muziku" was read as an artist name, and "opuštajuću instrumentalnu" lost the word instrumental. Now a request for music without vocals searches playlists made for it (and keeps the word when a mood, genre or occasion is asked too); ordinary requests are untouched.

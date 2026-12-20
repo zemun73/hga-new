@@ -41,6 +41,7 @@ INTERVAL_S = 60
 LOW = 3  # songs left at which more are found
 READ_LIMIT = 60  # a longer queue is left alone
 ADD_MAX = 5
+THEME_ADD = 10  # songs the model lines up at once for a free-text request
 MIN_GAP_S = 240.0  # after a round, wait before the next one
 MAX_ROUNDS_PER_HOUR = 8
 PER_ARTIST = 2
@@ -89,7 +90,8 @@ def queue_uris(queue: dict[str, Any]) -> set[str]:
 PHRASES = (
     "Pomažeš da muzika nastavi da svira. Dobijaš šta se do sada slušalo i sat. "
     "Predloži 3 kratke fraze za pretragu pesama (izvođač, pesma ili žanr, "
-    "2-4 reči) koje se nastavljaju na to što svira, bez ponavljanja istih "
+    "2-4 reči) koje se nastavljaju na to što svira, a ako je navedeno šta je "
+    "korisnik tražio, drži se toga, bez ponavljanja istih "
     'pesama. Vrati SAMO JSON: {"search": ["...", "...", "..."]}'
 )
 PICK = (
@@ -98,18 +100,25 @@ PICK = (
     "rezultata pretrage. Izaberi najviše {n} brojeva sa spiska, redom kojim "
     "treba da sviraju: da se uklapaju u raspoloženje i sat, da se ne ponavlja "
     "isti izvođač i da ne budu loše obrade ili uživo snimci ako ima boljih. "
+    "Ako je navedeno šta je korisnik tražio, to je glavno merilo. "
     'Vrati SAMO JSON: {{"pick": [3, 1, 7]}}'
 )
 
 
-def phrases_messages(history: list[str], hour: str) -> list[dict[str, str]]:
+def _asked(theme: str) -> str:
+    return f"Korisnik je tražio: „{theme[:120]}“. " if theme else ""
+
+
+def phrases_messages(
+    history: list[str], hour: str, theme: str = ""
+) -> list[dict[str, str]]:
     """Return the question that asks the model for search phrases."""
     return [
         {"role": "system", "content": PHRASES},
         {
             "role": "user",
             "content": (
-                f"Sat: {hour}. Slušalo se (od starijeg ka novijem): "
+                f"{_asked(theme)}Sat: {hour}. Slušalo se (od starijeg ka novijem): "
                 f"{'; '.join(history) or 'ništa'}.\nOdgovori samo JSON."
             ),
         },
@@ -126,16 +135,21 @@ def parse_phrases(text: str) -> list[str]:
 
 
 def pick_messages(
-    labels: list[str], history: list[str], hour: str
+    labels: list[str],
+    history: list[str],
+    hour: str,
+    theme: str = "",
+    count: int = ADD_MAX,
 ) -> list[dict[str, str]]:
     """Return the question that asks the model to pick songs from a list."""
     listing = "\n".join(f"{n}. {c}" for n, c in enumerate(labels, 1))
     return [
-        {"role": "system", "content": PICK.format(n=ADD_MAX)},
+        {"role": "system", "content": PICK.format(n=count)},
         {
             "role": "user",
             "content": (
-                f"Sat: {hour}. Slušalo se: {'; '.join(history) or 'ništa'}.\n"
+                f"{_asked(theme)}Sat: {hour}. "
+                f"Slušalo se: {'; '.join(history) or 'ništa'}.\n"
                 f"Spisak:\n{listing}\nOdgovori samo JSON."
             ),
         },
@@ -231,16 +245,39 @@ class QueueKeeper:
         finally:
             self._busy = False
 
-    async def _refill(self, player: PlayerInfo, queue: dict[str, Any]) -> None:
+    def fill_now(self, player: PlayerInfo, theme: str) -> None:
+        """Line up songs for a free-text request now (the first ones are playing)."""
+        if self._busy:
+            return
+        self._hass.async_create_task(self._fill_theme(player, theme))
+
+    async def _fill_theme(self, player: PlayerInfo, theme: str) -> None:
+        self._busy = True
+        try:
+            queue = await self._pb.queue_of(player, READ_LIMIT) or {}
+            await self._refill(player, queue, theme=theme, add_max=THEME_ADD)
+        except Exception as err:  # noqa: BLE001  music must never break the house
+            self.status["last"] = f"greška: {err}"[:200]
+            LOGGER.warning("music keeper failed: %s", err)
+        finally:
+            self._busy = False
+
+    async def _refill(
+        self,
+        player: PlayerInfo,
+        queue: dict[str, Any],
+        theme: str = "",
+        add_max: int = ADD_MAX,
+    ) -> None:
         from homeassistant.util import dt as dt_util  # noqa: PLC0415
 
         self.status["rounds"] += 1
         history = [i.label() for i in list(self._s.history)[-8:]]
         if self._s.current:
             history.append(self._s.current.label())
-        phrases = await self._phrases(history, f"{dt_util.now():%H:%M}")
+        phrases = await self._phrases(history, f"{dt_util.now():%H:%M}", theme)
         used = "AI"
-        if not phrases:
+        if not phrases and not theme:
             phrases = [self._s.artist] if self._s.artist else []
             used = "pravila"
         if not phrases:
@@ -265,9 +302,11 @@ class QueueKeeper:
                 f"pretraga ({', '.join(phrases)}) nije dala ništa novo"
             )
             return
-        chosen = await self._pick(cands, history, f"{dt_util.now():%H:%M}")
+        chosen = await self._pick(
+            cands, history, f"{dt_util.now():%H:%M}", theme, add_max
+        )
         how = "AI izbor" if chosen else "poredak po ukusu"
-        picks = chosen or self._by_rank(cands)
+        picks = chosen or self._by_rank(cands)[:add_max]
         added: list[str] = []
         for item in picks:
             res = await self._pb.play(item, player, enqueue="add")
@@ -282,21 +321,30 @@ class QueueKeeper:
                 f"{used} fraze [{', '.join(phrases)}], {how}: " + "; ".join(added)
             )[:300]
 
-    async def _phrases(self, history: list[str], hour: str) -> list[str]:
+    async def _phrases(
+        self, history: list[str], hour: str, theme: str = ""
+    ) -> list[str]:
         routed, _err = await ask_json(
-            self._router, phrases_messages(history, hour), ASK_TIMEOUT_S
+            self._router, phrases_messages(history, hour, theme), ASK_TIMEOUT_S
         )
         return parse_phrases(routed.result.text or "") if routed else []
 
     async def _pick(
-        self, cands: list[MusicItem], history: list[str], hour: str
+        self,
+        cands: list[MusicItem],
+        history: list[str],
+        hour: str,
+        theme: str = "",
+        add_max: int = ADD_MAX,
     ) -> list[MusicItem]:
         labels = [c.label() for c in cands]
         routed, _err = await ask_json(
-            self._router, pick_messages(labels, history, hour), ASK_TIMEOUT_S
+            self._router,
+            pick_messages(labels, history, hour, theme, add_max),
+            ASK_TIMEOUT_S,
         )
         nums = parse_picks(routed.result.text or "", len(cands)) if routed else []
-        return self._limit_artists([cands[n - 1] for n in nums])[:ADD_MAX]
+        return self._limit_artists([cands[n - 1] for n in nums])[:add_max]
 
     def _by_rank(self, cands: list[MusicItem]) -> list[MusicItem]:
         return self._limit_artists(cands)[:ADD_MAX]

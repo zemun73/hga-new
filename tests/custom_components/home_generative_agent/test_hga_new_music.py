@@ -1453,3 +1453,67 @@ def test_plain_instrumental_searches_playlists_not_the_word_in_titles() -> None:
 def test_instrumental_of_an_artist_still_looks_for_his_albums() -> None:
     plan = _queries("pusti Rammstein bez vokala")
     assert any("rammstein" in text.lower() and "album" in types for text, types in plan)
+
+
+def _theme_data(ma) -> None:
+    ma.search_data["audiofilsku muziku"] = {
+        "tracks": [
+            trk("Cold Cold Heart", "Some Quartet", n=51),
+            trk("Blue In Green", "Another Trio", n=52),
+            trk("Nights In White Satin", "Moody Band", n=53),
+            trk("Fourth Song", "Fourth Band", n=54),
+        ]
+    }
+
+
+async def test_a_free_text_theme_plays_three_and_the_model_lines_up_the_rest(
+    hass, ma
+) -> None:
+    _theme_data(ma)
+    agent, *_ = build(hass)
+    asked: list[tuple[str, str]] = []
+    agent.queue_filler = lambda player, theme: asked.append((player.entity_id, theme))
+    r = await agent.handle("pusti audiofilsku muziku na cambridge-u")
+    assert r.ok, r.text
+    assert len(ma.played()) == 3  # the first song and two more added
+    assert "AI" in r.text
+    assert asked
+    assert "audiofilsku" in asked[0][1]
+
+
+async def test_a_named_artist_is_left_alone_by_the_theme_rule(hass, ma) -> None:
+    agent, *_ = build(hass)
+    asked: list[Any] = []
+    agent.queue_filler = lambda _player, theme: asked.append(theme)
+    r = await agent.handle("Pusti Dire Straits na cambridge-u")
+    assert r.ok, r.text
+    assert not asked
+
+
+def test_is_theme_tells_a_wish_from_a_name() -> None:
+    from custom_components.home_generative_agent.hga_new.music.agent import is_theme
+
+    wish = parse("pusti audiofilsku muziku")
+    blue = MusicItem("l://1", "Blue Coast Instrumental", "album", ["Various"])
+    assert is_theme(wish, blue)
+    named = parse("pusti Dire Straits")
+    assert not is_theme(named, MusicItem("l://2", "Dire Straits", "artist", []))
+    assert not is_theme(
+        parse("pusti opuštajuću muziku"), blue
+    )  # a mood has its own path
+
+
+def test_the_model_is_told_what_the_user_asked_for() -> None:
+    from custom_components.home_generative_agent.hga_new.music.keeper import (
+        phrases_messages,
+        pick_messages,
+    )
+
+    assert (
+        "audiofilsku"
+        in phrases_messages([], "22:00", "audiofilsku muziku")[1]["content"]
+    )
+    pick = pick_messages(["a - b"], [], "22:00", "audiofilsku muziku", 10)
+    assert "audiofilsku" in pick[1]["content"]
+    assert "10" in pick[0]["content"]
+    assert "Korisnik je tražio" not in phrases_messages([], "22:00")[1]["content"]
