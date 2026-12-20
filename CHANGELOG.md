@@ -78,6 +78,7 @@ their own. See [RELEASING.md](RELEASING.md).
   switched off. What ICEMAN sends to a free provider goes to it, and its free tier may keep it.
 
 ### Changed
+- The air and climate AI brains ask the model less often to spare the free-tier limits: at most every 10 minutes (air) and 15 minutes (climate), with a 1-hour history in each request instead of 3 hours.
 - Voice commands that never needed a model no longer reach it: English TV chatter is dropped, greetings and the time of day are answered from the clock, and the voice assistant can only use `forget_memory` from a typed request. "Lampa tri" now means lamp 3, "sve lampe u crveno" reaches every lamp and names the ones that cannot take a colour, and "pojačaj pojačalo na šezdeset" sets the streamer volume.
 
 - **Atmospheres are quicker and the living-room lamps stay warm white.** The wait for the AI's plan is 15 s instead of 40 s, so when the model is slow the standard version is ready in about 40 s instead of about 80 s. In the standard version only kitchen lamps get the mood's colours; every other lamp gets the mood's soft white (a warm hue when the lamp has no white tone). Before, a colour lamp such as lampa 3 came out orange.

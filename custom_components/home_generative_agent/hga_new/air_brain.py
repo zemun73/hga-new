@@ -24,13 +24,13 @@ from .climate_brain import _grade, _num, ask_json, parse_json_object
 
 _LOGGER = logging.getLogger(__name__)
 
-RECHECK_MIN, RECHECK_MAX, RECHECK_DEFAULT = 5, 30, 10  # minutes
-MIN_GAP_S = 180.0
-RETRY_S = 300.0
+RECHECK_MIN, RECHECK_MAX, RECHECK_DEFAULT = 10, 30, 15  # minutes
+MIN_GAP_S = 600.0  # air changes slowly: a model call every 10 minutes at most
+RETRY_S = 600.0
 PM_JUMP = 30.0  # µg/m³: look again early
 HUMIDITY_JUMP = 5.0
-HISTORY_S = 3 * 3600.0
-TREND_POINTS = (0, 10, 20, 30, 60, 120)  # minutes back
+HISTORY_S = 3600.0  # a shorter history keeps each request small
+TREND_POINTS = (0, 10, 20, 30, 60)  # minutes back
 
 SYSTEM = (
     "Ti upravljaš kvalitetom vazduha u stanu: prečišćivačem vazduha i "
