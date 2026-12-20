@@ -1678,3 +1678,62 @@ def test_plex_beats_deezer_and_youtube_is_only_the_last_resort() -> None:
     ]
     got = QueueKeeper._album_by_rule(items)  # noqa: SLF001
     assert [g.uri for g in got] == ["ytmusic_x://track/1", "plex--y://track/3"]
+
+
+class _BlendAdapter:
+    """Library reads and YouTube searches for the discovery-mix blend."""
+
+    def __init__(self, *, yt_fails: bool = False) -> None:
+        self.yt_fails = yt_fails
+
+    async def library(self, mtype, **_kw: Any):
+        return [
+            MusicItem(f"plex--y://track/{n}", f"Song {n}", "track", [art])
+            for n, art in enumerate(["Sonny Rollins", "Bill Evans", "Miles Davis"])
+        ]
+
+    async def search(self, name, types, **_kw: Any):
+        if self.yt_fails:
+            msg = "youtube down"
+            raise RuntimeError(msg)
+        return [
+            MusicItem(f"ytmusic_free--x://track/{name}-1", "YT One", "track", [name]),
+            MusicItem(f"ytmusic_free--x://track/{name}-2", "YT Two", "track", [name]),
+            MusicItem("deezer--x://track/9", "Not YT", "track", [name]),
+        ]
+
+
+class _NoMemory:
+    def affinity(self, _item):
+        return 0.0, []
+
+    def last_played(self, _item):
+        return None
+
+
+async def _blend(adapter) -> list:
+    from custom_components.home_generative_agent.hga_new.music.reasoning import (
+        Query,
+        SearchPlan,
+    )
+    from custom_components.home_generative_agent.hga_new.music.search import (
+        UnifiedSearch,
+    )
+
+    plan = SearchPlan(
+        queries=[Query(types=["track"], library_only=True, random=True)], yt_blend=5
+    )
+    return (await UnifiedSearch(adapter, _NoMemory()).run(plan)).items
+
+
+async def test_discovery_mix_blends_a_few_youtube_songs_by_the_same_artists() -> None:
+    items = await _blend(_BlendAdapter())
+    yt = [i for i in items if i.provider == "ytmusic"]
+    assert 1 <= len(yt) <= 5
+    assert len([i for i in items if i.provider == "plex"]) == 3
+    assert all(i.artist in {"Sonny Rollins", "Bill Evans", "Miles Davis"} for i in yt)
+
+
+async def test_a_failing_youtube_leaves_the_plex_mix_untouched() -> None:
+    items = await _blend(_BlendAdapter(yt_fails=True))
+    assert [i.provider for i in items] == ["plex"] * 3

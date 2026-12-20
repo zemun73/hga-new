@@ -503,14 +503,18 @@ class MusicAgent:
 
     async def _tv_sound(self, intent: MusicIntent) -> MusicReply:
         """
-        Pause the music so the television has the sound.
+        Pause the music and give the television its sound.
 
-        The television is muted only while music plays (TvMuter), so pausing
-        every playing player is enough: the muter gives the sound back by itself.
+        The sound is given back explicitly (unmuted, at the volume it had, and
+        read back): waiting for the muter to do it by itself left a set that
+        was muted before the music silent. The level is only reported once the
+        television confirmed it.
         """
+        muter = self.tv_muter
+        lang = intent.language
+        if muter is None or not muter.has_tv():
+            return self._reply(intent, self._t(lang, "tv_off"), ok=False)
         playing = [p for p in self._pb.players() if p.playing]
-        if not playing:
-            return self._reply(intent, self._t(intent.language, "tv_sound_idle"))
         failed = ""
         for player in playing:
             res = await self._pb.simple("pause", player)
@@ -518,7 +522,11 @@ class MusicAgent:
                 failed = res.message
         if failed:
             return self._reply(intent, failed, ok=False)
-        return self._reply(intent, self._t(intent.language, "tv_sound"))
+        now = await muter.async_tv_sound()
+        if now is None:
+            return self._reply(intent, self._t(lang, "tv_failed"), ok=False)
+        key = "tv_volume_music" if playing else "tv_volume"
+        return self._reply(intent, self._t(lang, key, level=round(now * 100)))
 
     async def _tv_volume(
         self, intent: MusicIntent, delta: float | None, level: float | None

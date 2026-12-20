@@ -91,6 +91,7 @@ class SearchPlan:
     radio_of: str | None = None  # play "similar to" this artist (radio mode)
     provider: str | None = None  # explicit source: no fallback to another
     unplayed_days: int | None = None
+    yt_blend: int = 0  # YouTube Music songs mixed into a library discovery mix
     avoid_artist: str | None = None
     prefer_types: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
@@ -125,6 +126,8 @@ def build_plan(intent: MusicIntent, session: MusicSession | None) -> SearchPlan:
     elif intent.long_unplayed:
         p.queries += [Query(types=["album", "track"], library_only=True, random=True)]
         p.unplayed_days = 30
+        if not p.provider:
+            p.yt_blend = 5
         p.notes.append(
             "nasumično iz biblioteke, bez onoga što je pušteno u poslednjih 30 dana"
         )
