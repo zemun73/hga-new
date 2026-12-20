@@ -1257,6 +1257,7 @@ def _start_music(
     keeper.async_start()
     entry.async_on_unload(keeper.async_stop)
     runtime.music_keeper = keeper
+    runtime.music.queue_filler = keeper.fill_now
 
     @callback
     def changed(event: Event) -> None:

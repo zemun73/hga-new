@@ -41,6 +41,7 @@ _T: dict[str, dict[str, str]] = {
     "sr": {
         "playing": "Puštam {what} na {player}.",
         "queued": "Dodato u red na {player}: {what}.",
+        "theme_rest": "Ostatak reda slaže AI po tvom zahtevu.",
         "paused": "Pauzirano na {player}.",
         "resumed": "Nastavljam na {player}.",
         "stopped": "Zaustavljeno na {player}.",
@@ -82,6 +83,7 @@ _T: dict[str, dict[str, str]] = {
     "en": {
         "playing": "Playing {what} on {player}.",
         "queued": "Added to the queue on {player}: {what}.",
+        "theme_rest": "The model is lining up the rest of the queue.",
         "paused": "Paused on {player}.",
         "resumed": "Resuming on {player}.",
         "stopped": "Stopped on {player}.",
@@ -216,12 +218,53 @@ def tv_sound_request(folded: str) -> bool:
     )
 
 
+THEME_TRACKS = 3  # songs our own search plays before the model lines up the rest
+_THEME_SKIP = frozenset({"muziku", "muzika", "muzike", "pesme", "pesmu", "nesto"})
+
+
+def is_theme(intent: MusicIntent, item: MusicItem) -> bool:
+    """
+    Return whether a request is a free-text theme, not a name we found.
+
+    "pusti audiofilsku muziku" names no artist, song or genre: the words are
+    only a wish. The search finds something that merely sounds alike, so the
+    model should line up the music. "pusti Dire Straits" finds the artist, whose
+    name holds the words, and is left alone.
+    """
+    if (
+        intent.track
+        or intent.album
+        or intent.media_type
+        or intent.mood
+        or intent.genre
+        or intent.occasion
+        or intent.era
+        or intent.origin
+        or intent.energy
+        or intent.vocals
+        or intent.similar_to
+        or intent.surprise
+        or intent.enqueue
+    ):
+        return False
+    words = [
+        w
+        for w in fold(intent.query or intent.artist or "").split()
+        if len(w) > 3 and w not in _THEME_SKIP  # noqa: PLR2004
+    ]
+    if not words:
+        return False
+    hay = fold(item.label())
+    return not all(w[:6] in hay for w in words)
+
+
 class MusicAgent:
     """Understands music requests and carries them out."""
 
     stage: str = ""
     last_failure: dict[str, Any] | None = None
     tv_muter: Any = None  # the TvMuter, set by the runtime (television volume)
+    queue_filler: Any = None  # (player, theme) -> None: the model lines up the rest
 
     def __init__(
         self,
@@ -859,6 +902,9 @@ class MusicAgent:
         item = res.items[0]
         if plan.radio_of:
             item = next((i for i in res.items if i.media_type == "artist"), item)
+        tracks = [i for i in res.items if i.media_type == "track"][:THEME_TRACKS]
+        if self.queue_filler is not None and tracks and is_theme(intent, item):
+            return await self._play_theme(intent, tgt.player, tracks)
         offered = [
             i for i in res.items if i.media_type == "album" and i.uri != item.uri
         ][:3]
@@ -878,6 +924,23 @@ class MusicAgent:
             and item.media_type == "artist"
             and not intent.refers_previous,
         )
+
+    async def _play_theme(
+        self, intent: MusicIntent, player: PlayerInfo, tracks: list[MusicItem]
+    ) -> MusicReply:
+        """Play the first songs our search found; the model lines up the rest."""
+        reply = await self._play_item(intent, tracks[0], player)
+        if not reply.ok:
+            return reply
+        for item in tracks[1:]:
+            res = await self._pb.play(item, player, enqueue="add")
+            if not res.ok:
+                break
+            self.session.recommended.append(item.uri)
+        theme = intent.query or intent.artist or intent.text
+        self.queue_filler(player, theme)
+        extra = self._t(intent.language, "theme_rest")
+        return self._reply(intent, f"{reply.text} {extra}", **reply.data)
 
     def _last_from_memory(self) -> MusicItem | None:
         for m in self._mem._m.recall_quiet("", tags=["music", "play"], limit=1):  # noqa: SLF001
