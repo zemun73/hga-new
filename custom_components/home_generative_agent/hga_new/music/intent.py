@@ -666,7 +666,7 @@ def _player_words(f: str, players: list[str]) -> str | None:
         .replace("cambridge", "cambr")
         .replace("cambrige", "cambr")
     )
-    m = re.search(r"\b(?:na|u|on|in|to|nastavi na)\s+(?:the\s+)?(.+)$", want)
+    m = re.search(r"^.*\b(?:na|u|on|in|to|nastavi na)\s+(?:the\s+)?(.+)$", want)
     if not m:
         return None
     tail = m.group(1)
@@ -680,6 +680,26 @@ def _player_words(f: str, players: list[str]) -> str | None:
     return None
 
 
+_ENGLISH_PREP = {"in", "on", "to"}
+_PLACE_START = (
+    "the",
+    "tv",
+    "cambr",
+    "kembr",
+    "living",
+    "kitchen",
+    "bedroom",
+    "dnevn",
+    "kuhinj",
+    "spava",
+)
+
+
+def _names_a_place(word: str) -> bool:
+    """Return whether the word after "in/on/to" starts a player or room name."""
+    return word.startswith(_PLACE_START)
+
+
 def _query(words: list[str]) -> str:
     """Return the name words: what is left after fillers, up to a boundary."""
     folded = [fold(w) for w in words]
@@ -688,7 +708,12 @@ def _query(words: list[str]) -> str:
         idx += 1
     seg: list[str] = []
     seg_f: list[str] = []
-    for w, fw in zip(words[idx:], folded[idx:], strict=False):
+    for pos, (w, fw) in enumerate(zip(words[idx:], folded[idx:], strict=False)):
+        nxt = folded[idx + pos + 1] if idx + pos + 1 < len(folded) else ""
+        if fw in _ENGLISH_PREP and not _names_a_place(nxt):
+            seg.append(w)  # "Brothers In Arms": part of the name, not "in <player>"
+            seg_f.append(fw)
+            continue
         if fw in _BOUNDARY or w.endswith(","):
             if w.endswith(",") and fw not in _BOUNDARY:
                 seg.append(w.rstrip(","))
@@ -772,16 +797,15 @@ def parse(text: str, players: list[str] | None = None) -> MusicIntent:  # noqa: 
     if i.action in {"play", "queue_add", "recommend"}:
         words_for_query = words
         if i.player:
-            cut = next(
-                (
-                    n
-                    for n, w in enumerate(words)
-                    if fold(w) in {"na", "u", "on", "in", "to"}
-                    and n > 0
-                    and _player_words(fold(" ".join(words[n:])), players or [])
-                ),
-                None,
-            )
+            # the last "na/in/on" that leads to a player: "Brothers In Arms na ..."
+            cuts = [
+                n
+                for n, w in enumerate(words)
+                if fold(w) in {"na", "u", "on", "in", "to"}
+                and n > 0
+                and _player_words(fold(" ".join(words[n:])), players or [])
+            ]
+            cut = cuts[-1] if cuts else None
             if cut is not None:
                 words_for_query = words[:cut]
         i.query = _query(words_for_query)

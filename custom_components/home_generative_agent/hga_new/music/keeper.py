@@ -42,6 +42,7 @@ INTERVAL_S = 60
 LOW = 3  # songs left at which more are found
 READ_LIMIT = 60  # a longer queue is left alone
 ADD_MAX = 5
+ALBUM_MAX = 25  # songs of one album lined up at once
 THEME_ADD = 10  # songs the model lines up at once for a free-text request
 MIN_GAP_S = 240.0  # after a round, wait before the next one
 MAX_ROUNDS_PER_HOUR = 8
@@ -107,6 +108,33 @@ PICK = (
     "Ako je navedeno šta je korisnik tražio, to je glavno merilo. "
     'Vrati SAMO JSON: {{"pick": [3, 1, 7]}}'
 )
+
+
+ALBUM_PICK = (
+    "Slažeš ostatak albuma u red za slušanje. Dobijaš numerisan spisak PRAVIH "
+    "rezultata pretrage za pesme tog albuma, svaki sa izvorom u uglastoj "
+    "zagradi: library/filesystem je lokalni server, deezer (FLAC), ytmusic "
+    "(sa gubicima). Isti naslov može da stoji na više izvora: uzmi JEDNU "
+    "verziju, onu najboljeg kvaliteta zvuka (prvo lokalni server ako je "
+    "lossless, pa Deezer, pa YouTube Music), osim ako je ta verzija uživo ili "
+    "loša obrada. Najviše {n} brojeva, redom kojim pesme idu na albumu. "
+    'Vrati SAMO JSON: {{"pick": [3, 1, 7]}}'
+)
+SOURCE_RANK = {"library": 0, "filesystem": 0, "deezer": 1, "ytmusic": 2}
+
+
+def album_messages(labels: list[str], album: str, count: int) -> list[dict[str, str]]:
+    """Return the question that asks the model to pick the best copies."""
+    listing = "\n".join(f"{n}. {c}" for n, c in enumerate(labels, 1))
+    return [
+        {"role": "system", "content": ALBUM_PICK.format(n=count)},
+        {
+            "role": "user",
+            "content": (
+                f"Album: {album[:120]}.\nSpisak:\n{listing}\nOdgovori samo JSON."
+            ),
+        },
+    ]
 
 
 def _asked(theme: str) -> str:
@@ -285,6 +313,73 @@ class QueueKeeper:
             LOGGER.warning("music keeper failed: %s", err)
         finally:
             self._busy = False
+
+    def fill_album(self, player: PlayerInfo, album: MusicItem, first_uri: str) -> None:
+        """Line up the rest of an album; the model picks the best-sounding copy."""
+        self._hass.async_create_task(self._fill_album(player, album, first_uri))
+
+    async def _fill_album(
+        self, player: PlayerInfo, album: MusicItem, first_uri: str
+    ) -> None:
+        try:
+            await self._album_round(player, album, first_uri)
+        except Exception as err:  # noqa: BLE001  music must never break the house
+            self.status["last"] = f"greška: {err}"[:200]
+            LOGGER.warning("music keeper failed: %s", err)
+
+    async def _album_round(
+        self, player: PlayerInfo, album: MusicItem, first_uri: str
+    ) -> None:
+        self.status["rounds"] += 1
+        self._models = []
+        want = fold(album.name)
+        found = await self._a.search(
+            album.name,
+            ["track"],
+            artist=album.artist or None,
+            album=album.name,
+            limit=40,
+        )
+        cands = [
+            t
+            for t in found
+            if t.media_type == "track"
+            and t.uri != first_uri
+            and (not t.album or want in fold(t.album))
+        ]
+        if not cands:
+            self.status["last"] = f"album {album.label()}: nema više pesama"
+            return
+        labels = [f"{c.label()} [{c.provider}]" for c in cands]
+        routed = await self._ask(album_messages(labels, album.label(), ALBUM_MAX))
+        nums = parse_picks(routed.result.text or "", len(cands)) if routed else []
+        picks = [cands[n - 1] for n in nums] or self._album_by_rule(cands)
+        how = "AI izbor" if nums else "pravilo izvora"
+        added: list[str] = []
+        for item in picks[:ALBUM_MAX]:
+            res = await self._pb.play(item, player, enqueue="add")
+            if not res.ok:
+                break
+            self._s.recommended.append(item.uri)
+            added.append(f"{item.label()} [{item.provider}]")
+        self.status["added"] += len(added)
+        self.status["models"] = list(self._models)
+        who = ", ".join(dict.fromkeys(self._models)) or "bez modela"
+        self.status["last"] = (
+            f"[{who}] album {album.label()}, {how}: " + "; ".join(added)
+        )[:500]
+
+    @staticmethod
+    def _album_by_rule(cands: list[MusicItem]) -> list[MusicItem]:
+        """One copy of each title: the best source (server, Deezer, YouTube)."""
+        best: dict[str, MusicItem] = {}
+        for c in cands:
+            key = fold(c.name)
+            cur = best.get(key)
+            rank = SOURCE_RANK.get(c.provider, 3)
+            if cur is None or rank < SOURCE_RANK.get(cur.provider, 3):
+                best[key] = c
+        return list(best.values())
 
     async def _refill(
         self,

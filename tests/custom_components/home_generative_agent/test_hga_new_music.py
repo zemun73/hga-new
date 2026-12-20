@@ -1585,3 +1585,82 @@ async def test_a_wish_that_finds_nothing_is_handed_to_the_model_to_start(
     assert r.ok, r.text
     assert asked == [("audiofilsku muziku", True)]
     assert "AI" in r.text
+
+
+def _album_data(ma) -> None:
+    ma.search_data["brothers in arms"] = {
+        "albums": [alb("Brothers In Arms", "Dire Straits", n=21)],
+        "tracks": [
+            {
+                **trk("So Far Away", "Dire Straits", "deezer", n=61),
+                "album": {"name": "Brothers In Arms"},
+            },
+            {
+                **trk("So Far Away", "Dire Straits", "ytmusic", n=62),
+                "album": {"name": "Brothers In Arms"},
+            },
+            {
+                **trk("Money For Nothing", "Dire Straits", "deezer", n=63),
+                "album": {"name": "Brothers In Arms"},
+            },
+            {
+                **trk("Money For Nothing", "Dire Straits", "library", n=64),
+                "album": {"name": "Brothers In Arms"},
+            },
+        ],
+    }
+
+
+async def test_an_album_plays_one_song_and_the_model_lines_up_the_rest(
+    hass, ma
+) -> None:
+    _album_data(ma)
+    agent, *_ = build(hass)
+    asked: list[tuple[str, str]] = []
+    agent.album_filler = lambda _p, album, first: asked.append((album.name, first))
+    r = await agent.handle("pusti album Brothers In Arms na cambridge-u")
+    assert r.ok, r.text
+    assert asked
+    assert asked[0][0] == "Brothers In Arms"
+    assert len(ma.played()) == 1
+
+
+def test_without_a_model_the_album_uses_the_best_source_once_per_title() -> None:
+    from custom_components.home_generative_agent.hga_new.music.keeper import (
+        QueueKeeper,
+    )
+
+    items = [
+        MusicItem("ytmusic://track/1", "So Far Away", "track", ["Dire Straits"]),
+        MusicItem("deezer--x://track/2", "So Far Away", "track", ["Dire Straits"]),
+        MusicItem("library://track/3", "Money For Nothing", "track", ["Dire Straits"]),
+        MusicItem(
+            "deezer--x://track/4", "Money For Nothing", "track", ["Dire Straits"]
+        ),
+    ]
+    got = QueueKeeper._album_by_rule(items)
+    assert [g.uri for g in got] == ["deezer--x://track/2", "library://track/3"]
+
+
+def test_the_album_question_names_the_source_and_asks_for_the_best_sound() -> None:
+    from custom_components.home_generative_agent.hga_new.music.keeper import (
+        album_messages,
+    )
+
+    msgs = album_messages(
+        ["So Far Away - Dire Straits [deezer]"], "Brothers In Arms", 25
+    )
+    assert "najboljeg kvaliteta" in msgs[0]["content"]
+    assert "[deezer]" in msgs[1]["content"]
+
+
+@pytest.mark.parametrize(
+    ("text", "album"),
+    [
+        ("pusti album Brothers In Arms", "Brothers In Arms"),
+        ("pusti album Brothers In Arms na cambridge-u", "Brothers In Arms"),
+        ("play album Brothers In Arms on the cambridge", "Brothers In Arms"),
+    ],
+)
+def test_an_english_in_inside_a_title_is_not_a_player_word(text, album) -> None:
+    assert parse(text).album == album
