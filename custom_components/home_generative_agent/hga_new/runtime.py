@@ -1634,12 +1634,17 @@ def _start_orchestrator(  # noqa: PLR0915
         adapter_ = runtime.music_adapter
         return set() if adapter_ is None else {p.state for p in adapter_.players()}
 
+    async def tv_sound() -> float | None:
+        muter_ = getattr(runtime.music, "tv_muter", None)
+        return None if muter_ is None else await muter_.async_tv_sound()
+
     tv_scene = TvSceneAgent(
         hass,
         runtime.gateway,
         stop_music_for_tv,
         lambda: runtime.kitchen,
         music_states,
+        tv_sound,
     )
     orch.register(
         AgentSpec(

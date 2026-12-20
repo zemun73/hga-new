@@ -9,6 +9,7 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- **"Pusti televizor" without music also gives the television its sound.** The cinema scene ("Prijatno gledanje") dimmed the lights but left a muted set silent. It now unmutes the television (at least 15 %), reads the volume back, and says "nije dobio ton" when the sound did not come back.
 - **YouTube Music joins the discovery mix.** "Pusti nešto iz biblioteke" / "iznenadi me" stays mostly Plex FLAC, and now mixes in up to five YouTube Music songs by the same artists for variety (best effort: a slow or failing YouTube never touches the Plex mix).
 - **"Pusti televizor" really gives the television its sound.** It used to only pause the music and wait for the mute handler, so a set that was already muted before the music (or whose mute was forgotten across a restart) stayed silent. The set is now unmuted explicitly, brought back to the volume it had (at least 15 %), the volume is read back, and the answer names the level only once the television confirmed it.
 - **"Pusti televizor" over music only moves the sound.** While music plays, "pusti televizor" and "pusti ton na tv" pause the music and leave the lights alone; the cinema scene (lamps on at 15 %) now starts only with a film word ("pusti film") or when no music plays.
