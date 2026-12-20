@@ -1420,3 +1420,33 @@ def test_tv_sound_request() -> None:
     assert not tv_sound_request("pusti netflix na televizoru")
     assert not tv_sound_request("da li je televizor upaljen")
     assert not tv_sound_request("pojacaj televizor")
+
+
+def _queries(text: str) -> list[tuple[str, list[str]]]:
+    from custom_components.home_generative_agent.hga_new.music.reasoning import (
+        build_plan,
+    )
+
+    plan = build_plan(parse(text), None)
+    return [(q.text, q.types) for q in plan.queries]
+
+
+def test_instrumental_is_kept_when_a_mood_or_genre_is_asked_too() -> None:
+    relaxed = _queries("pusti opuštajuću instrumentalnu muziku")
+    assert relaxed, "a search is planned"
+    assert all("instrumental" in text for text, _ in relaxed)
+    jazz = _queries("pusti jazz bez vokala")
+    assert jazz
+    assert all("instrumental" in text for text, _ in jazz)
+
+
+def test_plain_instrumental_searches_playlists_not_the_word_in_titles() -> None:
+    plan = _queries("pusti instrumentalnu muziku")
+    assert plan
+    assert all(types == ["playlist"] for _, types in plan)
+    assert any("relaxing instrumental" in text for text, _ in plan)
+
+
+def test_instrumental_of_an_artist_still_looks_for_his_albums() -> None:
+    plan = _queries("pusti Rammstein bez vokala")
+    assert any("rammstein" in text.lower() and "album" in types for text, types in plan)
