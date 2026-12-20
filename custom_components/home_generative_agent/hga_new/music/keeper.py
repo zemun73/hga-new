@@ -113,14 +113,15 @@ PICK = (
 ALBUM_PICK = (
     "Slažeš ostatak albuma u red za slušanje. Dobijaš numerisan spisak PRAVIH "
     "rezultata pretrage za pesme tog albuma, svaki sa izvorom u uglastoj "
-    "zagradi: library/filesystem je lokalni server, deezer (FLAC), ytmusic "
-    "(sa gubicima). Isti naslov može da stoji na više izvora: uzmi JEDNU "
+    "zagradi: library/filesystem/plex je lokalni server, deezer (FLAC), "
+    "ytmusic (sa gubicima, samo ako pesme nema drugde). Isti naslov može da "
+    "stoji na više izvora: uzmi JEDNU "
     "verziju, onu najboljeg kvaliteta zvuka (prvo lokalni server ako je "
     "lossless, pa Deezer, pa YouTube Music), osim ako je ta verzija uživo ili "
     "loša obrada. Najviše {n} brojeva, redom kojim pesme idu na albumu. "
     'Vrati SAMO JSON: {{"pick": [3, 1, 7]}}'
 )
-SOURCE_RANK = {"library": 0, "filesystem": 0, "deezer": 1, "ytmusic": 2}
+SOURCE_RANK = {"library": 0, "filesystem": 0, "plex": 0, "deezer": 1, "ytmusic": 2}
 
 
 def album_messages(labels: list[str], album: str, count: int) -> list[dict[str, str]]:
