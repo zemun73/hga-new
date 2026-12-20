@@ -165,3 +165,38 @@ def test_silence_after_the_grace_gives_the_sound_back(
     monkeypatch.setattr(mod.time, "monotonic", lambda: 100.0)
     m._tick(None)
     spawn.assert_called_once()
+
+
+@pytest.mark.asyncio
+async def test_asked_for_sound_a_set_we_did_not_mute_is_unmuted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A mute left over from before ("pusti televizor") is lifted all the same."""
+    m, gw, st = _make(muted=True)
+    st.attributes["volume_level"] = 0.1
+    monkeypatch.setattr(mod, "VERIFY_WAIT_S", 0)
+
+    async def execute(_agent: str, call: object) -> SimpleNamespace:
+        if call.data.get("is_volume_muted") is False:  # type: ignore[attr-defined]
+            st.attributes["is_volume_muted"] = False
+        if "volume_level" in call.data:  # type: ignore[attr-defined]
+            st.attributes["volume_level"] = call.data["volume_level"]  # type: ignore[attr-defined]
+        return SimpleNamespace(outcome=ExecutionOutcome.EXECUTED)
+
+    gw.async_execute = AsyncMock(side_effect=execute)
+    now = await m.async_tv_sound()
+    assert now == mod.SOUND_MIN
+    assert st.attributes["is_volume_muted"] is False
+
+
+@pytest.mark.asyncio
+async def test_asked_for_sound_reports_failure_when_it_stays_muted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Nothing is claimed when the set did not unmute."""
+    m, gw, _ = _make(muted=True)
+    monkeypatch.setattr(mod, "VERIFY_WAIT_S", 0)
+    gw.async_execute = AsyncMock(
+        return_value=SimpleNamespace(outcome=ExecutionOutcome.EXECUTED)
+    )
+    assert await m.async_tv_sound() is None

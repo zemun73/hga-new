@@ -44,6 +44,7 @@ CHECK_EVERY = timedelta(seconds=5)
 STORAGE_KEY = "home_generative_agent.hga_new.tv_mute"
 STORAGE_VERSION = 1
 VOLUME_TOLERANCE = 0.015
+SOUND_MIN = 0.15  # "pusti televizor": never hand over a set that is still inaudible
 _TV_ON = "on"  # the working set; the idle duplicates in Home Assistant are left alone
 # The scripts that start music. The streamer needs about 40 seconds to wake up
 # and load the first song, so the television is muted when one of these starts,
@@ -251,6 +252,44 @@ class TvMuter:
             self._save()
             self._notify()
             if now is None or abs(now - level) > VOLUME_TOLERANCE:
+                return None
+            return now
+
+    async def async_tv_sound(self) -> float | None:
+        """
+        Give the television its sound on request ("pusti televizor").
+
+        Unlike the automatic restore this works even for a set we do not
+        remember muting (a mute left over from before a restart, or one set by
+        hand): the person asked for sound, so it is unmuted, brought back to the
+        volume it had before the music (at least ``SOUND_MIN``) and read back.
+        ``None`` means no television is on or the sound did not come back.
+        """
+        async with self._lock:
+            eids = self._tvs()
+            if not eids:
+                return None
+            eid = eids[0]
+            remembered = self.muted.pop(eid, None)
+            reason = "glas: televizor dobija ton"
+            if self._is_muted(eid) is not False and not await self._call(
+                eid, "volume_mute", {"is_volume_muted": False}, reason
+            ):
+                self.counters["failed"] += 1
+                return None
+            cur = self._volume(eid)
+            want = remembered.volume if remembered and remembered.volume else cur
+            want = max(want if want is not None else 0.0, SOUND_MIN)
+            if (cur is None or abs(cur - want) > VOLUME_TOLERANCE) and not (
+                await self._call(eid, "volume_set", {"volume_level": want}, reason)
+            ):
+                self.counters["failed"] += 1
+                return None
+            await asyncio.sleep(VERIFY_WAIT_S)
+            now = self._volume(eid)
+            self._save()
+            self._notify()
+            if self._is_muted(eid) is True or now is None:
                 return None
             return now
 

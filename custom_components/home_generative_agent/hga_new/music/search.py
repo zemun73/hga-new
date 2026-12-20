@@ -145,8 +145,54 @@ class UnifiedSearch:
             items = [i for i in items if fold(i.artist) != fold(plan.avoid_artist)]
         ranked = self._rank(items, plan)
         res.items = [i for i in ranked if i.score > -5]  # noqa: PLR2004
+        if plan.yt_blend and not plan.provider:
+            await self._blend_youtube(res, plan.yt_blend)
         self._ambiguity(res, plan)
         return res
+
+    async def _blend_youtube(self, res: SearchResult, count: int) -> None:
+        """
+        Mix a few YouTube Music songs by the mix's own artists into the list.
+
+        Plex stays the base (best sound); YouTube adds variety. Best effort: a
+        slow or failing YouTube never touches the Plex mix.
+        """
+        artists: list[str] = []
+        for it in res.items[:15]:
+            if it.artist and it.artist not in artists:
+                artists.append(it.artist)
+        random.shuffle(artists)
+        artists = artists[:3]
+        if not artists:
+            return
+
+        async def one(artist: str) -> list[MusicItem]:
+            async with asyncio.timeout(TIMEOUT):
+                return await self._a.search(artist, ["track"], artist=artist, limit=10)
+
+        answers = await asyncio.gather(
+            *(one(a) for a in artists), return_exceptions=True
+        )
+        have = {i.key for i in res.items}
+        extra: list[MusicItem] = []
+        for artist, ans in zip(artists, answers, strict=True):
+            if isinstance(ans, BaseException):
+                continue
+            taken = 0
+            for item in ans:
+                if (
+                    item.provider == "ytmusic"
+                    and fold(item.artist) == fold(artist)
+                    and item.key not in have
+                    and taken < 2  # noqa: PLR2004
+                ):
+                    item.reasons = ["YouTube Music, radi raznovrsnosti"]
+                    extra.append(item)
+                    have.add(item.key)
+                    taken += 1
+        random.shuffle(extra)
+        for item in extra[:count]:
+            res.items.insert(random.randint(1, max(1, min(len(res.items), 15))), item)  # noqa: S311
 
     @staticmethod
     def _better_source(new: MusicItem, old: MusicItem) -> bool:
