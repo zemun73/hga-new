@@ -12,6 +12,7 @@ from custom_components.home_generative_agent.hga_new.moods import (
     MOODS,
     Lamp,
     asks_for_mood,
+    asks_for_scene,
     asks_for_unknown_mood,
     asks_to_end,
     build_plan,
@@ -365,3 +366,13 @@ def test_only_kitchen_lamps_get_colours_the_rest_get_a_warm_white() -> None:
 def test_the_model_gets_a_short_wait() -> None:
     """A slow model must not keep the house waiting for more than 15 seconds."""
     assert MODEL_TIMEOUT_S == 15.0
+
+
+def test_any_scene_is_designed_by_the_ai() -> None:
+    assert asks_for_scene("napravi mi horor scenu")
+    assert asks_for_scene("hoću scenu kao u kafiću")
+    assert asks_for_scene("postavi scenu za čitanje")
+    assert not asks_for_scene("koliko scena ima")
+    assert not asks_for_scene("pusti scenu film")
+    assert not asks_for_scene("napravi scenu za gledanje televizora")
+    assert not asks_for_scene("ugasi scenu")
