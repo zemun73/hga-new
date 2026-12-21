@@ -686,6 +686,31 @@ def _music_play_for_llm(text: str) -> bool:
         return False
 
 
+async def _music_first(
+    rt: Any,
+    user_input: conversation.ConversationInput,
+    heard: str,
+    intent_response: intent.IntentResponse,
+) -> conversation.ConversationResult | None:
+    """Play a "pusti ..." sentence with the music module; None means the LLM."""
+    agent = getattr(rt, "music", None)
+    if agent is None or not agent.wants(user_input.text):
+        return None
+    try:
+        reply = await agent.handle(heard)
+    except Exception:
+        _LOGGER.exception("HGA NEW music turn failed; falling back to the LLM")
+        return None
+    if not reply.ok:
+        return None
+    rt.notify()
+    intent_response.async_set_speech(reply.text)
+    return conversation.ConversationResult(
+        response=intent_response,
+        conversation_id=user_input.conversation_id or ulid.ulid_now(),
+    )
+
+
 _WEEKDAYS_SR = (
     "ponedeljak",
     "utorak",
@@ -2703,10 +2728,12 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
             except Exception:
                 _LOGGER.debug("Heard-fix failed", exc_info=True)
         if _music_play_for_llm(heard):
-            # "Pusti ..." (artist, genre, occasion, "something similar") goes
-            # to the model, which composes a whole list with the music scripts;
-            # the music module keeps the controls (next, pause, volume...).
-            return None
+            # "Pusti ..." (artist, genre, occasion, "something similar"): the
+            # music module plays the first song at once and the queue keeper
+            # lines up the rest with the model while it plays. Only when the
+            # module cannot find or start anything does the model take over,
+            # composing a whole list with the music scripts.
+            return await _music_first(rt, user_input, heard, intent_response)
         if orch is not None:
             brain = await orch.handle(heard, source="voice")
             if not brain.handled:

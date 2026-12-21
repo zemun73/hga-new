@@ -73,9 +73,6 @@ def match_score(want: str, item: MusicItem) -> float:
     return best
 
 
-_STREAMING = {"ytmusic": "YouTube Music", "deezer": "Deezer"}
-
-
 class UnifiedSearch:
     """Runs a ``SearchPlan`` against Music Assistant."""
 
@@ -148,65 +145,8 @@ class UnifiedSearch:
             items = [i for i in items if fold(i.artist) != fold(plan.avoid_artist)]
         ranked = self._rank(items, plan)
         res.items = [i for i in ranked if i.score > -5]  # noqa: PLR2004
-        if plan.blend and not plan.provider:
-            await self._blend_streaming(res, plan.blend)
         self._ambiguity(res, plan)
         return res
-
-    async def _blend_streaming(self, res: SearchResult, count: int) -> None:
-        """
-        Mix YouTube Music and Deezer songs by the mix's own artists into the list.
-
-        Plex stays the base (best sound); the two streaming services add variety,
-        so one mix draws on all three. Best effort: a slow or failing service
-        never touches the Plex mix.
-        """
-        artists: list[str] = []
-        for it in res.items[:15]:
-            if it.artist and it.artist not in artists:
-                artists.append(it.artist)
-        random.shuffle(artists)
-        artists = artists[:4]
-        if not artists:
-            return
-
-        async def one(artist: str) -> list[MusicItem]:
-            async with asyncio.timeout(TIMEOUT):
-                return await self._a.search(artist, ["track"], artist=artist, limit=20)
-
-        answers = await asyncio.gather(
-            *(one(a) for a in artists), return_exceptions=True
-        )
-        have = {i.key for i in res.items}
-        heard = {(fold(i.name), fold(i.artist)) for i in res.items}
-        extra: dict[str, list[MusicItem]] = {"ytmusic": [], "deezer": []}
-        for artist, ans in zip(artists, answers, strict=True):
-            if isinstance(ans, BaseException):
-                continue
-            taken = {"ytmusic": 0, "deezer": 0}
-            for item in ans:
-                song = (fold(item.name), fold(item.artist))
-                if (
-                    item.provider in extra
-                    and fold(item.artist) == fold(artist)
-                    and item.key not in have
-                    and song not in heard
-                    and taken[item.provider] < 2  # noqa: PLR2004
-                ):
-                    item.reasons = [f"{_STREAMING[item.provider]}, radi raznovrsnosti"]
-                    extra[item.provider].append(item)
-                    have.add(item.key)
-                    heard.add(song)
-                    taken[item.provider] += 1
-        for songs in extra.values():
-            random.shuffle(songs)
-        picked: list[MusicItem] = []
-        while len(picked) < count and (extra["ytmusic"] or extra["deezer"]):
-            for provider in ("deezer", "ytmusic"):  # alternate: both are heard
-                if extra[provider] and len(picked) < count:
-                    picked.append(extra[provider].pop())
-        for item in picked:
-            res.items.insert(random.randint(1, max(1, min(len(res.items), 20))), item)  # noqa: S311
 
     @staticmethod
     def _better_source(new: MusicItem, old: MusicItem) -> bool:

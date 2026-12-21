@@ -962,7 +962,7 @@ class MusicAgent:
             why = ", ".join(item.reasons)
         if plan.notes and intent.energy:
             why = (why + "; " if why else "") + plan.notes[0]
-        return await self._play_item(
+        reply = await self._play_item(
             intent,
             item,
             tgt.player,
@@ -972,6 +972,16 @@ class MusicAgent:
             and item.media_type == "artist"
             and not intent.refers_previous,
         )
+        if (
+            reply.ok
+            and self.queue_filler is not None
+            and item.media_type == "track"
+            and not (intent.query or intent.artist or intent.album)
+        ):
+            # "pusti neku muziku": this song starts now, the model lines up the
+            # rest of the queue while it plays.
+            self.queue_filler(tgt.player, "")
+        return reply
 
     async def _album_first(self, album: MusicItem) -> MusicItem | None:
         """Return the album's first song from the best source (our own rule)."""

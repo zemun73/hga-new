@@ -1488,6 +1488,19 @@ async def test_a_free_text_theme_plays_one_and_the_model_lines_up_the_rest(
     assert "audiofilsku" in asked[0][1]
 
 
+async def test_a_bare_request_plays_one_song_and_the_model_lines_up_the_rest(
+    hass, ma
+) -> None:
+    agent, *_ = build(hass)
+    asked: list[str] = []
+    agent.queue_filler = lambda _player, theme: asked.append(theme)
+    ma.library_data = {"track": [trk("Some Song", "Some Band", n=71)]}
+    r = await agent.handle("pusti nešto iz moje biblioteke na cambridge-u")
+    assert r.ok, r.text
+    assert ma.played()
+    assert asked == [""]
+
+
 async def test_a_named_artist_is_left_alone_by_the_theme_rule(hass, ma) -> None:
     agent, *_ = build(hass)
     asked: list[Any] = []
@@ -1680,27 +1693,18 @@ def test_plex_beats_deezer_and_youtube_is_only_the_last_resort() -> None:
     assert [g.uri for g in got] == ["ytmusic_x://track/1", "plex--y://track/3"]
 
 
-class _BlendAdapter:
-    """Library reads and YouTube searches for the discovery-mix blend."""
-
-    def __init__(self, *, yt_fails: bool = False) -> None:
-        self.yt_fails = yt_fails
-
-    async def library(self, mtype, **_kw: Any):
-        return [
-            MusicItem(f"plex--y://track/{n}", f"Song {n}", "track", [art])
-            for n, art in enumerate(["Sonny Rollins", "Bill Evans", "Miles Davis"])
-        ]
+class _FallbackAdapter:
+    """One song on every service, one only on YouTube Music."""
 
     async def search(self, name, types, **_kw: Any):
-        if self.yt_fails:
-            msg = "youtube down"
-            raise RuntimeError(msg)
-        return [
-            MusicItem(f"ytmusic_free--x://track/{name}-1", "YT One", "track", [name]),
-            MusicItem(f"ytmusic_free--x://track/{name}-2", "YT Two", "track", [name]),
-            MusicItem(f"deezer--x://track/{name}-d", "Deezer One", "track", [name]),
+        out = [
+            MusicItem("ytmusic_free--x://track/1", "Hello", "track", ["Adele"]),
+            MusicItem("deezer--x://track/2", "Hello", "track", ["Adele"]),
+            MusicItem("plex--y://track/3", "Hello", "track", ["Adele"]),
         ]
+        if name == "rare":
+            out = [MusicItem("ytmusic_free--x://track/9", "Rare", "track", ["Nobody"])]
+        return out
 
 
 class _NoMemory:
@@ -1711,7 +1715,7 @@ class _NoMemory:
         return None
 
 
-async def _blend(adapter) -> list:
+async def _run(text: str) -> list:
     from custom_components.home_generative_agent.hga_new.music.reasoning import (
         Query,
         SearchPlan,
@@ -1720,36 +1724,26 @@ async def _blend(adapter) -> list:
         UnifiedSearch,
     )
 
-    plan = SearchPlan(
-        queries=[Query(types=["track"], library_only=True, random=True)], blend=8
-    )
-    return (await UnifiedSearch(adapter, _NoMemory()).run(plan)).items
+    plan = SearchPlan(queries=[Query(text=text, types=["track"])])
+    return (await UnifiedSearch(_FallbackAdapter(), _NoMemory()).run(plan)).items
 
 
-async def test_discovery_mix_draws_on_plex_youtube_and_deezer() -> None:
-    items = await _blend(_BlendAdapter())
-    seen = {i.provider for i in items}
-    assert {"plex", "ytmusic", "deezer"} <= seen
-    assert len([i for i in items if i.provider == "plex"]) == 3
-    streaming = [i for i in items if i.provider != "plex"]
-    assert 2 <= len(streaming) <= 8
-    assert all(
-        i.artist in {"Sonny Rollins", "Bill Evans", "Miles Davis"} for i in streaming
-    )
+async def test_a_song_on_every_service_is_taken_from_plex() -> None:
+    items = await _run("Hello")
+    assert [i.provider for i in items] == ["plex"]
 
 
-async def test_failing_streaming_services_leave_the_plex_mix_untouched() -> None:
-    items = await _blend(_BlendAdapter(yt_fails=True))
-    assert [i.provider for i in items] == ["plex"] * 3
+async def test_youtube_is_used_only_when_no_other_service_has_the_song() -> None:
+    items = await _run("rare")
+    assert [i.provider for i in items] == ["ytmusic"]
 
 
-def test_a_bare_surprise_is_a_discovery_mix_with_streaming_songs() -> None:
+def test_a_bare_surprise_is_a_plex_library_mix() -> None:
     from custom_components.home_generative_agent.hga_new.music.intent import parse
     from custom_components.home_generative_agent.hga_new.music.reasoning import (
-        BLEND_SONGS,
         build_plan,
     )
 
     plan = build_plan(parse("iznenadi me"), None)
-    assert plan.blend == BLEND_SONGS
-    assert any(q.random and q.library_only for q in plan.queries)
+    assert all(q.library_only for q in plan.queries)
+    assert any(q.random for q in plan.queries)
