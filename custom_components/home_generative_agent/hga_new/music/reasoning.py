@@ -66,6 +66,8 @@ _OCCASION_TERMS = {
     "nova godina": ["novogodisnje pesme", "new year party"],
 }
 
+BLEND_SONGS = 8  # at most this many streaming songs join a Plex discovery mix
+
 
 @dataclass(slots=True)
 class Query:
@@ -91,7 +93,7 @@ class SearchPlan:
     radio_of: str | None = None  # play "similar to" this artist (radio mode)
     provider: str | None = None  # explicit source: no fallback to another
     unplayed_days: int | None = None
-    yt_blend: int = 0  # YouTube Music songs mixed into a library discovery mix
+    blend: int = 0  # YouTube Music and Deezer songs mixed into a library discovery mix
     avoid_artist: str | None = None
     prefer_types: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
@@ -127,7 +129,7 @@ def build_plan(intent: MusicIntent, session: MusicSession | None) -> SearchPlan:
         p.queries += [Query(types=["album", "track"], library_only=True, random=True)]
         p.unplayed_days = 30
         if not p.provider:
-            p.yt_blend = 5
+            p.blend = BLEND_SONGS
         p.notes.append(
             "nasumično iz biblioteke, bez onoga što je pušteno u poslednjih 30 dana"
         )
@@ -255,6 +257,11 @@ def build_plan(intent: MusicIntent, session: MusicSession | None) -> SearchPlan:
         text = artist or intent.query
         p.queries.append(Query(text=text, types=list(_ALL_TYPES), library_only=lib))
         p.prefer_types = ["artist", "track", "album"]
+    elif intent.surprise or (lib and not intent.query):
+        p.queries += [Query(types=["album", "track"], library_only=True, random=True)]
+        if not p.provider:
+            p.blend = BLEND_SONGS
+        p.notes.append("nasumično iz biblioteke, uz YouTube Music i Deezer")
     if intent.vocals in {"female", "male"}:
         p.notes.append("vokal se ne može proveriti u metapodacima; nije filtrirano")
     for q in p.queries:

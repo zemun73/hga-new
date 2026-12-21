@@ -1699,7 +1699,7 @@ class _BlendAdapter:
         return [
             MusicItem(f"ytmusic_free--x://track/{name}-1", "YT One", "track", [name]),
             MusicItem(f"ytmusic_free--x://track/{name}-2", "YT Two", "track", [name]),
-            MusicItem("deezer--x://track/9", "Not YT", "track", [name]),
+            MusicItem(f"deezer--x://track/{name}-d", "Deezer One", "track", [name]),
         ]
 
 
@@ -1721,19 +1721,35 @@ async def _blend(adapter) -> list:
     )
 
     plan = SearchPlan(
-        queries=[Query(types=["track"], library_only=True, random=True)], yt_blend=5
+        queries=[Query(types=["track"], library_only=True, random=True)], blend=8
     )
     return (await UnifiedSearch(adapter, _NoMemory()).run(plan)).items
 
 
-async def test_discovery_mix_blends_a_few_youtube_songs_by_the_same_artists() -> None:
+async def test_discovery_mix_draws_on_plex_youtube_and_deezer() -> None:
     items = await _blend(_BlendAdapter())
-    yt = [i for i in items if i.provider == "ytmusic"]
-    assert 1 <= len(yt) <= 5
+    seen = {i.provider for i in items}
+    assert {"plex", "ytmusic", "deezer"} <= seen
     assert len([i for i in items if i.provider == "plex"]) == 3
-    assert all(i.artist in {"Sonny Rollins", "Bill Evans", "Miles Davis"} for i in yt)
+    streaming = [i for i in items if i.provider != "plex"]
+    assert 2 <= len(streaming) <= 8
+    assert all(
+        i.artist in {"Sonny Rollins", "Bill Evans", "Miles Davis"} for i in streaming
+    )
 
 
-async def test_a_failing_youtube_leaves_the_plex_mix_untouched() -> None:
+async def test_failing_streaming_services_leave_the_plex_mix_untouched() -> None:
     items = await _blend(_BlendAdapter(yt_fails=True))
     assert [i.provider for i in items] == ["plex"] * 3
+
+
+def test_a_bare_surprise_is_a_discovery_mix_with_streaming_songs() -> None:
+    from custom_components.home_generative_agent.hga_new.music.intent import parse
+    from custom_components.home_generative_agent.hga_new.music.reasoning import (
+        BLEND_SONGS,
+        build_plan,
+    )
+
+    plan = build_plan(parse("iznenadi me"), None)
+    assert plan.blend == BLEND_SONGS
+    assert any(q.random and q.library_only for q in plan.queries)
