@@ -7,6 +7,10 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### Fixed
+
+- **"Pusti nešto iz moje biblioteke" worked only in words.** The `pusti_iz_biblioteke` script sent `favorite: false` to Music Assistant 2.11, which answers that with an empty list, so the script always stopped with "Biblioteka nema rezultata" while the voice model still said it was playing a mix. `favorite` is now sent only when favourites are asked for.
+
 ### Added
 
 - **"Pusti televizor" without music also gives the television its sound.** The cinema scene ("Prijatno gledanje") dimmed the lights but left a muted set silent. It now unmutes the television (at least 15 %), reads the volume back, and says "nije dobio ton" when the sound did not come back.

@@ -514,13 +514,8 @@ script:
     - delay:
         seconds: 5
     - action: music_assistant.get_library
-      data:
-        config_entry_id: __MA_ENTRY__
-        favorite: '{{ omiljeno | default(false) | bool }}'
-        limit: 25
-        media_type: track
-        order_by: random
-        search: '{{ pretraga | default('''') }}'
+      data: >-
+        {% if omiljeno | default(false) | bool %}{{ {'config_entry_id': '__MA_ENTRY__', 'limit': 25, 'media_type': 'track', 'order_by': 'random', 'search': pretraga | default(''), 'favorite': true} }}{% else %}{{ {'config_entry_id': '__MA_ENTRY__', 'limit': 25, 'media_type': 'track', 'order_by': 'random', 'search': pretraga | default('')} }}{% endif %}
       response_variable: lib
     - variables:
         plex: '{{ lib[''items''] | map(attribute=''uri'') | list }}'
