@@ -488,7 +488,7 @@ script:
         entity_id: media_player.cambrige_strimer
   pusti_iz_biblioteke:
     alias: Pusti iz biblioteke (otkrivanje)
-    description: Nasumičan miks iz korisnikove lokalne biblioteke (Plex/NAS) na strimeru, 25 pesama izmešano. Koristi kad korisnik kaže 'pusti nešto iz moje biblioteke', 'iznenadi me', 'pusti nešto što dugo nisam slušao', 'pusti omiljeno'. Polje pretraga je nije obavezno (npr. ime izvođača ili reč iz naziva); polje omiljeno=true bira samo omiljene.
+    description: Nasumičan miks na strimeru, 25 pesama iz lokalne biblioteke (Plex/NAS) izmešano sa do 8 pesama istih izvođača sa Deezera i YouTube Music-a. Koristi kad korisnik kaže 'pusti nešto iz moje biblioteke', 'iznenadi me', 'pusti nešto što dugo nisam slušao', 'pusti omiljeno'. Polje pretraga je nije obavezno (npr. ime izvođača ili reč iz naziva); polje omiljeno=true bira samo omiljene.
     mode: restart
     fields:
       omiljeno:
@@ -523,7 +523,52 @@ script:
         search: '{{ pretraga | default('''') }}'
       response_variable: lib
     - variables:
-        uris: '{{ lib[''items''] | map(attribute=''uri'') | list }}'
+        plex: '{{ lib[''items''] | map(attribute=''uri'') | list }}'
+        artists: >-
+          {% set ns = namespace(a=[]) %}{% for it in lib['items'] %}{% set n = (it['artists'][0]['name'] if it['artists'] else '') %}{% if n and n not in ns.a %}{% set ns.a = ns.a + [n] %}{% endif %}{% endfor %}{{ ns.a[:3] }}
+    - if:
+      - condition: template
+        value_template: '{{ artists | length > 0 }}'
+      then:
+      - action: music_assistant.search
+        continue_on_error: true
+        data:
+          config_entry_id: __MA_ENTRY__
+          name: '{{ artists[0] }}'
+          media_type:
+          - track
+          limit: 20
+        response_variable: s1
+    - if:
+      - condition: template
+        value_template: '{{ artists | length > 1 }}'
+      then:
+      - action: music_assistant.search
+        continue_on_error: true
+        data:
+          config_entry_id: __MA_ENTRY__
+          name: '{{ artists[1] }}'
+          media_type:
+          - track
+          limit: 20
+        response_variable: s2
+    - if:
+      - condition: template
+        value_template: '{{ artists | length > 2 }}'
+      then:
+      - action: music_assistant.search
+        continue_on_error: true
+        data:
+          config_entry_id: __MA_ENTRY__
+          name: '{{ artists[2] }}'
+          media_type:
+          - track
+          limit: 20
+        response_variable: s3
+    - variables:
+        extra: >-
+          {% set ns = namespace(y=[], d=[], seen=[]) %}{% for r in [s1 | default(none), s2 | default(none), s3 | default(none)] if r %}{% set yc = namespace(n=0) %}{% set dc = namespace(n=0) %}{% for t in r['tracks'] %}{% set an = (t['artists'][0]['name'] | lower) if t['artists'] else '' %}{% if t['uri'] not in ns.seen and an in artists | map('lower') | list %}{% if t['uri'].startswith('ytmusic') and yc.n < 2 and ns.y | length < 4 %}{% set ns.y = ns.y + [t['uri']] %}{% set ns.seen = ns.seen + [t['uri']] %}{% set yc.n = yc.n + 1 %}{% elif t['uri'].startswith('deezer') and dc.n < 2 and ns.d | length < 4 %}{% set ns.d = ns.d + [t['uri']] %}{% set ns.seen = ns.seen + [t['uri']] %}{% set dc.n = dc.n + 1 %}{% endif %}{% endif %}{% endfor %}{% endfor %}{{ ns.d + ns.y }}
+        uris: '{{ plex + extra }}'
     - if:
       - condition: template
         value_template: '{{ uris | length > 0 }}'
