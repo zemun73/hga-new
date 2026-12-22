@@ -1,6 +1,6 @@
 name: HGA Nano
 slug: hga_nano
-version: "0.1.5"
+version: "0.2.0"
 description: Small always-on model (llama.cpp, CPU) that sorts house events.
 arch:
   - amd64

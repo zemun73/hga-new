@@ -1,13 +1,16 @@
 FROM ghcr.io/ggml-org/llama.cpp:server
-# The model is downloaded once, at first start, into the app's own /data.
-ENV LLAMA_CACHE=/data
+# Our fine-tuned model, fetched when the app is built and checked by its hash.
+RUN mkdir -p /models \
+  && curl -fsSL -o /models/hga-nano-q8.gguf \
+    https://github.com/zemun73/hga-new/releases/download/nano-model-v1/hga-nano-q8.gguf \
+  && echo "a563606ec8303a4b79cc6a5fc4a91e38b697e047a622bdfe12fe7bd178c83885  /models/hga-nano-q8.gguf" \
+    | sha256sum -c -
 # The HA virtual CPU reports features it cannot run (SIGILL in the haswell,
 # piledriver and sandybridge builds, so no AVX), so only the older CPU builds are kept.
 RUN find /app -name 'libggml-cpu-*.so' ! -name 'libggml-cpu-x64.so' \
   ! -name 'libggml-cpu-sse42.so' -delete
-# The first start downloads the model, which takes longer than the default check.
-HEALTHCHECK --start-period=15m CMD curl -f http://localhost:8080/health
+HEALTHCHECK --start-period=2m CMD curl -f http://localhost:8080/health
 ENTRYPOINT ["/app/llama-server", \
-  "-hf", "unsloth/Qwen3.5-0.8B-GGUF:Q4_K_M", "--no-mmproj", \
+  "-m", "/models/hga-nano-q8.gguf", \
   "--host", "0.0.0.0", "--port", "8080", \
-  "-c", "2048", "-t", "2", "-np", "1", "--jinja"]
+  "-c", "512", "-t", "2", "-np", "1"]
