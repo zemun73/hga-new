@@ -15,3 +15,10 @@ the model learns; change it there.
 
 Not wired in yet: the watch still asks the current model in its own format, and
 there is no way yet for the user to mark an event `ignore` or `important`.
+
+## Device decisions
+
+`hga_new/nano/act.py` describes a device by what it can do, with memory as
+fields; `act_data.py` holds the policy. Guarded kinds (lock, alarm, valve,
+unknown) always answer `ask`. Not wired in yet: after training it runs beside
+the rules first and switches nothing.

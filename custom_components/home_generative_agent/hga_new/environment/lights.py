@@ -42,6 +42,8 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
+from ..nano.act import capabilities  # noqa: TID252
+from ..nano.shadow import level, lux_word, rule_command, time_word  # noqa: TID252
 from ..types import (  # noqa: TID252
     AgentIdentity,
     ExecutionOutcome,
@@ -337,6 +339,7 @@ class LightEngine:
         self._bright_since: float | None = None
         self._last_action: dict[str, float] = {}
         self._acted: dict[str, float] = {}  # lamp -> wall time of our command
+        self.situation: list[tuple[str, dict[str, Any], str]] = []  # for Nano
         self._manual_at: dict[str, float] = {}  # lamp -> wall time the user touched it
         self._brain_on_at: dict[str, float] = {}
         self._manual_off: list[float] = []  # wall times, this and earlier runs
@@ -714,6 +717,7 @@ class LightEngine:
         plan = decide(ctx, self.policy)
         if self.brain is not None and plan.action != "none" and act:
             await self._ask_brain(plan, ctx, now)
+        self.situation = self._situation(plan, ctx, dark, bright)
         d = LightDecision(
             area=self.area,
             lux=lux,
@@ -737,6 +741,36 @@ class LightEngine:
             await self._act(plan, ctx, d, now, lux)
         self._remember(d)
         return d
+
+    def _situation(
+        self, plan: LightPlan, ctx: LightContext, dark: float, bright: float
+    ) -> list[tuple[str, dict[str, Any], str]]:
+        """Describe each lamp for Nano, with what the rule would do to it."""
+        if ctx.lux is None:
+            return []
+        out = []
+        learned = ctx.learned_brightness.get(band(ctx.now, self.policy))
+        for lamp in ctx.lamps:
+            st = self._hass.states.get(lamp.entity_id)
+            if st is None or lamp.state not in ("on", "off"):
+                continue
+            caps = capabilities("light", dict(st.attributes))
+            raw = _num(st.attributes.get("brightness"))
+            device = {
+                "kind": "light",
+                "caps": caps,
+                "state": lamp.state,
+                "lvl": level(raw / 2.55) if raw and lamp.state == "on" else None,
+                "lux": lux_word(ctx.lux, dark, bright),
+                "home": int(ctx.home),
+                "room": int(ctx.home),
+                "time": time_word(ctx.now.hour, sun_up=ctx.sun_up),
+                "hold": 1 if lamp.control == "held" else None,
+                "pref": level(learned) if learned and "dim" in caps else None,
+            }
+            command = rule_command(plan.action, lamp.state)
+            out.append((lamp.entity_id, device, command))
+        return out
 
     async def _ask_brain(self, plan: LightPlan, ctx: LightContext, now: float) -> None:
         """Let the model confirm, soften or veto what the rules propose."""

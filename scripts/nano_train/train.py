@@ -18,7 +18,8 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 HERE = Path(__file__).resolve().parent
 BASE = "unsloth/gemma-3-270m-it"  # an open copy; no Hugging Face login needed
 OUT = Path("nano-model")
-EPOCHS, BATCH, RATE = 4, 64, 5e-5
+# Small batches: the logits cover 262k tokens, so memory grows with line length.
+EPOCHS, BATCH, RATE = 4, 32, 5e-5
 
 
 def read(name):
@@ -49,7 +50,8 @@ def batches(tok, data, device):
 @torch.no_grad()
 def score(model, tok, data, device):
     model.eval()
-    right = missed = false = 0
+    right = missed = false = unwanted = 0
+    still = ("keep", "ask")
     acts = ("task", "escalate")
     for row in data:
         ids = tok(row["in"], return_tensors="pt").to(device)
@@ -59,7 +61,9 @@ def score(model, tok, data, device):
         right += got == row["out"]
         missed += row["out"].startswith(acts) and not got.startswith(acts)
         false += got.startswith(acts) and not row["out"].startswith(acts)
+        unwanted += row["out"] in still and got != row["out"]
     print(f"  correct {right}/{len(data)}, missed {missed}, false alarms {false}")
+    print(f"  touched a device it should have left alone: {unwanted}")
 
 
 def main():
@@ -91,6 +95,8 @@ def main():
     score(model, tok, test, device)
     print("the 40 hand-written events:")
     score(model, tok, hand, device)
+    print("device decisions it has not seen:")
+    score(model, tok, read("act_test"), device)
     model.save_pretrained(OUT)
     tok.save_pretrained(OUT)
     (OUT / "tokenizer.model").write_bytes((Path(base) / "tokenizer.model").read_bytes())

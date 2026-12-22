@@ -34,6 +34,8 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
 from ..light_brain import vet_plan  # noqa: TID252
+from ..nano.act import capabilities  # noqa: TID252
+from ..nano.shadow import lux_word, rule_command, time_word  # noqa: TID252
 from ..types import ExecutionOutcome, ToolCall, new_task_id  # noqa: TID252
 from .lights import AGENT, BUDGET_POOL
 
@@ -204,6 +206,7 @@ class PictureLightEngine:
         self._manual_off_at: float | None = None
         self._unsubs: list[Callable[[], None]] = []
         self.brain: Any = None  # LightBrain: judges the rule's plan
+        self.situation: list[tuple[str, dict[str, Any], str]] = []  # for Nano
         self.last: PictureDecision | None = None
         self.listeners: list[Callable[[], None]] = []
         self._load_memory()
@@ -378,6 +381,7 @@ class PictureLightEngine:
                 local_time=dt_util.now().time(),
             )
         control = self._control()
+        self.situation = self._situation(plan, ctx, control)
         d = PictureDecision(
             plan.action,
             list(plan.reasons),
@@ -390,6 +394,30 @@ class PictureLightEngine:
             await self._act(plan, d, now)
         self._remember(d)
         return d
+
+    def _situation(
+        self, plan: PicturePlan, ctx: PictureContext, control: str
+    ) -> list[tuple[str, dict[str, Any], str]]:
+        """Describe the picture light for Nano, with what the rule would do."""
+        st = self._hass.states.get(self.light)
+        if st is None or ctx.state not in ("on", "off") or ctx.lux is None:
+            return []
+        held = control == "held" or ctx.off_for_the_evening or bool(ctx.guards_on)
+        if ctx.since_manual_s is not None:
+            held = held or ctx.since_manual_s < self.policy.manual_hold_s
+        night = ctx.now < self.policy.on_from
+        device = {
+            "kind": "light",
+            "caps": capabilities("light", dict(st.attributes)),
+            "state": ctx.state,
+            "lux": lux_word(ctx.lux, self.policy.dark_lux, self.policy.bright_lux),
+            "home": int(ctx.home),
+            "room": int(ctx.home),
+            "time": time_word(ctx.now.hour, sun_up=not ctx.sunset_window),
+            "hold": 1 if held else None,
+            "habit": "on" if ctx.sunset_window and not night else None,
+        }
+        return [(self.light, device, rule_command(plan.action, ctx.state))]
 
     async def _act(self, plan: PicturePlan, d: PictureDecision, now: float) -> None:
         if d.control != "control":
