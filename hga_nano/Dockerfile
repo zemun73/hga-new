@@ -8,6 +8,6 @@ RUN find /app -name 'libggml-cpu-*.so' ! -name 'libggml-cpu-x64.so' \
 # The first start downloads the model, which takes longer than the default check.
 HEALTHCHECK --start-period=15m CMD curl -f http://localhost:8080/health
 ENTRYPOINT ["/app/llama-server", \
-  "-hf", "unsloth/Qwen3.5-0.8B-GGUF:Q4_K_M", "--no-mmproj", \
+  "-hf", "LiquidAI/LFM2.5-1.2B-Instruct-GGUF:Q4_K_M", "--no-mmproj", \
   "--host", "0.0.0.0", "--port", "8080", \
   "-c", "2048", "-t", "2", "-np", "1", "--jinja"]
