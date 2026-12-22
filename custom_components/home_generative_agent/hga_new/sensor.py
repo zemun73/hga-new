@@ -156,7 +156,11 @@ class HgaNewNanoSensor(SensorEntity):
         watch = self._rt.nano
         if watch is None:
             return {}
-        return {**watch.counts, "last": watch.journal[-10:]}
+        lamps = self._rt.nano_lights
+        extra = (
+            {"lights": {**lamps.counts, "last": lamps.journal[-10:]}} if lamps else {}
+        )
+        return {**watch.counts, "last": watch.journal[-10:], **extra}
 
 
 class HgaNewShadowSensor(SensorEntity):

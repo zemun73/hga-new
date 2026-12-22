@@ -80,36 +80,37 @@ def limit_event(kind: str, entity: str, raw: str) -> dict[str, Any] | None:
     }
 
 
+async def ask_line(hass: HomeAssistant, line: str) -> str:
+    """Send one line to the local llama.cpp server and return its answer."""
+    body = {"prompt": line, "temperature": 0, "n_predict": 8, "stop": ["\n"]}
+    try:
+        async with async_get_clientsession(hass).post(
+            NANO_URL, json=body, timeout=aiohttp.ClientTimeout(total=TIMEOUT_S)
+        ) as response:
+            response.raise_for_status()
+            data = await response.json()
+        return str(data["content"])
+    except aiohttp.ClientError as err:
+        raise OSError(str(err)) from err
+    except (KeyError, TypeError) as err:
+        msg = "unexpected answer from the Nano server"
+        raise ValueError(msg) from err
+
+
 def http_ask(
     hass: HomeAssistant,
 ) -> Callable[[list[dict[str, str]], dict[str, Any]], Awaitable[str]]:
     """
-    Return the question function for the local llama.cpp server.
+    Return the question function for the event watch.
 
     The fine-tuned model reads one short line, not the examples and the schema,
     so only the last message (the event) is used.
     """
 
     async def ask(messages: list[dict[str, str]], _schema: dict[str, Any]) -> str:
-        event = json.loads(messages[-1]["content"])
-        body = {
-            "prompt": encode(event),
-            "temperature": 0,
-            "n_predict": 8,
-            "stop": ["\n"],
-        }
-        try:
-            async with async_get_clientsession(hass).post(
-                NANO_URL, json=body
-            ) as response:
-                response.raise_for_status()
-                data = await response.json()
-            answer = decode(str(data["content"]))
-        except aiohttp.ClientError as err:
-            raise OSError(str(err)) from err
-        except (KeyError, TypeError) as err:
-            msg = "unexpected answer from the Nano server"
-            raise ValueError(msg) from err
+        answer = decode(
+            await ask_line(hass, encode(json.loads(messages[-1]["content"])))
+        )
         if answer is None:
             msg = "the Nano model gave no known answer"
             raise ValueError(msg)

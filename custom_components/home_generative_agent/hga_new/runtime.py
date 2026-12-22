@@ -178,9 +178,10 @@ from .music.taste import MusicMemory
 from .music.tvmute import BUDGET_POOL as TV_MUTE_POOL
 from .music.tvmute import BUDGET_POOL_LIMIT as TV_MUTE_POOL_LIMIT
 from .music.tvmute import TvMuter
+from .nano.shadow import NanoShadow
 from .nano.watch import INTERVAL_S as NANO_INTERVAL_S
 from .nano.watch import TIMEOUT_S as NANO_TIMEOUT_S
-from .nano.watch import NanoBrain, NanoWatch, http_ask
+from .nano.watch import NanoBrain, NanoWatch, ask_line, http_ask
 from .news import NewsAdapter, NewsAgent, is_news_question
 from .night import END_AT, NightMode, is_goodnight, too_early
 from .orchestrator import (
@@ -281,6 +282,7 @@ class HgaNewRuntime:
     grace_mode: str = "shadow"
     shadow: shadow_mod.Shadow | None = None
     nano: NanoWatch | None = None
+    nano_lights: NanoShadow | None = None
     orchestrator: AgentOrchestrator | None = None
     mcp: McpManager | None = None
     canary: dict[str, Any] = field(default_factory=dict)
@@ -1273,6 +1275,24 @@ async def _start_nano(
             await watch.check(dt_util.now())
         except Exception:
             LOGGER.exception("nano watch failed")
+
+    lamps = NanoShadow(
+        hass,
+        partial(ask_line, hass),
+        lambda: [e for e in (runtime.lights, runtime.picture_light) if e],
+    )
+    await lamps.async_load()
+    runtime.nano_lights = lamps
+
+    async def compare(now: Any) -> None:
+        try:
+            await lamps.check(now)
+        except Exception:
+            LOGGER.exception("nano light comparison failed")
+
+    entry.async_on_unload(
+        async_track_time_interval(hass, compare, timedelta(seconds=60))
+    )
 
     entry.async_on_unload(watch.async_listen())
     entry.async_on_unload(
