@@ -135,3 +135,26 @@ class NanoShadow:
             }
         )
         del self.journal[:-JOURNAL_MAX]
+
+
+async def judge(
+    ask: Callable[[str], Awaitable[str]], device: dict[str, Any], rule: str
+) -> tuple[bool, int | None] | None:
+    """
+    Let Nano decide on what a rule proposes: (carry it out, brightness).
+
+    Nano cannot add an action of its own here. None means it did not answer or
+    said something unusable, and the rule then goes through as before.
+    """
+    try:
+        text = await ask(encode(device))
+    except (OSError, ValueError) as err:
+        LOGGER.debug("Nano did not answer: %s", err)
+        return None
+    answer = decode(text, device["kind"], device["caps"])
+    if answer is None:
+        return None
+    command, value = answer
+    if command != rule or not allowed(device, command):
+        return False, None
+    return True, value
