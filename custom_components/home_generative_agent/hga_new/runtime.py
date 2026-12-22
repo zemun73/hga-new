@@ -1283,6 +1283,8 @@ async def _start_nano(
     )
     await lamps.async_load()
     runtime.nano_lights = lamps
+    if runtime.lights is not None:
+        runtime.lights.nano = partial(ask_line, hass)
 
     async def compare(now: Any) -> None:
         try:

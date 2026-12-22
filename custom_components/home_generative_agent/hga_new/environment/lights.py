@@ -43,7 +43,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
 from ..nano.act import capabilities  # noqa: TID252
-from ..nano.shadow import level, lux_word, rule_command, time_word  # noqa: TID252
+from ..nano.shadow import judge, level, lux_word, rule_command, time_word  # noqa: TID252
 from ..types import (  # noqa: TID252
     AgentIdentity,
     ExecutionOutcome,
@@ -70,6 +70,8 @@ INTERVAL = timedelta(seconds=60)
 DEFAULT_AREA = "Dnevna soba"
 DEFAULT_SWITCH = "input_boolean.lampe_dnevna_soba_po_osvetljenosti"
 LAMP_WORD = "lamp"
+# While this is on, Nano decides on the lamp rules instead of the large model.
+NANO_SWITCH = "input_boolean.hga_nano_vodi_lampe"
 SOURCE = "light engine"
 _BAD = {"unknown", "unavailable", "none", ""}
 _MIN_ACTION_GAP_S = 120.0
@@ -340,6 +342,7 @@ class LightEngine:
         self._last_action: dict[str, float] = {}
         self._acted: dict[str, float] = {}  # lamp -> wall time of our command
         self.situation: list[tuple[str, dict[str, Any], str]] = []  # for Nano
+        self.nano: Any = None  # asks the Nano server one line
         self._manual_at: dict[str, float] = {}  # lamp -> wall time the user touched it
         self._brain_on_at: dict[str, float] = {}
         self._manual_off: list[float] = []  # wall times, this and earlier runs
@@ -715,8 +718,11 @@ class LightEngine:
             main_light_on=self._main_light_on(),
         )
         plan = decide(ctx, self.policy)
-        if self.brain is not None and plan.action != "none" and act:
-            await self._ask_brain(plan, ctx, now)
+        if plan.action != "none" and act:
+            if self.nano is not None and self._is_on(NANO_SWITCH):
+                await self._ask_nano(plan, ctx, dark, bright)
+            elif self.brain is not None:
+                await self._ask_brain(plan, ctx, now)
         self.situation = self._situation(plan, ctx, dark, bright)
         d = LightDecision(
             area=self.area,
@@ -771,6 +777,28 @@ class LightEngine:
             command = rule_command(plan.action, lamp.state)
             out.append((lamp.entity_id, device, command))
         return out
+
+    async def _ask_nano(
+        self, plan: LightPlan, ctx: LightContext, dark: float, bright: float
+    ) -> None:
+        """Let Nano confirm or stop the rule, and choose the brightness."""
+        for entity, device, rule in self._situation(plan, ctx, dark, bright):
+            if rule == "keep":
+                continue
+            verdict = await judge(self.nano, device, rule)
+            if verdict is None:
+                plan.reasons.append("Nano ne odgovara: važi pravilo")
+                return
+            go, brightness = verdict
+            if not go:
+                plan.reasons.append(f"Nano: ne sada ({entity})")
+                plan.action = "none"
+                plan.targets = []
+                return
+            if brightness:
+                plan.brightness = brightness
+            plan.reasons.append("Nano potvrdio")
+            return  # the lamps of a room move together
 
     async def _ask_brain(self, plan: LightPlan, ctx: LightContext, now: float) -> None:
         """Let the model confirm, soften or veto what the rules propose."""
