@@ -9,12 +9,17 @@ from homeassistant.util import dt as dt_util
 
 from custom_components.home_generative_agent.hga_new.nano.core import NanoBrain
 from custom_components.home_generative_agent.hga_new.nano.watch import (
+    NANO_URL,
     NanoWatch,
+    http_ask,
     limit_event,
 )
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
+    from pytest_homeassistant_custom_component.test_util.aiohttp import (
+        AiohttpClientMocker,
+    )
 
 ANSWER = '{"action": "task", "task": "air_quality", "confidence": 0.9}'
 
@@ -80,3 +85,29 @@ async def test_safety_sensor_is_recorded_without_the_model(
 
     assert [r["event"] for r in watch.journal] == ["water_leak"]
     assert watch.counts["safety"] == 1
+
+
+async def test_room_value_is_seen_at_once(hass: HomeAssistant) -> None:
+    watch = _watch(hass, ANSWER)
+    stop = watch.async_listen()
+    hass.states.async_set("sensor.pm25", "80")
+    await hass.async_block_till_done()
+    hass.states.async_set("sensor.pm25", "81")
+    await hass.async_block_till_done()
+    stop()
+
+    assert [r["event"] for r in watch.journal] == ["above_limit"]
+
+
+async def test_the_model_is_asked_with_the_short_line(
+    hass: HomeAssistant, aioclient_mock: AiohttpClientMocker
+) -> None:
+    aioclient_mock.post(NANO_URL, json={"content": " escalate"})
+    watch = NanoWatch(hass, NanoBrain(http_ask(hass)), {"pm25": "sensor.pm25"})
+    hass.states.async_set("sensor.pm25", "184")
+
+    assert await watch.check(dt_util.now()) == 1
+    assert watch.journal[0]["nano"] == "escalate/none"
+    assert aioclient_mock.mock_calls[0][2]["prompt"] == (
+        "above_limit air level=extreme times=1 user=none ->"
+    )

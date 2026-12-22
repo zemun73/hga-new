@@ -10,6 +10,7 @@ calls no service, sends no message and writes nothing to the HGA memory.
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from typing import TYPE_CHECKING, Any
@@ -23,6 +24,7 @@ from homeassistant.util import dt as dt_util
 
 from ..watch import collect_rows, faulty_groups  # noqa: TID252
 from .core import SAFETY, NanoBrain, rules
+from .tiny import decode, encode
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -33,7 +35,7 @@ if TYPE_CHECKING:
 LOGGER = logging.getLogger(__name__)
 
 # The HGA Nano app on Home Assistant's internal network; no host port is used.
-NANO_URL = "http://99d1e09d-hga-nano:8080/v1/chat/completions"
+NANO_URL = "http://99d1e09d-hga-nano:8080/completion"
 STORAGE_KEY = "home_generative_agent.hga_new_nano_journal"
 STORAGE_VERSION = 1
 INTERVAL_S = 300.0
@@ -64,29 +66,37 @@ def limit_event(kind: str, entity: str, raw: str) -> dict[str, Any] | None:
         return None
     low, high = LIMITS[kind]
     if value > high:
-        name = "above_limit"
+        name, limit = "above_limit", high
     elif low is not None and value < low:
-        name = "below_limit"
+        name, limit = "below_limit", low
     else:
         return None
-    return {"entity": entity, "topic": _TOPIC[kind], "event": name, "value": value}
+    return {
+        "entity": entity,
+        "topic": _TOPIC[kind],
+        "event": name,
+        "value": value,
+        "limit": limit,
+    }
 
 
 def http_ask(
     hass: HomeAssistant,
 ) -> Callable[[list[dict[str, str]], dict[str, Any]], Awaitable[str]]:
-    """Return the question function for the local llama.cpp server."""
+    """
+    Return the question function for the local llama.cpp server.
 
-    async def ask(messages: list[dict[str, str]], schema: dict[str, Any]) -> str:
+    The fine-tuned model reads one short line, not the examples and the schema,
+    so only the last message (the event) is used.
+    """
+
+    async def ask(messages: list[dict[str, str]], _schema: dict[str, Any]) -> str:
+        event = json.loads(messages[-1]["content"])
         body = {
-            "messages": messages,
+            "prompt": encode(event),
             "temperature": 0,
-            "max_tokens": 60,
-            "chat_template_kwargs": {"enable_thinking": False},
-            "response_format": {
-                "type": "json_schema",
-                "json_schema": {"name": "decision", "schema": schema},
-            },
+            "n_predict": 8,
+            "stop": ["\n"],
         }
         try:
             async with async_get_clientsession(hass).post(
@@ -94,12 +104,16 @@ def http_ask(
             ) as response:
                 response.raise_for_status()
                 data = await response.json()
-            return str(data["choices"][0]["message"]["content"])
+            answer = decode(str(data["content"]))
         except aiohttp.ClientError as err:
             raise OSError(str(err)) from err
-        except (KeyError, IndexError, TypeError) as err:
+        except (KeyError, TypeError) as err:
             msg = "unexpected answer from the Nano server"
             raise ValueError(msg) from err
+        if answer is None:
+            msg = "the Nano model gave no known answer"
+            raise ValueError(msg)
+        return json.dumps({"action": answer[0], "task": answer[1], "confidence": 1})
 
     return ask
 
@@ -153,6 +167,8 @@ class NanoWatch:
     def _on_state(self, event: Event) -> None:
         state = event.data.get("new_state")
         old = event.data.get("old_state")
+        if state is not None:
+            self._react(state.entity_id, state.state)
         if state is None or state.domain != "binary_sensor" or state.state != "on":
             return
         kind = _SAFETY_CLASS.get(str(state.attributes.get("device_class")))
@@ -161,6 +177,15 @@ class NanoWatch:
         self.counts["safety"] += 1
         record = {"entity": state.entity_id, "topic": "safety", "event": kind}
         self._write(dt_util.now(), record, None, 0.0)
+
+    def _react(self, entity: str, value: str) -> None:
+        """Look at once when a room value newly leaves its range."""
+        for kind, sensor in self._rooms.items():
+            if sensor != entity or self._busy:
+                continue
+            event = limit_event(kind, entity, value)
+            if event and f"{event['event']}|{entity}" not in self._active:
+                self._hass.async_create_task(self.check(dt_util.now()))
 
     def current(self, now: datetime) -> dict[str, dict[str, Any]]:
         """Return what is out of the normal range right now, by episode key."""
