@@ -18,7 +18,8 @@ from transformers import AutoModelForCausalLM, AutoTokenizer
 HERE = Path(__file__).resolve().parent
 BASE = "unsloth/gemma-3-270m-it"  # an open copy; no Hugging Face login needed
 OUT = Path("nano-model")
-EPOCHS, BATCH, RATE = 5, 64, 5e-5
+# Small batches: the logits cover 262k tokens, so memory grows with line length.
+EPOCHS, BATCH, RATE = 4, 32, 5e-5
 
 
 def read(name):
