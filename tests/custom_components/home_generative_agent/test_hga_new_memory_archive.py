@@ -5,15 +5,27 @@ from __future__ import annotations
 
 import json
 from datetime import timedelta
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from custom_components.home_generative_agent.hga_new.environment.policy import AirPolicy
+from custom_components.home_generative_agent.hga_new.logic.climate import (
+    seed_climate_knowledge,
+)
 from custom_components.home_generative_agent.hga_new.memory import (
     MemoryArchive,
     MemoryStore,
 )
-from custom_components.home_generative_agent.hga_new.memory.store import STORAGE_KEY
+from custom_components.home_generative_agent.hga_new.memory.knowledge import (
+    HouseKnowledge,
+)
+from custom_components.home_generative_agent.hga_new.memory.store import (
+    STORAGE_KEY,
+    MemoryItem,
+)
+from custom_components.home_generative_agent.hga_new.runtime import remember_rules
 from custom_components.home_generative_agent.hga_new.types import utcnow
 
 if TYPE_CHECKING:
@@ -259,3 +271,46 @@ async def test_switching_the_archive_off_keeps_the_queue(
     await m.async_load()
     await m.async_flush()
     assert hass_storage[STORAGE_KEY]["data"]["outbox"] == [queued]
+
+
+def test_unchanged_knowledge_is_not_written_again(tmp_path: Path) -> None:
+    m = _store(tmp_path)
+    seed_climate_knowledge(m)
+    remember_rules(m, AirPolicy(), source="korisnik (hga_rules)")
+    ha = SimpleNamespace(
+        areas=lambda: [{"area_id": "k", "name": "Kuhinja", "entities": ["light.a"]}]
+    )
+    house = HouseKnowledge(m)
+    house.learn_rooms(ha)
+    house.learn_relations({"temperature": "sensor.t", "climate": "climate.c"})
+    before = {i.id: i.as_dict() for i in m.recall_quiet("", limit=200)}
+
+    # A restart: records come back from storage as JSON.
+    again = _store(tmp_path)
+    again._items = {
+        k: MemoryItem(**json.loads(json.dumps(v))) for k, v in before.items()
+    }
+    seed_climate_knowledge(again)
+    remember_rules(again, AirPolicy(), source="korisnik (hga_rules)")
+    house = HouseKnowledge(again)
+    house.learn_rooms(ha)
+    house.learn_relations({"temperature": "sensor.t", "climate": "climate.c"})
+    again.drain_archive()
+
+    assert {i.id for i in again.recall_quiet("", limit=200)} == set(before)
+    assert not (tmp_path / "memory-archive.jsonl").exists()
+
+
+def test_changed_keyed_memory_is_still_replaced(tmp_path: Path) -> None:
+    m = _store(tmp_path)
+    first = m.remember("semantic", "cilj 24", source="s", key="k", skip_same=True)
+    second = m.remember("semantic", "cilj 23", source="s", key="k", skip_same=True)
+    third = m.remember(
+        "semantic", "cilj 23", source="s", key="k", confidence=0.5, skip_same=True
+    )
+    # Without skip_same an identical write replaces, as before.
+    fourth = m.remember("semantic", "cilj 23", source="s", key="k", confidence=0.5)
+    m.drain_archive()
+
+    assert len({first.id, second.id, third.id, fourth.id}) == 4
+    assert [line["reason"] for line in _lines(tmp_path)] == ["replaced"] * 3

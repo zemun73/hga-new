@@ -455,6 +455,7 @@ def remember_rules(memory: MemoryStore, policy: AirPolicy, *, source: str) -> No
             data=data,
             confidence=1.0,
             key=f"rules-{group}",
+            skip_same=True,
         )
 
 

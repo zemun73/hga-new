@@ -9,6 +9,7 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 - HGA NEW memory archive (option, off by default): memories that leave the active set (limit, age, replacement, contradiction, forgetting, damaged entries) are kept in `hga_archive/`; `hga_memory` can search and reactivate them (admin only).
+- HGA NEW memory: house knowledge written again at every start (rooms, relations, rules, climate knowledge) is left as it is when nothing changed, so restarts no longer replace it or add it to the archive.
 - Library code, not yet used by the conversation flow, for retrieval over the archive in PostgreSQL/pgvector (`scripts/hga_rag.py`), relations between memories and a read-only decision brief.
 
 ### Fixed

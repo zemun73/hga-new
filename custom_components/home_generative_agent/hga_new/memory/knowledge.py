@@ -53,6 +53,7 @@ class HouseKnowledge:
                 data={"area": area["name"], "entities": area["entities"]},
                 confidence=0.9,
                 key=f"house-room-{area['area_id']}",
+                skip_same=True,
             )
         return len(rooms)
 
@@ -71,6 +72,7 @@ class HouseKnowledge:
                 data={"from": src, "to": dst, "role": src_field},
                 confidence=1.0,
                 key=f"house-rel-{src_field}",
+                skip_same=True,
             )
             n += 1
         return n

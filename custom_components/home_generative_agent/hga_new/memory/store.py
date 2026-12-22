@@ -22,6 +22,7 @@ Rules for what is kept:
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import re
 import uuid
@@ -363,12 +364,15 @@ class MemoryStore:
         data: dict[str, Any] | None = None,
         confidence: float = 0.8,
         key: str | None = None,
+        skip_same: bool = False,
     ) -> MemoryItem:
         """
         Store one memory.
 
         With ``key`` (kept as a ``key:<key>`` tag) an existing memory with the
         same key is replaced, so a rule that changes is not remembered twice.
+        With ``skip_same`` an identical memory under that key is left as it is
+        (same id and creation time): for knowledge written again at every start.
         """
         if kind not in KINDS:
             msg = f"unknown memory kind {kind!r}"
@@ -381,7 +385,15 @@ class MemoryStore:
         if key:
             tag = f"key:{key}"
             all_tags = sorted({*all_tags, tag})
-            for old in [i for i in self._items.values() if tag in i.tags]:
+            olds = [i for i in self._items.values() if tag in i.tags]
+            if skip_same and len(olds) == 1:
+                new = (kind, text, source, all_tags, redact(data or {}))
+                old = olds[0]
+                now = (old.kind, old.text, old.source, old.tags, old.data)
+                if _as_json(new) == _as_json(now) and old.confidence == confidence:
+                    self._schedule_drain()
+                    return old
+            for old in olds:
                 self._retire(old, "replaced")
                 del self._items[old.id]
         item = MemoryItem(
@@ -584,6 +596,11 @@ class MemoryStore:
         for item in order[:excess]:
             self._retire(item, "limit")
             del self._items[item.id]
+
+
+def _as_json(value: Any) -> str:
+    """Return a value as it reads back from storage (tuples become lists)."""
+    return json.dumps(value, sort_keys=True, default=str)
 
 
 def _parse(ts: str) -> datetime | None:
