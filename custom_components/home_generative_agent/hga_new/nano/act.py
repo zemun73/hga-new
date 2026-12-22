@@ -1,0 +1,98 @@
+"""
+Device decisions for the fine-tuned Nano model.
+
+A device is described by what it can do, never by its name, so a new lamp or
+purifier needs no retraining. What HGA remembers about it (never touch it, the
+level the user likes, the habit at this hour, a recent manual switch) arrives as
+fields of the same line: the model uses memory, it does not hold it. Nothing is
+carried out here; an answer the device cannot do is rejected.
+Standard library only, because the training scripts load this file.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+
+# Kinds Nano may never operate by itself.
+GUARDED = ("lock", "alarm", "valve", "unknown")
+KINDS = ("light", "fan", "humidifier", "climate", "switch", "cover", "media",
+         "vacuum", *GUARDED)  # fmt: skip
+LEVELS = {"dim": (10, 30, 50, 70, 100), "speed": (25, 50, 75, 100), "hum": (50,)}
+_LEVEL_CAP = {"light": "dim", "fan": "speed", "humidifier": "hum"}
+_DOMAIN = {"alarm_control_panel": "alarm", "media_player": "media"}
+_FIELDS = ("state", "lvl", "lux", "pm", "hum", "temp", "mode", "window",
+           "home", "room", "time", "hold", "user", "pref", "habit")  # fmt: skip
+
+
+def kind_of(domain: str) -> str:
+    """Return the Nano kind for a Home Assistant domain."""
+    kind = _DOMAIN.get(domain, domain)
+    return kind if kind in KINDS else "unknown"
+
+
+def capabilities(domain: str, attributes: dict[str, Any]) -> tuple[str, ...]:
+    """Read what a device can do from its Home Assistant attributes."""
+    caps = ["onoff"]
+    modes = set(attributes.get("supported_color_modes") or ())
+    if domain == "light" and modes - {"onoff", "unknown"}:
+        caps.append("dim")
+    if domain == "fan" and attributes.get("percentage_step"):
+        caps.append("speed")
+    if domain == "humidifier" and "humidity" in attributes:
+        caps.append("hum")
+    if domain == "climate":
+        hvac = set(attributes.get("hvac_modes") or ())
+        caps += [m for m in ("heat", "cool") if m in hvac]
+    return tuple(caps)
+
+
+def bucket(sensor: str, value: float) -> str:
+    """Turn a reading (by device class) into the word the model knows."""
+    steps = {
+        "illuminance": ((10, "dark"), (80, "dim"), (None, "bright")),
+        "pm25": ((15, "good"), (35, "mid"), (100, "bad"), (None, "severe")),
+        "humidity": ((40, "dry"), (60, "ok"), (None, "wet")),
+        "temperature": ((18, "cold"), (21, "cool"), (25, "ok"), (27, "warm"),
+                        (None, "hot")),
+    }[sensor]  # fmt: skip
+    return next(word for top, word in steps if top is None or value < top)
+
+
+def encode(device: dict[str, Any]) -> str:
+    """Return one device and its situation as the line the model is trained on."""
+    parts = ["act", str(device["kind"]), "caps=" + ",".join(device["caps"])]
+    for key in _FIELDS:
+        value = device.get(key)
+        if value is None:
+            continue
+        if isinstance(value, bool):
+            value = int(value)
+        parts.append(f"{key}={value}")
+    return " ".join(parts) + " ->"
+
+
+def decode(
+    text: str, kind: str, caps: tuple[str, ...]
+) -> tuple[str, int | None] | None:
+    """Return (command, level) if this device can do it, else None."""
+    words = text.strip().split("\n")[0].split()
+    if not words or len(words) > 2:  # noqa: PLR2004
+        return None
+    command, raw = words[0], words[1] if len(words) == 2 else None  # noqa: PLR2004
+    if command in ("keep", "ask"):
+        return (command, None) if raw is None else None
+    if kind in GUARDED:
+        return None
+    if command in ("heat", "cool"):
+        ok = command in caps and raw == {"heat": "22", "cool": "24"}[command]
+        return (command, int(raw)) if ok and raw else None
+    if command in ("open", "close"):
+        return (command, None) if kind == "cover" and raw is None else None
+    if command not in ("on", "off", "set") or kind == "cover":
+        return None
+    if raw is None:
+        return (command, None) if command != "set" else None
+    cap = _LEVEL_CAP.get(kind)
+    if command == "off" or cap not in caps or not raw.isdigit():
+        return None
+    return (command, int(raw)) if int(raw) in LEVELS[cap] else None

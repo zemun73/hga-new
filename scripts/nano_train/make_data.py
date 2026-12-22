@@ -24,6 +24,12 @@ tiny = importlib.util.module_from_spec(spec)
 sys.modules["nano_tiny"] = tiny
 spec.loader.exec_module(tiny)
 
+act_spec = importlib.util.spec_from_file_location("nano_act", TINY.with_name("act.py"))
+act = importlib.util.module_from_spec(act_spec)
+act_spec.loader.exec_module(act)
+sys.path.insert(0, str(HERE))
+import act_data  # noqa: E402
+
 TASK = {
     "light": "lighting",
     "air": "air_quality",
@@ -151,6 +157,15 @@ def main():
     for answer in tiny.ANSWERS:
         have = [r for r in train if r["out"] == answer]
         train += rng.choices(have, k=max(0, 900 - len(have)))
+    # Device decisions, with their own unseen test lines.
+    act_test = act_data.rows(random.Random(11), act, 600, set())
+    act_train = act_data.rows(
+        random.Random(12), act, 30000, {r["in"] for r in act_test}
+    )
+    train += act_train
+    path = HERE / "act_test.jsonl"
+    path.write_text("".join(json.dumps(r) + "\n" for r in act_test))
+    print(path.name, len(act_test), "device examples in train:", len(act_train))
     for name, data in (("train", train), ("test", test)):
         path = HERE / f"{name}.jsonl"
         path.write_text("".join(json.dumps(r) + "\n" for r in data))
