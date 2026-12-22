@@ -23,6 +23,7 @@ from homeassistant.util import dt as dt_util
 from .environment.policy import air_label_sr
 from .gateway.audit import redact_text
 from .memory.past import past_notes
+from .memory.semantic import fold
 from .model_router import TaskProfile
 
 if TYPE_CHECKING:
@@ -33,6 +34,12 @@ LOGGER = logging.getLogger(__name__)
 TIMEOUT_S = 25.0
 MAX_CHARS = 480
 _NUMBERS = re.compile(r"\d+")
+# A spoken sentence that asks for an action stays with the agent that can act.
+_ORDER = re.compile(
+    r"\b(upali|ugasi|ukljuci|iskljuci|pusti|podesi|postavi|javi|podseti|obavesti|"
+    r"zatvori|otvori|pojacaj|smanji|stavi|napravi|posalji|zaustavi|pokreni|"
+    r"restartuj|zapamti|zaboravi|obrisi)(te)?\b"
+)
 # "ugasio sam", "pustila sam", "podesio sam"...: the chat never does anything
 _CLAIM = re.compile(
     r"\b(upali|ugasi|pusti|ukljuci|iskljuci|promeni|podesi|posla|obrisa|"
@@ -229,6 +236,24 @@ class ChatAgent:
         if _CLAIM.search(answer):
             return False  # "ugasio sam": it did nothing
         return _nums(answer) <= _nums(facts) | _nums(question)
+
+
+async def voice_history(rt: HgaNewRuntime, heard: str) -> str | None:
+    """
+    Answer a spoken question about the past with the chat, which has no tools.
+
+    Old records thus never reach the agent that can act. None leaves the turn
+    to the normal agent: the switch is off, the sentence asks for an action,
+    nothing in the archive matches, or the chat could not answer.
+    """
+    if not getattr(rt, "archive_in_chat", False) or _ORDER.search(fold(heard)):
+        return None
+    chat = rt.voice_chat or ChatAgent(rt)
+    rt.voice_chat = chat
+    if not await chat.past(heard):
+        return None
+    answer = await chat.reply(heard)
+    return None if answer in (FALLBACK, NO_MODEL) else answer
 
 
 def _round(value: Any) -> Any:
