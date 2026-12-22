@@ -48,6 +48,19 @@ SYSTEM = (
     "confidence: 0 to 1."
 )
 MIN_CONFIDENCE = 0.5
+# Worked examples: the small model follows these far better than the rules text.
+EXAMPLES = (
+    ({"event": "value_changed", "topic": "air", "value": 7}, "ignore", "none"),
+    ({"event": "above_limit", "topic": "air", "value": 80}, "task", "air_quality"),
+    ({"event": "unavailable", "topic": "device", "minutes": 2}, "ignore", "none"),
+    (
+        {"event": "unavailable", "topic": "device", "minutes": 90},
+        "task",
+        "device_health",
+    ),
+    ({"event": "user_override", "topic": "light", "times": 1}, "note", "none"),
+    ({"event": "above_limit", "conflict": True}, "escalate", "none"),
+)
 _TASK_OF = {
     "light": "lighting",
     "air": "air_quality",
@@ -97,11 +110,14 @@ def rules(event: dict[str, Any]) -> Decision:
 
 
 def messages(event: dict[str, Any]) -> list[dict[str, str]]:
-    """Return the question for the model: the event as compact JSON."""
-    return [
-        {"role": "system", "content": SYSTEM},
-        {"role": "user", "content": json.dumps(event, sort_keys=True)},
-    ]
+    """Return the question for the model: examples, then the event as JSON."""
+    out = [{"role": "system", "content": SYSTEM}]
+    for example, action, task in EXAMPLES:
+        answer = {"action": action, "task": task, "confidence": 0.9}
+        out.append({"role": "user", "content": json.dumps(example, sort_keys=True)})
+        out.append({"role": "assistant", "content": json.dumps(answer)})
+    out.append({"role": "user", "content": json.dumps(event, sort_keys=True)})
+    return out
 
 
 def parse(text: str) -> Decision | None:
@@ -148,9 +164,7 @@ class NanoBrain:
         async with self._lock:
             now = self._clock()
             key = json.dumps(event, sort_keys=True)
-            self._seen = {
-                k: t for k, t in self._seen.items() if now - t < self._repeat
-            }
+            self._seen = {k: t for k, t in self._seen.items() if now - t < self._repeat}
             if key in self._seen:
                 return Decision("ignore", source="repeat")
             try:

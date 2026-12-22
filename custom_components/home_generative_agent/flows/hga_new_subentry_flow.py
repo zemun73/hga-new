@@ -31,6 +31,7 @@ from ..hga_new.config import (  # noqa: TID252
     CONF_MAX_ACTIONS_PER_HOUR,
     CONF_MEMORY_ARCHIVE,
     CONF_MEMORY_ARCHIVE_CHAT,
+    CONF_NANO_WATCH,
     CONF_OPENCODE_PASSWORD,
     CONF_OPENCODE_URL,
     CONF_PRIMARY_MODEL,
@@ -135,6 +136,10 @@ def _schema(defaults: dict[str, Any], *, has_password: bool) -> vol.Schema:
             vol.Optional(
                 CONF_MEMORY_ARCHIVE_CHAT,
                 default=bool(defaults.get(CONF_MEMORY_ARCHIVE_CHAT, False)),
+            ): BooleanSelector(),
+            vol.Optional(
+                CONF_NANO_WATCH,
+                default=bool(defaults.get(CONF_NANO_WATCH, False)),
             ): BooleanSelector(),
             vol.Optional(CONF_SKIP_CONNECTION_TEST, default=False): BooleanSelector(),
         }
