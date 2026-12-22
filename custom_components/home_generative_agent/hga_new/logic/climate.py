@@ -888,6 +888,7 @@ def seed_climate_knowledge(memory: MemoryStore, p: ClimatePolicy | None = None) 
             data=it["data"],
             confidence=it["confidence"],
             key=it["key"],
+            skip_same=True,
         )
     return len(items)
 

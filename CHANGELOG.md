@@ -7,6 +7,12 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### Added
+- HGA NEW: optional "Use the archive in chat answers" (off by default): for questions about the past the Telegram chat model gets up to three dated records from the memory archive; replaced and forgotten records are never used.
+- HGA NEW memory archive (option, off by default): memories that leave the active set (limit, age, replacement, contradiction, forgetting, damaged entries) are kept in `hga_archive/`; `hga_memory` can search and reactivate them (admin only).
+- HGA NEW memory: house knowledge written again at every start (rooms, relations, rules, climate knowledge) is left as it is when nothing changed, so restarts no longer replace it or add it to the archive.
+- Library code, not yet used by the conversation flow, for retrieval over the archive in PostgreSQL/pgvector (`scripts/hga_rag.py`), relations between memories and a read-only decision brief.
+
 ### Fixed
 
 - **"Pusti nešto iz moje biblioteke" worked only in words.** The `pusti_iz_biblioteke` script sent `favorite: false` to Music Assistant 2.11, which answers that with an empty list, so the script always stopped with "Biblioteka nema rezultata" while the voice model still said it was playing a mix. `favorite` is now sent only when favourites are asked for.

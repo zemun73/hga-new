@@ -623,6 +623,14 @@ hga_memory:
             - house
             - consolidate
             - feedback
+            - search_archive
+            - reactivate
+    include_forgotten:
+      name: Include forgotten
+      description: Also search or reactivate memories that were forgotten.
+      default: false
+      selector:
+        boolean:
     query:
       name: Search words
       selector:
@@ -642,7 +650,7 @@ hga_memory:
         text:
           multiline: true
     id:
-      name: Memory id (to forget)
+      name: Memory id (to forget or reactivate)
       selector:
         text:
     limit:

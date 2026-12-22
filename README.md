@@ -400,3 +400,7 @@ If you want to contribute to this, please read the [Contribution guidelines](CON
 [maintenance-shield]: https://img.shields.io/badge/maintainer-Lindo%20St%20Angel%20%40goruck-blue.svg?style=for-the-badge
 [releases-shield]: https://img.shields.io/github/v/release/goruck/home-generative-agent.svg?style=for-the-badge
 [releases]: https://github.com/goruck/home-generative-agent/releases
+
+## HGA NEW memory archive
+
+Optional and off by default. See [docs/memory_archive_and_rag_sr.md](docs/memory_archive_and_rag_sr.md) (Serbian) for architecture, PostgreSQL backup and rollback.

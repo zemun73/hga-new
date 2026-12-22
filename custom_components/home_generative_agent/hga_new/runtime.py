@@ -17,6 +17,7 @@ import logging
 import time
 from dataclasses import dataclass, field
 from datetime import timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
@@ -51,6 +52,8 @@ from .climate_brain import ClimateBrain
 from .config import (
     CONF_FALLBACK_MODEL,
     CONF_MAX_ACTIONS_PER_HOUR,
+    CONF_MEMORY_ARCHIVE,
+    CONF_MEMORY_ARCHIVE_CHAT,
     CONF_OPENCODE_PASSWORD,
     CONF_OPENCODE_URL,
     CONF_PRIMARY_MODEL,
@@ -132,10 +135,12 @@ from .logic.watch import HUMIDITY as WATCH_HUMIDITY
 from .logic.watch import sensor_watch_rules
 from .mcp_manager import McpError, McpManager
 from .memory import (
+    ARCHIVE_DIR,
     KINDS,
     ExecutionLedger,
     FeedbackWatcher,
     HouseKnowledge,
+    MemoryArchive,
     MemoryStore,
     SuggestionTracker,
     WorkingMemory,
@@ -255,6 +260,7 @@ class HgaNewRuntime:
     feedback: FeedbackWatcher | None = None
     routines_day: str | None = None
     backup_day: str | None = None
+    archive_in_chat: bool = False  # archive notes for the chat model
     backup: Callable[[], Awaitable[dict[str, Any]]] | None = None
     music: MusicAgent | None = None
     music_monitor: MusicMonitor | None = None
@@ -451,6 +457,7 @@ def remember_rules(memory: MemoryStore, policy: AirPolicy, *, source: str) -> No
             data=data,
             confidence=1.0,
             key=f"rules-{group}",
+            skip_same=True,
         )
 
 
@@ -528,6 +535,34 @@ def result_to_dict(res: IcemanResult) -> dict[str, Any]:
     }
 
 
+async def _archive_action(
+    hass: HomeAssistant, memory: MemoryStore, call: ServiceCall
+) -> dict[str, Any]:
+    """Search the memory archive, or bring one record back (admin only)."""
+    if memory.archive is None:
+        msg = "The memory archive is switched off."
+        raise HomeAssistantError(msg)
+    forgotten = call.data.get("include_forgotten", False)
+    if call.data["action"] == "search_archive":
+        items = await hass.async_add_executor_job(
+            partial(
+                memory.search_archive,
+                call.data.get("query", ""),
+                kind=call.data.get("kind"),
+                limit=call.data["limit"],
+                include_forgotten=forgotten,
+            )
+        )
+        return {"items": items}
+    try:
+        item = await memory.async_reactivate(
+            call.data.get("id", ""), include_forgotten=forgotten
+        )
+    except ValueError as err:
+        raise HomeAssistantError(str(err)) from err
+    return {"item": item.as_dict()}
+
+
 async def _require_admin(hass: HomeAssistant, call: ServiceCall, what: str) -> str:
     user_id = call.context.user_id
     if not user_id:
@@ -599,7 +634,10 @@ async def async_setup_hga_new(  # noqa: PLR0915
     )
     if saved.get("killed"):
         gateway.set_kill_switch(True, by="restored")
-    memory = MemoryStore(hass)
+    archive = None
+    if data.get(CONF_MEMORY_ARCHIVE):
+        archive = MemoryArchive(hass.config.path(ARCHIVE_DIR))
+    memory = MemoryStore(hass, archive=archive)
     await memory.async_load()
     memory.decay()
     runtime = HgaNewRuntime(
@@ -618,6 +656,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
     except (TypeError, ValueError) as err:
         LOGGER.warning("HGA NEW: saved rules ignored (%s)", err)
         policy, rules = AirPolicy(), {}
+    runtime.archive_in_chat = bool(data.get(CONF_MEMORY_ARCHIVE_CHAT))
     runtime.scenes = SceneManager(hass, runtime.agent, gateway)
     # The WiZ bulbs are ordinary lights since 2026-12-18 (user's decision): no
     # exemption is needed any more, every agent with a grant may use them.
@@ -2122,6 +2161,8 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
                 }
             return {"room": q, "entities": rt.knowledge.entities_in(q)}
         who = await _require_admin(hass, call, f"{SERVICE_MEMORY} {action}")
+        if action in ("search_archive", "reactivate"):
+            return await _archive_action(hass, rt.memory, call)
         if action == "consolidate":
             n = rt.ledger.consolidate() if rt.ledger else 0
             moved = rt.working.promote(rt.memory)
@@ -2150,7 +2191,8 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
                 raise HomeAssistantError(str(err)) from err
             return {"item": item.as_dict()}
         if action == "forget":
-            if not rt.memory.forget(call.data.get("id", "")):
+            mid = call.data.get("id", "")
+            if not (rt.memory.forget(mid) or await rt.memory.async_withdraw(mid)):
                 msg = "No memory with that id."
                 raise HomeAssistantError(msg)
             return {"forgotten": call.data["id"]}
@@ -2557,8 +2599,11 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
                         "house",
                         "consolidate",
                         "feedback",
+                        "search_archive",
+                        "reactivate",
                     ]
                 ),
+                vol.Optional("include_forgotten", default=False): cv.boolean,
                 vol.Optional("query", default=""): cv.string,
                 vol.Optional("kind"): vol.In(list(KINDS)),
                 vol.Optional("tags"): vol.All(cv.ensure_list, [cv.string]),

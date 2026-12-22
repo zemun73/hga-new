@@ -29,6 +29,8 @@ from ..hga_new.config import (  # noqa: TID252
     CONF_FREELLMAPI_PLAN_MODEL,
     CONF_FREELLMAPI_URL,
     CONF_MAX_ACTIONS_PER_HOUR,
+    CONF_MEMORY_ARCHIVE,
+    CONF_MEMORY_ARCHIVE_CHAT,
     CONF_OPENCODE_PASSWORD,
     CONF_OPENCODE_URL,
     CONF_PRIMARY_MODEL,
@@ -126,6 +128,14 @@ def _schema(defaults: dict[str, Any], *, has_password: bool) -> vol.Schema:
                 ): EntitySelector(EntitySelectorConfig(domain=_ENV_DOMAINS[key]))
                 for key in ENV_FIELDS
             },
+            vol.Optional(
+                CONF_MEMORY_ARCHIVE,
+                default=bool(defaults.get(CONF_MEMORY_ARCHIVE, False)),
+            ): BooleanSelector(),
+            vol.Optional(
+                CONF_MEMORY_ARCHIVE_CHAT,
+                default=bool(defaults.get(CONF_MEMORY_ARCHIVE_CHAT, False)),
+            ): BooleanSelector(),
             vol.Optional(CONF_SKIP_CONNECTION_TEST, default=False): BooleanSelector(),
         }
     )
