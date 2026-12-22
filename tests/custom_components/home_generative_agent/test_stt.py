@@ -18,7 +18,7 @@ import pytest
 from homeassistant.components import stt as ha_stt
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import EntityPlatform
-from openai import Omit
+from openai import AsyncOpenAI, Omit
 from openai._models import FinalRequestOptions
 from pytest_homeassistant.common import MockConfigEntry
 
@@ -1327,3 +1327,52 @@ async def test_deleting_the_stt_subentry_removes_its_entity(
     await hass.async_block_till_done()
 
     assert registry.async_get(stt_entity.entity_id) is None
+
+
+class _Backup:
+    """A speech-to-text entity that records the audio it was handed."""
+
+    entity_id = "stt.backup"
+
+    def __init__(self) -> None:
+        self.audio: list[bytes] = []
+
+    async def async_process_audio_stream(
+        self, _metadata: Any, stream: Any
+    ) -> ha_stt.SpeechResult:
+        self.audio.append(b"".join([chunk async for chunk in stream]))
+        return ha_stt.SpeechResult(
+            result=ha_stt.SpeechResultState.SUCCESS, text="from backup"
+        )
+
+
+@pytest.mark.usefixtures("patched_client")
+@pytest.mark.parametrize(
+    ("response", "text", "handed_on"),
+    [
+        (hga_stt.OpenAIError("limit reached"), "from backup", [AUDIO]),
+        ("from primary", "from primary", []),
+    ],
+)
+async def test_fallback_takes_the_same_audio_only_on_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    response: Any,
+    text: str,
+    handed_on: list[bytes],
+) -> None:
+    """A failed request is answered by the fallback; a good one is not."""
+    entity, _ = _make_entity(
+        model={"fallback_entity": "stt.backup"},
+        settings={"base_url": "http://groq.test/v1", "api_key": "key-1"},
+        provider_type="local",
+    )
+    backup = _Backup()
+    monkeypatch.setattr(entity, "_fallback_entity", lambda: backup)
+    # with_options() copies the client, which would drop the stubbed calls.
+    monkeypatch.setattr(
+        AsyncOpenAI, "with_options", lambda self, **_: self, raising=True
+    )
+    result, _ = await _run(entity, [response])
+
+    assert result.text == text
+    assert backup.audio == handed_on
