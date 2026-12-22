@@ -1,0 +1,102 @@
+"""
+Notes from the memory archive for a language model (off by default).
+
+Only history questions get any. Only records that left the active set because
+of the size limit or age are used: a replaced or forgotten record is out of
+date or withdrawn, so it never reaches a model. The notes are information, not
+instructions, and grant no permission: the Gateway and the confirmation of a
+proposal stay as they are.
+
+No Home Assistant imports. ``past_notes`` does blocking file I/O.
+"""
+
+from __future__ import annotations
+
+import re
+from datetime import datetime, timedelta
+from functools import lru_cache
+from typing import TYPE_CHECKING
+
+from ..gateway.audit import redact_text  # noqa: TID252
+from .rag import route
+from .semantic import fold
+
+if TYPE_CHECKING:
+    from .store import MemoryStore
+
+MAX_NOTES = 3
+MAX_NOTE_CHARS = 140
+_INTENTS = {"history", "experience"}
+_USABLE = {"limit", "decay"}
+_STEM = 4  # joins Serbian endings: klima, klimom; zvono, zvona
+# 'kada je bio ...' asks about the past even when it names a sensor or device.
+_WHEN_WAS = re.compile(r"\bkad(a)?\b.*\b(bio|bila|bilo|bili)\b")
+_MIN_WORD = 4
+_DAYS_AGO = {"juce": 1, "yesterday": 1, "prekjuce": 2}
+# Question words that say nothing about the subject of a record.
+_QUESTION_WORDS = """
+kada zasto sta koji koja koje kako gde koliko juce prekjuce prosli prosle
+ranije nekad secas seti sjecas pamtis zapamtio radio uradio radila desilo
+bilo bila opet ponovo put puta istoriji istorija problem jesam jesmo jesi
+when what why yesterday before last remember history again
+"""
+_STOP = frozenset(_QUESTION_WORDS.split())
+
+
+@lru_cache(maxsize=100_000)  # archived texts do not change
+def _stems(text: str) -> frozenset[str]:
+    return frozenset(
+        w[:_STEM]
+        for w in re.findall(r"\w+", fold(text))
+        if len(w) >= _MIN_WORD and w not in _STOP
+    )
+
+
+def _local_day(created: str) -> str:
+    try:
+        return datetime.fromisoformat(created).astimezone().date().isoformat()
+    except ValueError:
+        return created[:10]
+
+
+def past_notes(
+    memory: MemoryStore | None, question: str, *, now: datetime | None = None
+) -> list[str]:
+    """Return at most ``MAX_NOTES`` dated lines that match a history question."""
+    if memory is None or memory.archive is None:
+        return []
+    asked_when = _WHEN_WAS.search(fold(question))
+    if route(question).intent not in _INTENTS and not asked_when:
+        return []
+    want = _stems(question)
+    words = set(re.findall(r"\w+", fold(question)))
+    ago = next((n for w, n in _DAYS_AGO.items() if w in words), None)
+    day = None
+    if ago is not None:
+        day = ((now or datetime.now().astimezone()) - timedelta(days=ago)).date()
+    if not want and day is None:
+        return []
+    found = []
+    for item in memory.search_archive("", limit=10**9):
+        if item["archive_reason"] not in _USABLE:
+            continue
+        created = str(item.get("created", ""))
+        if day is not None and _local_day(created) != day.isoformat():
+            continue
+        tags = " ".join(map(str, item.get("tags") or []))
+        hits = len(want & _stems(f"{item.get('text', '')} {tags}"))
+        if want and not hits:
+            continue
+        found.append((hits, created, str(item.get("text", ""))))
+    found.sort(reverse=True)
+    notes: list[str] = []
+    seen: set[str] = set()
+    for _hits, created, text in found:
+        line = " ".join(redact_text(text).split())
+        if fold(line) in seen:
+            continue
+        seen.add(fold(line))
+        notes.append(f"{_local_day(created)}: {line[:MAX_NOTE_CHARS]}")
+        if len(notes) == MAX_NOTES:
+            break
+    return notes

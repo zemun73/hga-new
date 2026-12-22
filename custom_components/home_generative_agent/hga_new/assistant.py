@@ -140,9 +140,9 @@ class Assistant:
         self._heavy_day = ""
 
     # -- facts and tools ---------------------------------------------------
-    def snapshot(self, question: str) -> str:
+    def snapshot(self, question: str, past: list[str] | None = None) -> str:
         """Return the live facts: the chat facts plus away, distance, faults."""
-        lines = [self.chat.facts(question)]
+        lines = [self.chat.facts(question, past)]
         lines.append(
             f"Senzori: temperatura u dnevnoj sobi {INDOOR}, vlažnost u sobi "
             f"{HUMIDITY}, temperatura napolju {OUTDOOR}."
@@ -170,7 +170,10 @@ class Assistant:
             elif name == "search":
                 out = self._search(str(args.get("query", "")))
             elif name == "memory":
-                out = self._memory(str(args.get("query", "")))
+                query = str(args.get("query", ""))
+                out = self._memory(query)
+                if past := await self.chat.past(query):
+                    out += " | Iz arhive (samo podatak): " + " | ".join(past)
             elif name == "history":
                 out = await self._history(
                     str(args.get("entity_id", "")), args.get("hours", 6)
@@ -365,7 +368,7 @@ class Assistant:
         if router is None:
             return await self.chat.reply(text), None
         try:
-            facts = self.snapshot(text)
+            facts = self.snapshot(text, await self.chat.past(text))
         except Exception:
             LOGGER.debug("assistant snapshot failed", exc_info=True)
             return await self.chat.reply(text), None

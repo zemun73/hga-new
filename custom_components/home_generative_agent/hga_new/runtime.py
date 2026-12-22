@@ -53,6 +53,7 @@ from .config import (
     CONF_FALLBACK_MODEL,
     CONF_MAX_ACTIONS_PER_HOUR,
     CONF_MEMORY_ARCHIVE,
+    CONF_MEMORY_ARCHIVE_CHAT,
     CONF_OPENCODE_PASSWORD,
     CONF_OPENCODE_URL,
     CONF_PRIMARY_MODEL,
@@ -259,6 +260,7 @@ class HgaNewRuntime:
     feedback: FeedbackWatcher | None = None
     routines_day: str | None = None
     backup_day: str | None = None
+    archive_in_chat: bool = False  # archive notes for the chat model
     backup: Callable[[], Awaitable[dict[str, Any]]] | None = None
     music: MusicAgent | None = None
     music_monitor: MusicMonitor | None = None
@@ -654,6 +656,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
     except (TypeError, ValueError) as err:
         LOGGER.warning("HGA NEW: saved rules ignored (%s)", err)
         policy, rules = AirPolicy(), {}
+    runtime.archive_in_chat = bool(data.get(CONF_MEMORY_ARCHIVE_CHAT))
     runtime.scenes = SceneManager(hass, runtime.agent, gateway)
     # The WiZ bulbs are ordinary lights since 2026-12-18 (user's decision): no
     # exemption is needed any more, every agent with a grant may use them.

@@ -14,6 +14,7 @@ CONF_MAX_ACTIONS_PER_HOUR = "max_actions_per_hour"
 CONF_SKIP_CONNECTION_TEST = "skip_connection_test"
 # Off by default: keep memories that leave the active set in hga_archive/.
 CONF_MEMORY_ARCHIVE = "memory_archive"
+CONF_MEMORY_ARCHIVE_CHAT = "memory_archive_chat"
 
 # Optional free-tier reserves: a provider is routed only when its key is set.
 CONF_RESERVE_GEMINI_KEY = "reserve_gemini_key"
