@@ -153,6 +153,8 @@ class NanoWatch:
     def _on_state(self, event: Event) -> None:
         state = event.data.get("new_state")
         old = event.data.get("old_state")
+        if state is not None:
+            self._react(state.entity_id, state.state)
         if state is None or state.domain != "binary_sensor" or state.state != "on":
             return
         kind = _SAFETY_CLASS.get(str(state.attributes.get("device_class")))
@@ -161,6 +163,15 @@ class NanoWatch:
         self.counts["safety"] += 1
         record = {"entity": state.entity_id, "topic": "safety", "event": kind}
         self._write(dt_util.now(), record, None, 0.0)
+
+    def _react(self, entity: str, value: str) -> None:
+        """Look at once when a room value newly leaves its range."""
+        for kind, sensor in self._rooms.items():
+            if sensor != entity or self._busy:
+                continue
+            event = limit_event(kind, entity, value)
+            if event and f"{event['event']}|{entity}" not in self._active:
+                self._hass.async_create_task(self.check(dt_util.now()))
 
     def current(self, now: datetime) -> dict[str, dict[str, Any]]:
         """Return what is out of the normal range right now, by episode key."""

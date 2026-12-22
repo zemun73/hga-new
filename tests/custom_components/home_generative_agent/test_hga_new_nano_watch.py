@@ -80,3 +80,15 @@ async def test_safety_sensor_is_recorded_without_the_model(
 
     assert [r["event"] for r in watch.journal] == ["water_leak"]
     assert watch.counts["safety"] == 1
+
+
+async def test_room_value_is_seen_at_once(hass: HomeAssistant) -> None:
+    watch = _watch(hass, ANSWER)
+    stop = watch.async_listen()
+    hass.states.async_set("sensor.pm25", "80")
+    await hass.async_block_till_done()
+    hass.states.async_set("sensor.pm25", "81")
+    await hass.async_block_till_done()
+    stop()
+
+    assert [r["event"] for r in watch.journal] == ["above_limit"]
