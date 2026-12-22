@@ -87,7 +87,9 @@ AMPLIFIER = "switch.pojacalo"
 AMP_WAIT_S = 6.0
 _PLAYING = {"playing", "buffering"}
 
-_GOODNIGHT = re.compile(r"(?:^| )(?:laku|lako|lagu|lahku|laka)\s+n+o+c+(?: |$)")
+_GOODNIGHT = re.compile(
+    r"(?:^| )(?:laku|lako|lagu|lahku|laka)\s+(?:n+o+c+h?|noj)(?: |$)"
+)
 # "Laku noć" as the speech-to-text may mis-detect the language and translate it.
 _ENGLISH = re.compile(
     r"^(?:hga\s+)?(?:good\s*night|bona\s+nit|buenas\s+noches|buna\s+noapte|"
