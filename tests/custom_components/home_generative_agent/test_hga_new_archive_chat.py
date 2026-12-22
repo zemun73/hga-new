@@ -6,15 +6,24 @@ from __future__ import annotations
 from datetime import datetime
 from types import SimpleNamespace
 
+import psycopg
+import pytest
+from psycopg.rows import dict_row
+from psycopg_pool import AsyncConnectionPool
+
 from custom_components.home_generative_agent.hga_new.chat import voice_history
 from custom_components.home_generative_agent.hga_new.memory.archive import (
     MemoryArchive,
     make_entry,
 )
+from custom_components.home_generative_agent.hga_new.memory.meaning import (
+    MeaningSearch,
+)
 from custom_components.home_generative_agent.hga_new.memory.past import past_notes
 from custom_components.home_generative_agent.hga_new.memory.store import MemoryStore
 
 from .test_hga_new_assistant import make, reply
+from .test_hga_new_rag import DSN, fake_embed
 
 QUESTION = "sećaš li se kada je bio problem sa pojačalom"
 
@@ -109,6 +118,48 @@ async def test_voice_history_says_why_without_content(tmp_path, caplog) -> None:
     assert "answer rejected (1 unknown number(s))" in caplog.text
     assert "77 puta" not in caplog.text
     assert "Pojačalo" not in caplog.text
+
+
+def test_close_in_meaning_needs_no_shared_word_but_keeps_the_rules(tmp_path) -> None:
+    memory = _memory(
+        tmp_path,
+        ("limit", _record("a", "Curenje ispod sudopere")),
+        ("replaced", _record("b", "Poplava u kuhinji ranije")),
+    )
+    asked = "sećaš li se poplave"
+    assert past_notes(memory, asked) == []
+    notes = past_notes(memory, asked, close=["a", "b"])
+    assert notes == ["2026-12-01: Curenje ispod sudopere"]
+
+
+@pytest.mark.skipif(not DSN, reason="HGA_TEST_PG_DSN is not set")
+async def test_meaning_search_copies_finds_and_survives_a_dead_server(
+    tmp_path,
+) -> None:
+    memory = _memory(
+        tmp_path,
+        ("limit", _record("a", "Curenje ispod sudopere")),
+        ("replaced", _record("b", "Curenje kod bojlera")),
+    )
+    async with await psycopg.AsyncConnection.connect(DSN, autocommit=True) as conn:
+        await conn.execute("DROP SCHEMA IF EXISTS hga_rag CASCADE")
+
+    async with AsyncConnectionPool(
+        DSN, kwargs={"autocommit": True, "row_factory": dict_row}
+    ) as pool:
+        jobs: list = []
+        search = MeaningSearch(pool, fake_embed, memory, jobs.append)
+        assert (await search.sync())["embedded"] == 1  # the replaced one stays out
+        assert (await search.sync())["changed"] == 0
+        assert await search.search("Curenje ispod sudopere") == ["a"]
+
+        async def dead(_texts: list[str]) -> list[list[float]]:
+            raise OSError
+
+        off = MeaningSearch(pool, dead, memory, jobs.append)
+        assert await off.search("Curenje ispod sudopere") == []
+    for job in jobs:
+        job.close()
 
 
 def test_replaced_and_forgotten_records_never_reach_the_model(tmp_path) -> None:

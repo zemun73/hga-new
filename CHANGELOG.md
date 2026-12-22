@@ -8,6 +8,7 @@ their own. See [RELEASING.md](RELEASING.md).
 ## [Unreleased]
 
 ### Added
+- HGA NEW: optional search by meaning over the archive (off unless a local Ollama server with BGE-M3 is named): a copy of the usable records is kept in the `hga_rag` PostgreSQL schema; if the server or the database does not answer, the word search goes on alone.
 - HGA NEW: optional "Use the archive in chat answers" (off by default): for questions about the past the Telegram chat model gets up to three dated records from the memory archive (with the same option, such a question spoken to Assist is answered by that chat, which has no tools, never by the agent that can act); replaced and forgotten records are never used.
 - HGA NEW memory archive (option, off by default): memories that leave the active set (limit, age, replacement, contradiction, forgetting, damaged entries) are kept in `hga_archive/`; `hga_memory` can search and reactivate them (admin only).
 - HGA NEW memory: house knowledge written again at every start (rooms, relations, rules, climate knowledge) is left as it is when nothing changed, so restarts no longer replace it or add it to the archive.

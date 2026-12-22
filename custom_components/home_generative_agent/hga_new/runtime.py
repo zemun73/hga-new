@@ -21,6 +21,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import voluptuous as vol
+from aiohttp import ClientTimeout
 from homeassistant.const import (
     EVENT_HOMEASSISTANT_STARTED,
     EVENT_HOMEASSISTANT_STOP,
@@ -54,6 +55,7 @@ from .config import (
     CONF_MAX_ACTIONS_PER_HOUR,
     CONF_MEMORY_ARCHIVE,
     CONF_MEMORY_ARCHIVE_CHAT,
+    CONF_MEMORY_MEANING_URL,
     CONF_OPENCODE_PASSWORD,
     CONF_OPENCODE_URL,
     CONF_PRIMARY_MODEL,
@@ -149,6 +151,7 @@ from .memory import (
     suggestion_key,
     write_backup,
 )
+from .memory.meaning import MODEL, MeaningSearch
 from .model_router import (
     AiohttpTransport,
     ModelRouter,
@@ -261,6 +264,7 @@ class HgaNewRuntime:
     routines_day: str | None = None
     backup_day: str | None = None
     archive_in_chat: bool = False  # archive notes for the chat model
+    meaning: Any = None  # MeaningSearch when a server is set
     voice_chat: Any = None  # ChatAgent for spoken history questions
     backup: Callable[[], Awaitable[dict[str, Any]]] | None = None
     music: MusicAgent | None = None
@@ -576,6 +580,33 @@ async def _require_admin(hass: HomeAssistant, call: ServiceCall, what: str) -> s
     return user.name or user.id
 
 
+def _meaning_search(
+    hass: HomeAssistant, entry: Any, data: Any, memory: MemoryStore
+) -> MeaningSearch | None:
+    """Return search by meaning, only with the archive in chat and a server set."""
+    url = str(data.get(CONF_MEMORY_MEANING_URL) or "").strip().rstrip("/")
+    pool = getattr(getattr(entry, "runtime_data", None), "pool", None)
+    if not url or pool is None or not data.get(CONF_MEMORY_ARCHIVE_CHAT):
+        return None
+    session = async_get_clientsession(hass)
+
+    async def embed(texts: list[str]) -> list[list[float]]:
+        async with session.post(
+            f"{url}/api/embed",
+            json={"model": MODEL, "input": texts},
+            timeout=ClientTimeout(total=60),
+        ) as reply:
+            reply.raise_for_status()
+            return (await reply.json())["embeddings"]
+
+    def spawn(job: Any) -> None:
+        entry.async_create_background_task(hass, job, "hga_new meaning search")
+
+    search = MeaningSearch(pool, embed, memory, spawn)
+    search.schedule_sync()
+    return search
+
+
 async def async_setup_hga_new(  # noqa: PLR0915
     hass: HomeAssistant, entry: ConfigEntry
 ) -> HgaNewRuntime | None:
@@ -658,6 +689,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
         LOGGER.warning("HGA NEW: saved rules ignored (%s)", err)
         policy, rules = AirPolicy(), {}
     runtime.archive_in_chat = bool(data.get(CONF_MEMORY_ARCHIVE_CHAT))
+    runtime.meaning = _meaning_search(hass, entry, data, memory)
     runtime.scenes = SceneManager(hass, runtime.agent, gateway)
     # The WiZ bulbs are ordinary lights since 2026-12-18 (user's decision): no
     # exemption is needed any more, every agent with a grant may use them.

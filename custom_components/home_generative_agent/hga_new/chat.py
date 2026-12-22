@@ -96,7 +96,13 @@ class ChatAgent:
         if not getattr(self._rt, "archive_in_chat", False):
             return []
         try:
-            return await asyncio.to_thread(past_notes, self._rt.memory, question)
+            close: list[str] = []
+            meaning = getattr(self._rt, "meaning", None)
+            if meaning is not None and is_history(question):
+                close = await meaning.search(redact_text(question))
+            return await asyncio.to_thread(
+                past_notes, self._rt.memory, question, close=close
+            )
         except Exception:
             LOGGER.debug("archive recall failed", exc_info=True)
             return []

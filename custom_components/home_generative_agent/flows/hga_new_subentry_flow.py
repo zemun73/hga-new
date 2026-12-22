@@ -31,6 +31,7 @@ from ..hga_new.config import (  # noqa: TID252
     CONF_MAX_ACTIONS_PER_HOUR,
     CONF_MEMORY_ARCHIVE,
     CONF_MEMORY_ARCHIVE_CHAT,
+    CONF_MEMORY_MEANING_URL,
     CONF_OPENCODE_PASSWORD,
     CONF_OPENCODE_URL,
     CONF_PRIMARY_MODEL,
@@ -136,6 +137,12 @@ def _schema(defaults: dict[str, Any], *, has_password: bool) -> vol.Schema:
                 CONF_MEMORY_ARCHIVE_CHAT,
                 default=bool(defaults.get(CONF_MEMORY_ARCHIVE_CHAT, False)),
             ): BooleanSelector(),
+            vol.Optional(
+                CONF_MEMORY_MEANING_URL,
+                description={
+                    "suggested_value": defaults.get(CONF_MEMORY_MEANING_URL, "")
+                },
+            ): TextSelector(TextSelectorConfig(type=TextSelectorType.URL)),
             vol.Optional(CONF_SKIP_CONNECTION_TEST, default=False): BooleanSelector(),
         }
     )
@@ -195,6 +202,9 @@ class HgaNewSubentryFlow(ConfigSubentryFlow):
             data = {**stored, **user_input}
             for key in ENV_FIELDS:  # a cleared entity field is absent
                 data[key] = user_input.get(key) or None
+            data[CONF_MEMORY_MEANING_URL] = str(
+                user_input.get(CONF_MEMORY_MEANING_URL) or ""
+            ).strip()
             data[CONF_OPENCODE_URL] = str(data[CONF_OPENCODE_URL]).strip().rstrip("/")
             data[CONF_MAX_ACTIONS_PER_HOUR] = int(data[CONF_MAX_ACTIONS_PER_HOUR])
             if not user_input.get(CONF_OPENCODE_PASSWORD):

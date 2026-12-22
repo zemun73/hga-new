@@ -77,9 +77,18 @@ def is_history(question: str) -> bool:
 
 
 def past_notes(
-    memory: MemoryStore | None, question: str, *, now: datetime | None = None
+    memory: MemoryStore | None,
+    question: str,
+    *,
+    now: datetime | None = None,
+    close: tuple[str, ...] | list[str] = (),
 ) -> list[str]:
-    """Return at most ``MAX_NOTES`` dated lines that match a history question."""
+    """
+    Return at most ``MAX_NOTES`` dated lines that match a history question.
+
+    ``close`` are ids found by meaning: they count as matching without a shared
+    word, under the same rules about which records may be used.
+    """
     if memory is None or memory.archive is None:
         return []
     if not is_history(question):
@@ -90,7 +99,7 @@ def past_notes(
     day = None
     if ago is not None:
         day = ((now or datetime.now().astimezone()) - timedelta(days=ago)).date()
-    if not want and day is None:
+    if not want and day is None and not close:
         return []
     found = []
     for item in memory.search_archive("", limit=10**9):
@@ -101,7 +110,9 @@ def past_notes(
             continue
         tags = " ".join(map(str, item.get("tags") or []))
         hits = len(want & _stems(f"{item.get('text', '')} {tags}"))
-        if want and not hits:
+        if item.get("id") in close:
+            hits += 2  # close in meaning ranks above a single shared word
+        if (want or close) and not hits:
             continue
         found.append((hits, created, str(item.get("text", ""))))
     found.sort(reverse=True)
