@@ -2736,9 +2736,14 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
             return await _music_first(rt, user_input, heard, intent_response)
         if orch is not None:
             brain = await orch.handle(heard, source="voice")
-            if not brain.handled:
-                return None
-            text = brain.text
+            if brain.handled:
+                text = brain.text
+            else:
+                from .hga_new.chat import voice_history  # noqa: PLC0415
+
+                text = await voice_history(rt, heard)
+                if text is None:
+                    return None
         else:
             agent = getattr(rt, "music", None)
             if agent is None or not agent.wants(user_input.text):

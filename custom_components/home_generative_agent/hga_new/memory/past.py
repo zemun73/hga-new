@@ -31,6 +31,11 @@ _USABLE = {"limit", "decay"}
 _STEM = 4  # joins Serbian endings: klima, klimom; zvono, zvona
 # 'kada je bio ...' asks about the past even when it names a sensor or device.
 _WHEN_WAS = re.compile(r"\bkad(a)?\b.*\b(bio|bila|bilo|bili)\b")
+# 'kada se pojačalo nije uključilo': a question that opens with 'kada' and has
+# both a helper word and a past participle. 'kada dođem upali ...' has neither.
+_WHEN_OPENS = re.compile(r"^\W*(?:a |i )?kad(?:a)?\b")
+_HELPER = re.compile(r"\b(?:je|nije|se|sam|nisam|smo|nismo|su|nisu|si|nisi)\b")
+_PARTICIPLE = re.compile(r"\b(?!pojacal)\w{2,}(?:ao|io|eo|uo|[aei]l[aoi])\b")
 _MIN_WORD = 4
 _DAYS_AGO = {"juce": 1, "yesterday": 1, "prekjuce": 2}
 # Question words that say nothing about the subject of a record.
@@ -65,7 +70,12 @@ def past_notes(
     """Return at most ``MAX_NOTES`` dated lines that match a history question."""
     if memory is None or memory.archive is None:
         return []
-    asked_when = _WHEN_WAS.search(fold(question))
+    plain = fold(question)
+    asked_when = _WHEN_WAS.search(plain) or (
+        _WHEN_OPENS.search(plain)
+        and _HELPER.search(plain)
+        and _PARTICIPLE.search(plain)
+    )
     if route(question).intent not in _INTENTS and not asked_when:
         return []
     want = _stems(question)

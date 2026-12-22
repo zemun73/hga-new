@@ -4,7 +4,9 @@
 from __future__ import annotations
 
 from datetime import datetime
+from types import SimpleNamespace
 
+from custom_components.home_generative_agent.hga_new.chat import voice_history
 from custom_components.home_generative_agent.hga_new.memory.archive import (
     MemoryArchive,
     make_entry,
@@ -54,6 +56,39 @@ def test_word_endings_yesterday_and_when_was(tmp_path) -> None:
     assert len(past_notes(memory, "šta si radio juče", now=now)) == 2
     later = datetime.fromisoformat("2026-12-09T12:00:00+00:00")
     assert past_notes(memory, "šta si radio juče", now=later) == []
+
+
+def test_when_questions_and_commands_with_when(tmp_path) -> None:
+    memory = _memory(tmp_path, ("limit", _record("a", "Pojačalo se nije uključilo")))
+    for asked in ("kada se pojačalo nije uključilo", "a kada nismo imali pojačalo"):
+        assert past_notes(memory, asked), asked
+    for other in ("kada se pojačalo uključi, javi mi", "kada dođem upali pojačalo"):
+        assert past_notes(memory, other) == [], other
+
+
+async def test_voice_history_only_when_it_is_safe(tmp_path) -> None:
+    memory = _memory(tmp_path, ("limit", _record("a", "Pojačalo se nije uključilo")))
+    calls: list[list] = []
+
+    async def complete(_profile: str, messages: list, **_kw: object) -> object:
+        calls.append(messages)
+        return SimpleNamespace(result=SimpleNamespace(text="Tada nije radilo."))
+
+    rt = SimpleNamespace(
+        archive_in_chat=True,
+        voice_chat=None,
+        memory=memory,
+        router=SimpleNamespace(complete=complete),
+        status=dict,
+        audit=SimpleNamespace(records=lambda **_kw: []),
+    )
+    assert await voice_history(rt, QUESTION) == "Tada nije radilo."
+    assert "Iz arhive" in calls[0][0]["content"]
+    assert await voice_history(rt, QUESTION + ", pa ga upali") is None
+    assert await voice_history(rt, "uključi pojačalo") is None
+    rt.archive_in_chat = False
+    assert await voice_history(rt, QUESTION) is None
+    assert len(calls) == 1
 
 
 def test_replaced_and_forgotten_records_never_reach_the_model(tmp_path) -> None:

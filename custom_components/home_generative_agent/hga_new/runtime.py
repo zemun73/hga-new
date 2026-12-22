@@ -261,6 +261,7 @@ class HgaNewRuntime:
     routines_day: str | None = None
     backup_day: str | None = None
     archive_in_chat: bool = False  # archive notes for the chat model
+    voice_chat: Any = None  # ChatAgent for spoken history questions
     backup: Callable[[], Awaitable[dict[str, Any]]] | None = None
     music: MusicAgent | None = None
     music_monitor: MusicMonitor | None = None
