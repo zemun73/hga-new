@@ -64,19 +64,25 @@ def _local_day(created: str) -> str:
         return created[:10]
 
 
+def is_history(question: str) -> bool:
+    """Return whether the question is about the past."""
+    plain = fold(question)
+    if _WHEN_WAS.search(plain) or (
+        _WHEN_OPENS.search(plain)
+        and _HELPER.search(plain)
+        and _PARTICIPLE.search(plain)
+    ):
+        return True
+    return route(question).intent in _INTENTS
+
+
 def past_notes(
     memory: MemoryStore | None, question: str, *, now: datetime | None = None
 ) -> list[str]:
     """Return at most ``MAX_NOTES`` dated lines that match a history question."""
     if memory is None or memory.archive is None:
         return []
-    plain = fold(question)
-    asked_when = _WHEN_WAS.search(plain) or (
-        _WHEN_OPENS.search(plain)
-        and _HELPER.search(plain)
-        and _PARTICIPLE.search(plain)
-    )
-    if route(question).intent not in _INTENTS and not asked_when:
+    if not is_history(question):
         return []
     want = _stems(question)
     words = set(re.findall(r"\w+", fold(question)))
