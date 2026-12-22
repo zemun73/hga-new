@@ -4,7 +4,7 @@ The short form of an event for the fine-tuned Nano model.
 One line in, a few tokens out: no instructions and no examples, so the model
 answers much faster. Memory goes in as fields: how often this happened this week
 and what the user said about it before. Standard library only, because the
-training scripts load this file without Home Assistant. Not wired in yet.
+training scripts load this file without Home Assistant.
 """
 
 from __future__ import annotations
