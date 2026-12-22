@@ -91,6 +91,26 @@ async def test_voice_history_only_when_it_is_safe(tmp_path) -> None:
     assert len(calls) == 1
 
 
+async def test_voice_history_says_why_without_content(tmp_path, caplog) -> None:
+    memory = _memory(tmp_path, ("limit", _record("a", "Pojačalo se nije uključilo")))
+
+    async def complete(_profile: str, _messages: list, **_kw: object) -> object:
+        return SimpleNamespace(result=SimpleNamespace(text="Bilo je to 77 puta."))
+
+    rt = SimpleNamespace(
+        archive_in_chat=True,
+        voice_chat=None,
+        memory=memory,
+        router=SimpleNamespace(complete=complete),
+        status=dict,
+        audit=SimpleNamespace(records=lambda **_kw: []),
+    )
+    assert await voice_history(rt, QUESTION) is None
+    assert "answer rejected (1 unknown number(s))" in caplog.text
+    assert "77 puta" not in caplog.text
+    assert "Pojačalo" not in caplog.text
+
+
 def test_replaced_and_forgotten_records_never_reach_the_model(tmp_path) -> None:
     memory = _memory(
         tmp_path,

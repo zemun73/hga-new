@@ -22,7 +22,7 @@ from homeassistant.util import dt as dt_util
 
 from .environment.policy import air_label_sr
 from .gateway.audit import redact_text
-from .memory.past import past_notes
+from .memory.past import is_history, past_notes
 from .memory.semantic import fold
 from .model_router import TaskProfile
 
@@ -87,6 +87,7 @@ class ChatAgent:
         self._history: deque[tuple[str, str]] = deque(maxlen=6)
         self.answered = 0
         self.rejected = 0
+        self.why = ""  # why the last reply was not the model's own
 
     # -- the facts ---------------------------------------------------------
 
@@ -196,13 +197,16 @@ class ChatAgent:
 
     async def reply(self, text: str) -> str:
         """Return the model's answer, or a plain honest sentence."""
+        self.why = ""
         router = getattr(self._rt, "router", None)
         if router is None:
+            self.why = "no model router"
             return NO_MODEL
         try:
             facts = self.facts(text, await self.past(text))
         except Exception:  # a broken status must not break the chat
             LOGGER.debug("chat facts failed", exc_info=True)
+            self.why = "facts failed"
             return FALLBACK
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": PERSONA + "\n\nČinjenice:\n" + facts}
@@ -218,12 +222,14 @@ class ChatAgent:
                 ),
                 TIMEOUT_S,
             )
-        except Exception:
+        except Exception as err:
             LOGGER.debug("chat model failed", exc_info=True)
+            self.why = f"model failed ({type(err).__name__})"
             return NO_MODEL
         answer = (getattr(routed.result, "text", "") or "").strip()
         if not self._acceptable(answer, facts, text):
             self.rejected += 1
+            self.why = f"answer rejected ({_reject_reason(answer, facts, text)})"
             return FALLBACK
         self.answered += 1
         self._history.append((text, answer))
@@ -238,6 +244,17 @@ class ChatAgent:
         return _nums(answer) <= _nums(facts) | _nums(question)
 
 
+def _reject_reason(answer: str, facts: str, question: str) -> str:
+    """Name the check an answer failed; never the text itself."""
+    if not answer:
+        return "empty"
+    if len(answer) > MAX_CHARS:
+        return "too long"
+    if _CLAIM.search(answer):
+        return "claims an action"
+    return f"{len(_nums(answer) - _nums(facts) - _nums(question))} unknown number(s)"
+
+
 async def voice_history(rt: HgaNewRuntime, heard: str) -> str | None:
     """
     Answer a spoken question about the past with the chat, which has no tools.
@@ -248,12 +265,26 @@ async def voice_history(rt: HgaNewRuntime, heard: str) -> str | None:
     """
     if not getattr(rt, "archive_in_chat", False) or _ORDER.search(fold(heard)):
         return None
+    if not is_history(heard):
+        return None
     chat = rt.voice_chat or ChatAgent(rt)
     rt.voice_chat = chat
-    if not await chat.past(heard):
+    # Logged at warning so it shows at the default level; no question or record.
+    if not (notes := await chat.past(heard)):
+        LOGGER.warning("Spoken history question: no matching archive record")
         return None
     answer = await chat.reply(heard)
-    return None if answer in (FALLBACK, NO_MODEL) else answer
+    if answer in (FALLBACK, NO_MODEL):
+        LOGGER.warning(
+            "Spoken history question: %d record(s), left to the agent: %s",
+            len(notes),
+            chat.why,
+        )
+        return None
+    LOGGER.warning(
+        "Spoken history question: answered by the chat with %d record(s)", len(notes)
+    )
+    return answer
 
 
 def _round(value: Any) -> Any:
