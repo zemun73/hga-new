@@ -465,3 +465,9 @@ def test_a_spoken_goodnight_is_ignored_between_0700_and_2200() -> None:
     assert not too_early(day.replace(hour=23, minute=30))
     assert not too_early(day.replace(hour=2))
     assert not too_early(day.replace(hour=6, minute=59))
+
+
+def test_goodnight_misheard_as_noj() -> None:
+    """The Echo wrote "Lako noj." for "Laku noć" (2026-12-23, 00:12)."""
+    assert is_goodnight("Lako noj.")
+    assert not is_goodnight("Pusti lako noj")
