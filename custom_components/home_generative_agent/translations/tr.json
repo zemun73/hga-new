@@ -132,12 +132,14 @@
             "translate": "İngilizceye çevir",
             "response_format": "Yanıt biçimi",
             "request_format": "İstek biçimi",
-            "extra_body": "Ek istek gövdesi (JSON, isteğe bağlı)"
+            "extra_body": "Ek istek gövdesi (JSON, isteğe bağlı)",
+            "fallback_entity": "Fallback (optional)"
           },
           "data_description": {
             "prompt": "Sesle birlikte gönderilen sözcük ipuçları, örneğin modelin yanlış yazdığı adlar. Etkisinin olup olmayacağı sunucuya bağlıdır. OpenAI bunu kullanır. Bazı OpenAI uyumlu sunucular kabul edip yok sayar (OpenRouter böyledir) ve OpenAI uyumlu sunucular için sunulan JSON istek biçimi bunu göndermez. Yok sayıldığında hata gösterilmez.",
             "request_format": "Sesin nasıl gönderileceği. Multipart yükleme OpenAI'nin kendi biçimidir ve her yerde çalışır. base64 sesli JSON, OpenRouter'ın yerel deşifre biçimidir - yalnızca sunucunuz bunu belgeliyorsa seçin. Çeviri uç noktası yoktur ve yukarıdaki İstem alanını yok sayar.",
-            "extra_body": "HGA'nın sunmadığı alanlar için istek gövdesine eklenen bir JSON nesnesi. OpenRouter'da anahtar sözcük önceliklendirme gibi sağlayıcı seçenekleri buraya yazılır ve bunlar JSON istek biçimini gerektirir. Örnek için belgelerdeki STT bölümüne bakın. Emin değilseniz boş bırakın."
+            "extra_body": "HGA'nın sunmadığı alanlar için istek gövdesine eklenen bir JSON nesnesi. OpenRouter'da anahtar sözcük önceliklendirme gibi sağlayıcı seçenekleri buraya yazılır ve bunlar JSON istek biçimini gerektirir. Örnek için belgelerdeki STT bölümüne bakın. Emin değilseniz boş bırakın.",
+            "fallback_entity": "Speech-to-text entity that gets the same audio when this provider fails, for example when its free limit is used up."
           }
         }
       },

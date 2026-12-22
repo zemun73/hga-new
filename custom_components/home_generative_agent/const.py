@@ -608,6 +608,10 @@ CONF_STT_TRANSLATE = "translate"
 CONF_STT_RESPONSE_FORMAT = "response_format"
 CONF_STT_REQUEST_FORMAT = "request_format"
 CONF_STT_EXTRA_BODY = "extra_body"
+# Another speech-to-text entity that takes the audio when this provider fails.
+CONF_STT_FALLBACK_ENTITY = "fallback_entity"
+# With a fallback set, do not keep the speaker waiting for the primary.
+STT_FALLBACK_AFTER_S = 8.0
 
 # How the transcription request is put on the wire. Multipart is OpenAI's own
 # shape and the only one OpenAI itself and local servers (Speaches,

@@ -21,6 +21,7 @@ from openai import AuthenticationError, OpenAIError
 
 from .const import (
     CONF_STT_EXTRA_BODY,
+    CONF_STT_FALLBACK_ENTITY,
     CONF_STT_LANGUAGE,
     CONF_STT_MODEL_NAME,
     CONF_STT_OPENAI_PROVIDER_ID,
@@ -32,6 +33,7 @@ from .const import (
     OPENAI_AUDIO_TRANSCRIPTIONS_PATH,
     RECOMMENDED_LOCAL_STT_MODEL,
     RECOMMENDED_OPENAI_STT_MODEL,
+    STT_FALLBACK_AFTER_S,
     STT_REQUEST_FORMAT_JSON,
     SUBENTRY_TYPE_STT_PROVIDER,
 )
@@ -44,6 +46,8 @@ from .core.openai_endpoint import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant
     from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
@@ -418,20 +422,52 @@ class HGASttEntity(SpeechToTextEntity):
             )
         return None
 
+    def _fallback_entity(self) -> SpeechToTextEntity | None:
+        """Return the speech-to-text entity that backs this one up, if any."""
+        model_data = load_model_settings(dict(self._subentry.data))
+        entity_id = model_data.get(CONF_STT_FALLBACK_ENTITY)
+        if not entity_id or entity_id == self.entity_id:
+            return None
+        entity = stt.async_get_speech_to_text_entity(self.hass, entity_id)
+        if entity is None or isinstance(entity, HGASttEntity):
+            return None  # another HGA provider could point back here
+        return entity
+
     async def async_process_audio_stream(
         self, metadata: SpeechMetadata, stream: Any
     ) -> SpeechResult:
-        """Process an audio stream for speech-to-text."""
+        """Process speech, handing the same audio on when the provider fails."""
+        audio = await _stream_to_bytes(stream)
+        backup = self._fallback_entity()
+        result, failed = await self._process(metadata, audio, quick=backup is not None)
+        if not failed or backup is None or not audio:
+            return result
+        LOGGER.warning("%s failed; using %s", self.entity_id, backup.entity_id)
+
+        async def replay() -> AsyncIterator[bytes]:
+            yield audio
+
+        try:
+            return await backup.async_process_audio_stream(metadata, replay())
+        except Exception:
+            LOGGER.exception("Fallback speech-to-text failed")
+            return result
+
+    async def _process(  # noqa: PLR0912, PLR0915
+        self, metadata: SpeechMetadata, audio_bytes: bytes, *, quick: bool
+    ) -> tuple[SpeechResult, bool]:
+        """Ask the provider; also say whether the request itself failed."""
+        failed = True
         result_state = stt.SpeechResultState.ERROR
         text: str | None = None
         data = dict(self._subentry.data)
         provider_type = data.get("provider_type")
         if provider_type not in ("openai", "local"):
-            return SpeechResult(result=result_state, text=None)
+            return SpeechResult(result=result_state, text=None), failed
 
         connection = self._resolve_connection(provider_type, data)
         if connection is None:
-            return SpeechResult(result=result_state, text=None)
+            return SpeechResult(result=result_state, text=None), failed
 
         model_data = load_model_settings(data)
         default_model = (
@@ -459,11 +495,10 @@ class HGASttEntity(SpeechToTextEntity):
             model_data.get(CONF_STT_PROMPT), use_json=use_json
         )
 
-        audio_bytes = await _stream_to_bytes(stream)
         ext = _format_extension(metadata)
         if not audio_bytes:
             LOGGER.warning("STT audio stream is empty for %s", self.entity_id)
-            return SpeechResult(result=result_state, text=None)
+            return SpeechResult(result=result_state, text=None), failed
         if ext == "wav" and metadata.codec == stt.AudioCodecs.PCM:
             audio_bytes = _ensure_wav(audio_bytes, metadata)
 
@@ -501,6 +536,10 @@ class HGASttEntity(SpeechToTextEntity):
                 connection.apply_to_request(request)
 
             client = self._get_client(connection.api_key, connection.base_url)
+            if quick:
+                client = client.with_options(
+                    timeout=STT_FALLBACK_AFTER_S, max_retries=0
+                )
             response = await self._send_request(
                 client,
                 connection,
@@ -516,6 +555,7 @@ class HGASttEntity(SpeechToTextEntity):
         except Exception:
             LOGGER.exception("Unexpected error during STT processing")
         else:
+            failed = False
             text = _without_prompt_echo(
                 _extract_text_response(response), model_data.get(CONF_STT_PROMPT)
             )
@@ -531,4 +571,4 @@ class HGASttEntity(SpeechToTextEntity):
         return SpeechResult(
             result=result_state,
             text=text if result_state == stt.SpeechResultState.SUCCESS else None,
-        )
+        ), failed

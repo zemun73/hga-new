@@ -15,6 +15,8 @@ from homeassistant.config_entries import (
 )
 from homeassistant.helpers.selector import (
     BooleanSelector,
+    EntitySelector,
+    EntitySelectorConfig,
     NumberSelector,
     NumberSelectorConfig,
     SelectOptionDict,
@@ -28,6 +30,7 @@ from homeassistant.helpers.selector import (
 
 from ..const import (  # noqa: TID252
     CONF_STT_EXTRA_BODY,
+    CONF_STT_FALLBACK_ENTITY,
     CONF_STT_LANGUAGE,
     CONF_STT_MODEL_NAME,
     CONF_STT_OPENAI_PROVIDER_ID,
@@ -291,6 +294,9 @@ class SttProviderSubentryFlow(ConfigSubentryFlow):
             model_data[CONF_STT_RESPONSE_FORMAT] = user_input.get(
                 CONF_STT_RESPONSE_FORMAT
             )
+            model_data[CONF_STT_FALLBACK_ENTITY] = user_input.get(
+                CONF_STT_FALLBACK_ENTITY
+            )
             # The JSON request format is offered on local endpoints only (the
             # OpenAI API speaks multipart alone), so an OpenAI subentry always
             # stores the default rather than whatever a stale form round-trip
@@ -439,6 +445,12 @@ class SttProviderSubentryFlow(ConfigSubentryFlow):
 
         schema = schema.extend(
             {
+                vol.Optional(
+                    CONF_STT_FALLBACK_ENTITY,
+                    description={
+                        "suggested_value": model_data.get(CONF_STT_FALLBACK_ENTITY)
+                    },
+                ): EntitySelector(EntitySelectorConfig(domain="stt")),
                 vol.Optional(
                     CONF_STT_EXTRA_BODY,
                     description={"suggested_value": extra_body_prefill},

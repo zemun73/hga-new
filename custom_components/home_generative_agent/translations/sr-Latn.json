@@ -146,12 +146,14 @@
             "translate": "Prevedi na engleski",
             "response_format": "Format odgovora",
             "request_format": "Format zahteva",
-            "extra_body": "Dodatno telo zahteva (JSON, opciono)"
+            "extra_body": "Dodatno telo zahteva (JSON, opciono)",
+            "fallback_entity": "Rezerva (opciono)"
           },
           "data_description": {
             "prompt": "Pomoć za rečnik koja se šalje uz zvuk, npr. imena koja model pogrešno prepoznaje. Da li ima efekta zavisi od servera. OpenAI ga koristi. Neki OpenAI-compatible serveri ga prihvataju i ignorišu (OpenRouter), a JSON format zahteva, ponuđen za OpenAI-compatible servere, ga ne šalje. Kada se ignoriše, greška se ne prikazuje.",
             "request_format": "Kako se zvuk šalje. Multipart upload je OpenAI-jev oblik i radi svuda. JSON sa base64 zvukom je OpenRouter-ov izvorni oblik za transkripciju - izaberi ga samo ako ga tvoj server dokumentuje. Nema endpoint za prevod i ignoriše polje Prompt iznad.",
-            "extra_body": "JSON objekat koji se spaja sa telom zahteva, za polja koja HGA ne nudi. Na OpenRouter-u ovde idu opcije provajdera kao što je naglašavanje ključnih reči, a za njih treba JSON format zahteva. Primer je u STT odeljku dokumentacije. Ostavi prazno ako nisi siguran."
+            "extra_body": "JSON objekat koji se spaja sa telom zahteva, za polja koja HGA ne nudi. Na OpenRouter-u ovde idu opcije provajdera kao što je naglašavanje ključnih reči, a za njih treba JSON format zahteva. Primer je u STT odeljku dokumentacije. Ostavi prazno ako nisi siguran.",
+            "fallback_entity": "STT entitet koji preuzima isti snimak kada ovaj provajder ne uspe, npr. kada potrošiš besplatan limit."
           }
         }
       },
