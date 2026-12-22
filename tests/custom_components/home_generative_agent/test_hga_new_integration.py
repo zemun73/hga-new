@@ -67,6 +67,7 @@ SERVICES = (
     "hga_health",
     "hga_shadow",
     "hga_logic",
+    "hga_decision_brief",
 )
 
 
@@ -1084,3 +1085,34 @@ def dt_util_now():
     from homeassistant.util import dt as dt_util  # noqa: PLC0415
 
     return dt_util.utcnow()
+
+
+async def test_decision_brief_is_admin_only_and_read_only(
+    hass: HomeAssistant, opencode, hass_admin_user
+) -> None:
+    entry = make_entry(hass, opencode["url"])
+    rt = await async_setup_hga_new(hass, entry)
+    rt.memory.remember(
+        "episodic",
+        "light.hall: korisnik je promenio na 'off'",
+        source="feedback",
+        tags=["feedback:correction", "entity:light.hall"],
+    )
+    before = rt.memory.export()
+    data = {"query": "hall", "entity_id": "light.hall", "service": "light.turn_on"}
+    with pytest.raises(HomeAssistantError):
+        await hass.services.async_call(
+            DOMAIN, "hga_decision_brief", data, blocking=True, return_response=True
+        )
+    got = await hass.services.async_call(
+        DOMAIN,
+        "hga_decision_brief",
+        data,
+        blocking=True,
+        return_response=True,
+        context=Context(user_id=hass_admin_user.id),
+    )
+    assert got["executes"] is False
+    assert got["history"]["corrections"]
+    assert got["permissions"][0]["call"] == "light.turn_on"
+    assert rt.memory.export() == before

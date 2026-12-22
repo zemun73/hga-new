@@ -187,6 +187,11 @@ class ToolGateway:
     # -- controls ---------------------------------------------------------
 
     @property
+    def policy(self) -> ToolPolicy:
+        """The rules in force, for previews; calls are still checked here."""
+        return self._policy
+
+    @property
     def execute_enabled(self) -> bool:
         """Return True in execute mode."""
         return self._execute

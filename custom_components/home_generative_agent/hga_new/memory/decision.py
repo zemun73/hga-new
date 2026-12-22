@@ -58,6 +58,7 @@ async def decision_brief(  # noqa: PLR0913
     calls: tuple[tuple[str, str, str], ...] = (),
     retriever: Retriever | None = None,
     agent_id: str | None = None,
+    history: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Collect everything relevant to ``query`` and the proposed ``calls``."""
     entities = tuple(dict.fromkeys(c[2] for c in calls))
@@ -78,6 +79,7 @@ async def decision_brief(  # noqa: PLR0913
             i.as_dict() for i in memory.recall_quiet(query, kind="episodic")
         ],
         "archived": past,
+        "history": history,
         "context": context,
         "current": live,
         "permissions": [permission(policy, *call, agent_id=agent_id) for call in calls],

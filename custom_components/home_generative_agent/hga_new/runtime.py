@@ -64,6 +64,7 @@ from .config import (
     SERVICE_AI_SELFTEST,
     SERVICE_APPROVE,
     SERVICE_BRAIN,
+    SERVICE_DECISION_BRIEF,
     SERVICE_ENVIRONMENT,
     SERVICE_HEALTH,
     SERVICE_ICEMAN_RUN,
@@ -144,11 +145,13 @@ from .memory import (
     MemoryStore,
     SuggestionTracker,
     WorkingMemory,
+    history,
     learned_notes,
     mine_routines,
     suggestion_key,
     write_backup,
 )
+from .memory.decision import decision_brief
 from .model_router import (
     AiohttpTransport,
     ModelRouter,
@@ -2278,6 +2281,34 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
             ]
         return report
 
+    async def brief_service(call: ServiceCall) -> ServiceResponse:
+        rt = runtime()
+        await _require_admin(hass, call, SERVICE_DECISION_BRIEF)
+        query = call.data["query"]
+        entities = tuple(call.data.get("entity_id") or ())
+        found = await hass.async_add_executor_job(
+            partial(
+                history.history,
+                rt.memory,
+                query,
+                entities,
+                limit=call.data["limit"],
+                active=rt.memory.export(),
+            )
+        )
+        calls = tuple(
+            (*service.split(".", 1), entity)
+            for service in call.data.get("service", [])
+            for entity in entities
+        )
+        return await decision_brief(
+            query,
+            memory=rt.memory,
+            policy=rt.gateway.policy,
+            calls=calls,
+            history=found,
+        )
+
     async def backup_service(call: ServiceCall) -> ServiceResponse:
         rt = runtime()
         who = await _require_admin(hass, call, SERVICE_MEMORY_BACKUP)
@@ -2727,6 +2758,25 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
     )
     reg(SERVICE_PLAN, plan_service, vol.Schema({}), SupportsResponse.ONLY)
     reg(SERVICE_MEMORY_BACKUP, backup_service, vol.Schema({}), SupportsResponse.ONLY)
+    reg(
+        SERVICE_DECISION_BRIEF,
+        brief_service,
+        vol.Schema(
+            {
+                vol.Required("query"): vol.All(cv.string, vol.Length(min=1, max=500)),
+                vol.Optional("entity_id"): vol.All(
+                    cv.entity_ids, vol.Length(min=1, max=10)
+                ),
+                vol.Optional("service", default=[]): vol.All(
+                    cv.ensure_list, [cv.service], vol.Length(max=5)
+                ),
+                vol.Optional("limit", default=8): vol.All(
+                    vol.Coerce(int), vol.Range(min=1, max=20)
+                ),
+            }
+        ),
+        SupportsResponse.ONLY,
+    )
     reg(SERVICE_NEWS, news_service, vol.Schema({}), SupportsResponse.ONLY)
     reg(SERVICE_REFS, refs_service, vol.Schema({}), SupportsResponse.ONLY)
     reg(

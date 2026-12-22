@@ -116,6 +116,7 @@ ENV_FIELDS = (
 SERVICE_ENVIRONMENT = "hga_environment"
 SERVICE_RULES = "hga_rules"
 SERVICE_MEMORY = "hga_memory"
+SERVICE_DECISION_BRIEF = "hga_decision_brief"
 SERVICE_BRAIN = "hga_brain"
 SERVICE_MCP = "hga_mcp"
 SERVICE_TASKS = "hga_tasks"

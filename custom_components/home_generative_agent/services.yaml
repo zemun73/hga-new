@@ -960,6 +960,41 @@ hga_opencode_probe:
       selector:
         object:
 
+hga_decision_brief:
+  name: HGA NEW - decision brief
+  description: >-
+    Read-only. What was recorded before about a question or some entities
+    (active memory and archive): dated facts with source and confidence, past
+    outcomes, your corrections and, marked as hypotheses, repeated patterns.
+    With a service name it also shows what the rules say about that call. It
+    runs nothing and asks no model. Admin only. Matching is by entity and
+    words, so differently worded records can be missed.
+  fields:
+    query:
+      name: Question
+      required: true
+      example: hodnik svetlo korisnik gasi
+      selector:
+        text:
+    entity_id:
+      name: Entities
+      selector:
+        entity:
+          multiple: true
+    service:
+      name: Proposed service
+      example: light.turn_off
+      selector:
+        text:
+          multiple: true
+    limit:
+      name: Most facts
+      default: 8
+      selector:
+        number:
+          min: 1
+          max: 20
+
 hga_memory_backup:
   name: HGA NEW - memory backup
   description: >-
