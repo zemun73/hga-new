@@ -42,3 +42,14 @@ def test_every_policy_answer_is_valid_for_its_device() -> None:
         assert act.decode(answer, device["kind"], caps) is not None, device
         if device.get("user") == "never" or device.get("hold"):
             assert answer in ("keep", "ask")
+
+
+def test_a_plug_moves_only_when_the_habit_says_so() -> None:
+    plug = {"kind": "switch", "caps": ("onoff",), "state": "on"}
+    assert not act.allowed(plug, "off")
+    assert act.allowed({**plug, "habit": "off"}, "off")
+    assert not act.allowed({"kind": "light", "hold": 1}, "off")
+    rng = random.Random(9)
+    for _ in range(5000):
+        device = act_data.one(rng, act)
+        assert act.allowed(device, act_data.label(device).split()[0]), device

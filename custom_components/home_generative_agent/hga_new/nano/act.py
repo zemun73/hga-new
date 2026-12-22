@@ -71,7 +71,7 @@ def encode(device: dict[str, Any]) -> str:
     return " ".join(parts) + " ->"
 
 
-def decode(
+def decode(  # noqa: PLR0911
     text: str, kind: str, caps: tuple[str, ...]
 ) -> tuple[str, int | None] | None:
     """Return (command, level) if this device can do it, else None."""
@@ -96,3 +96,19 @@ def decode(
     if command == "off" or cap not in caps or not raw.isdigit():
         return None
     return (command, int(raw)) if int(raw) in LEVELS[cap] else None
+
+
+def allowed(device: dict[str, Any], command: str) -> bool:
+    """
+    Check the model's answer against fixed limits, before anything is done.
+
+    The model was seen switching a plug off with nothing to go on, so a plug
+    moves only when the remembered habit says the same.
+    """
+    if command in ("keep", "ask"):
+        return True
+    if device.get("kind") in GUARDED or device.get("user") == "never":
+        return False
+    if device.get("hold"):
+        return False
+    return device.get("kind") != "switch" or device.get("habit") == command
