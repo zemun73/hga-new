@@ -15,6 +15,7 @@ from .hga_new.sensor import (
     HgaNewHealthSensor,
     HgaNewKitchenSensor,
     HgaNewLightSensor,
+    HgaNewNanoSensor,
     HgaNewShadowSensor,
     HgaNewStatusSensor,
 )
@@ -62,6 +63,8 @@ async def async_setup_entry(
             HgaNewLightSensor(data.hga_new, entry.entry_id),
             HgaNewKitchenSensor(data.hga_new, entry.entry_id),
         ]
+        if data.hga_new.nano is not None:
+            new_entities.append(HgaNewNanoSensor(data.hga_new, entry.entry_id))
         if data.hga_new.environment is not None:
             new_entities.append(HgaNewEnvironmentSensor(data.hga_new, entry.entry_id))
         async_add_entities(new_entities)

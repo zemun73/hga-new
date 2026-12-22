@@ -131,6 +131,34 @@ class HgaNewHealthSensor(SensorEntity):
         return attrs
 
 
+class HgaNewNanoSensor(SensorEntity):
+    """What Nano noticed, and where it disagreed with the rules."""
+
+    _attr_has_entity_name = True
+    _attr_name = "HGA NEW nano journal"
+    _attr_should_poll = True
+    _attr_icon = "mdi:eye-outline"
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, runtime: HgaNewRuntime, entry_id: str) -> None:
+        """Bind to the runtime of one config entry."""
+        self._rt = runtime
+        self._attr_unique_id = f"{entry_id}_hga_new_nano"
+
+    @property
+    def native_value(self) -> int | None:
+        """Return how many events are in the journal."""
+        return len(self._rt.nano.journal) if self._rt.nano else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the tallies and the newest entries."""
+        watch = self._rt.nano
+        if watch is None:
+            return {}
+        return {**watch.counts, "last": watch.journal[-10:]}
+
+
 class HgaNewShadowSensor(SensorEntity):
     """How many calls of the old paths the Gateway would have blocked."""
 

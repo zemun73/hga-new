@@ -15,6 +15,8 @@ CONF_SKIP_CONNECTION_TEST = "skip_connection_test"
 # Off by default: keep memories that leave the active set in hga_archive/.
 CONF_MEMORY_ARCHIVE = "memory_archive"
 CONF_MEMORY_ARCHIVE_CHAT = "memory_archive_chat"
+# Off by default: the Nano app watches and records, it never acts.
+CONF_NANO_WATCH = "nano_watch"
 
 # Optional free-tier reserves: a provider is routed only when its key is set.
 CONF_RESERVE_GEMINI_KEY = "reserve_gemini_key"

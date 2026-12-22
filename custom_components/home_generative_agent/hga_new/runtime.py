@@ -54,6 +54,7 @@ from .config import (
     CONF_MAX_ACTIONS_PER_HOUR,
     CONF_MEMORY_ARCHIVE,
     CONF_MEMORY_ARCHIVE_CHAT,
+    CONF_NANO_WATCH,
     CONF_OPENCODE_PASSWORD,
     CONF_OPENCODE_URL,
     CONF_PRIMARY_MODEL,
@@ -177,6 +178,9 @@ from .music.taste import MusicMemory
 from .music.tvmute import BUDGET_POOL as TV_MUTE_POOL
 from .music.tvmute import BUDGET_POOL_LIMIT as TV_MUTE_POOL_LIMIT
 from .music.tvmute import TvMuter
+from .nano.watch import INTERVAL_S as NANO_INTERVAL_S
+from .nano.watch import TIMEOUT_S as NANO_TIMEOUT_S
+from .nano.watch import NanoBrain, NanoWatch, http_ask
 from .news import NewsAdapter, NewsAgent, is_news_question
 from .night import END_AT, NightMode, is_goodnight, too_early
 from .orchestrator import (
@@ -276,6 +280,7 @@ class HgaNewRuntime:
     health: HealthSupervisor | None = None
     grace_mode: str = "shadow"
     shadow: shadow_mod.Shadow | None = None
+    nano: NanoWatch | None = None
     orchestrator: AgentOrchestrator | None = None
     mcp: McpManager | None = None
     canary: dict[str, Any] = field(default_factory=dict)
@@ -700,6 +705,8 @@ async def async_setup_hga_new(  # noqa: PLR0915
     await _start_insight(hass, entry, runtime)
     await _start_night(hass, entry, runtime)
     await _start_away(hass, entry, runtime)
+    if data.get(CONF_NANO_WATCH):
+        await _start_nano(hass, entry, runtime, env)
     _start_telegram(hass, entry, runtime)
     holder["rt"] = runtime
     LOGGER.info(
@@ -1242,6 +1249,35 @@ def _build_registry() -> AgentRegistry:
     )
     reg.register("mcp-reader", PermissionLevel.READ_ONLY, description="MCP listing")
     return reg
+
+
+async def _start_nano(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    runtime: HgaNewRuntime,
+    env: EnvEntities,
+) -> None:
+    """Let Nano watch the house and keep its journal (observe only)."""
+    brain = NanoBrain(http_ask(hass), timeout_s=NANO_TIMEOUT_S)
+    watch = NanoWatch(
+        hass,
+        brain,
+        {"pm25": env.pm25, "temperature": env.temperature, "humidity": env.humidity},
+    )
+    await watch.async_load()
+    watch.listeners.append(runtime.notify)
+    runtime.nano = watch
+
+    async def scan(*_: Any) -> None:
+        try:
+            await watch.check(dt_util.now())
+        except Exception:
+            LOGGER.exception("nano watch failed")
+
+    entry.async_on_unload(watch.async_listen())
+    entry.async_on_unload(
+        async_track_time_interval(hass, scan, timedelta(seconds=NANO_INTERVAL_S))
+    )
 
 
 def _start_shadow(
