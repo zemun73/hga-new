@@ -1,5 +1,6 @@
 """Memory: what the brain remembers, recalls, validates and lets fade."""
 
+from .archive import ARCHIVE_DIR, MemoryArchive
 from .backup import write_backup
 from .context import learned_notes, suggestion_key
 from .feedback import FeedbackWatcher
@@ -12,10 +13,12 @@ from .suggestions import SuggestionTracker
 from .working import WorkingMemory
 
 __all__ = [
+    "ARCHIVE_DIR",
     "KINDS",
     "ExecutionLedger",
     "FeedbackWatcher",
     "HouseKnowledge",
+    "MemoryArchive",
     "MemoryItem",
     "MemoryStore",
     "SuggestionTracker",
