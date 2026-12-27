@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 BASE = "unsloth/gemma-3-270m-it"  # an open copy; no Hugging Face login needed
 OUT = Path("nano-model")
 # Small batches: the logits cover 262k tokens, so memory grows with line length.
-EPOCHS, BATCH, RATE = 4, 32, 5e-5
+EPOCHS, BATCH, RATE = 3, 32, 5e-5
 
 
 def read(name):
@@ -59,6 +59,8 @@ def score(model, tok, data, device):
         got = tok.decode(out[0][ids["input_ids"].shape[1] :], skip_special_tokens=True)
         got = " ".join(got.strip().split("\n")[0].split())
         right += got == row["out"]
+        if got != row["out"] and len(data) <= 100:  # show what a small set missed
+            print(f"  wrong: {row['in']} got {got!r}, wanted {row['out']!r}")
         missed += row["out"].startswith(acts) and not got.startswith(acts)
         false += got.startswith(acts) and not row["out"].startswith(acts)
         unwanted += row["out"] in still and got != row["out"]
@@ -99,6 +101,8 @@ def main():
     score(model, tok, read("act_test"), device)
     print("TV and music, checked by hand:")
     score(model, tok, read("media_hand"), device)
+    print("house situations, checked by hand:")
+    score(model, tok, read("house_hand"), device)
     model.save_pretrained(OUT)
     tok.save_pretrained(OUT)
     (OUT / "tokenizer.model").write_bytes((Path(base) / "tokenizer.model").read_bytes())

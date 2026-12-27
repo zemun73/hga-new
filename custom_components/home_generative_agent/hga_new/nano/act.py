@@ -19,13 +19,16 @@ KINDS = ("light", "fan", "humidifier", "climate", "switch", "cover", "media",
          "vacuum", *GUARDED)  # fmt: skip
 LEVELS = {"dim": (10, 30, 50, 70, 100), "speed": (25, 50, 75, 100), "hum": (50,),
           "vol": (20, 30, 40, 50)}  # fmt: skip
+CLIMATE_ACTIONS = ("heat 24 high", "heat 24 med", "heat 24 auto", "cool 25 med")
 _LEVEL_CAP = {"light": "dim", "fan": "speed", "humidifier": "hum", "media": "vol"}
 # media_player supported_features bits
 _PAUSE, _VOLUME_SET, _PLAY = 1, 4, 16384
 _DOMAIN = {"alarm_control_panel": "alarm", "media_player": "media"}
 _FIELDS = ("state", "lvl", "lux", "pm", "hum", "temp", "mode", "what", "vol",
            "window", "home", "room", "call", "by", "time", "hold", "user",
-           "pref", "habit")  # fmt: skip
+           "pref", "habit", "sleep", "near", "gone", "water", "tv",
+           "in", "out", "diff", "tset", "speed", "calm", "stuck",
+           "pet", "guest", "long", "failed")  # fmt: skip
 
 
 def kind_of(domain: str) -> str:
@@ -86,6 +89,10 @@ def decode(  # noqa: PLR0911
 ) -> tuple[str, int | None] | None:
     """Return (command, level) if this device can do it, else None."""
     words = text.strip().split("\n")[0].split()
+    if len(words) == 3 and kind == "climate":  # noqa: PLR2004
+        # The owner's table: mode, temperature and fan; never low or turbo.
+        ok = words[0] in caps and " ".join(words) in CLIMATE_ACTIONS
+        return (f"{words[0]} {words[2]}", int(words[1])) if ok else None
     if not words or len(words) > 2:  # noqa: PLR2004
         return None
     command, raw = words[0], words[1] if len(words) == 2 else None  # noqa: PLR2004

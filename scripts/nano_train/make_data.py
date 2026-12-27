@@ -158,18 +158,36 @@ def main():
         have = [r for r in train if r["out"] == answer]
         train += rng.choices(have, k=max(0, 900 - len(have)))
     # Device decisions, with their own unseen test lines.
-    act_test = act_data.rows(random.Random(11), act, 600, set())
+    act_test = act_data.rows(random.Random(11), act, 1500, set())
     act_train = act_data.rows(
-        random.Random(12), act, 30000, {r["in"] for r in act_test}
+        random.Random(12), act, 100000, {r["in"] for r in act_test}
     )
     train += act_train
     # Rare TV answers are repeated for the same reason as the rare events above.
     for answer in ("off", "set 20", "pause", "play"):
         have = [
-            r for r in act_train
+            r
+            for r in act_train
             if r["out"] == answer and r["in"].startswith("act media ")
         ]
         train += rng.choices(have, k=max(0, 600 - len(have)))
+    # And the rare answers of the newer house situations.
+    for field, answer in (
+        ("sleep=1", "on 10"), ("sleep=1", "set 10"), ("tv=1", "set 30"),
+        ("water=empty", "ask"), ("near=1", "heat 24 high"), ("near=1", "cool 25 med"),
+        ("near=1", "heat 24 auto"), ("out=cool", "heat 24 high"),
+        ("out=cold", "heat 24 med"), ("out=frost", "heat 24 auto"),
+        ("diff=colder", "heat 24 high"), ("diff=warmer", "cool 25 med"),
+        ("stuck=1", "ask"), ("failed=1", "ask"), ("long=1", "ask"),
+        ("guest=1", "off"), ("call=1", "off"),
+    ):  # fmt: skip
+        have = [r for r in act_train if r["out"] == answer and f" {field} " in r["in"]]
+        train += rng.choices(have, k=max(0, 700 - len(have))) if have else []
+        print(f"{field} {answer}: {len(have)} unique examples")
+    house = [{"in": act.encode(d), "out": w} for d, w in act_data.SCENARIO_HAND]
+    (HERE / "house_hand.jsonl").write_text("".join(json.dumps(r) + "\n" for r in house))
+    agree = sum(act_data.label(d) == want for d, want in act_data.SCENARIO_HAND)
+    print(f"house_hand.jsonl {len(house)}, the policy agrees with {agree}")
     media = [{"in": act.encode(d), "out": want} for d, want in act_data.MEDIA_HAND]
     (HERE / "media_hand.jsonl").write_text("".join(json.dumps(r) + "\n" for r in media))
     agree = sum(act_data.label(d) == want for d, want in act_data.MEDIA_HAND)
