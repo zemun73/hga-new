@@ -160,7 +160,7 @@ def main():
     # Device decisions, with their own unseen test lines.
     act_test = act_data.rows(random.Random(11), act, 1500, set())
     act_train = act_data.rows(
-        random.Random(12), act, 100000, {r["in"] for r in act_test}
+        random.Random(12), act, 120000, {r["in"] for r in act_test}
     )
     train += act_train
     # Rare TV answers are repeated for the same reason as the rare events above.
@@ -180,6 +180,7 @@ def main():
         ("diff=colder", "heat 24 high"), ("diff=warmer", "cool 25 med"),
         ("stuck=1", "ask"), ("failed=1", "ask"), ("long=1", "ask"),
         ("guest=1", "off"), ("call=1", "off"),
+        ("filter=worn", "ask"), ("load=high", "ask"), ("batt=low", "off"),
     ):  # fmt: skip
         have = [r for r in act_train if r["out"] == answer and f" {field} " in r["in"]]
         train += rng.choices(have, k=max(0, 700 - len(have))) if have else []

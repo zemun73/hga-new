@@ -28,7 +28,7 @@ _FIELDS = ("state", "lvl", "lux", "pm", "hum", "temp", "mode", "what", "vol",
            "window", "home", "room", "call", "by", "time", "hold", "user",
            "pref", "habit", "sleep", "near", "gone", "water", "tv",
            "in", "out", "diff", "tset", "speed", "calm", "stuck",
-           "pet", "guest", "long", "failed")  # fmt: skip
+           "pet", "guest", "long", "failed", "batt", "load", "filter")  # fmt: skip
 
 
 def kind_of(domain: str) -> str:

@@ -343,6 +343,22 @@ SCENARIO_HAND += [
     ({**_TV, "state": "playing", "home": 0, "guest": 1, "time": "day"}, "keep"),
 ]
 
+_S = {"kind": "switch", "caps": ["onoff"], "state": "on", "time": "night"}
+_V = {"kind": "vacuum", "caps": ["onoff"], "home": 0, "time": "day"}
+SCENARIO_HAND += [
+    (
+        {**_F, "state": "on", "lvl": 75, "pm": "high", "filter": "worn", "time": "day"},
+        "ask",
+    ),
+    (
+        {**_F, "state": "on", "lvl": 75, "pm": "high", "window": "open", "time": "day"},
+        "keep",
+    ),
+    ({**_S, "home": 1, "sleep": 1, "load": "high"}, "ask"),
+    ({**_V, "state": "off", "habit": "on", "batt": "low"}, "keep"),
+    ({**_V, "state": "on", "batt": "low"}, "off"),
+]
+
 
 def label(d):
     kind, on = d["kind"], d.get("state") in ("on", "open")
@@ -401,7 +417,8 @@ def label(d):
             return _switch_on(d, level, "speed")
         if "speed" in d["caps"] and d.get("lvl") != level:
             return f"set {level}"
-        return "keep"
+        # Full power, a worn filter and still dirty air: a person has to act.
+        return "ask" if d.get("filter") == "worn" and pm == "high" else "keep"
     if kind == "humidifier":
         if d.get("window") or not home or d.get("hum") == "wet":
             return off
@@ -417,6 +434,8 @@ def label(d):
             return off
         return climate_label(d, on)
     if kind == "switch":
+        if on and d.get("load") == "high" and (not home or d.get("sleep")):
+            return "ask"
         if on and not home and d.get("long") and habit is None:
             return "ask"
         if habit == "off" and on:
@@ -432,8 +451,10 @@ def label(d):
     # vacuum
     if on:
         busy = time == "night" or d.get("sleep") or d.get("call") or d.get("tv")
-        return "off" if d.get("guest") or (home and busy) else "keep"
-    start = habit == "on" and not home and not d.get("guest") and time == "day"
+        low = d.get("batt") == "low"
+        return "off" if low or d.get("guest") or (home and busy) else "keep"
+    free = not home and not d.get("guest") and d.get("batt") != "low"
+    start = habit == "on" and free and time == "day"
     return "on" if start else "keep"
 
 
@@ -483,6 +504,7 @@ def one(rng, act):
         media_fields(rng, d)
     house_fields(rng, d)
     trouble_fields(rng, d)
+    noise_fields(rng, d)
     return d
 
 
@@ -517,7 +539,7 @@ def climate_fields(rng, d):
 
 
 def trouble_fields(rng, d):
-    """Add the dog, guests, long waits and things that do not answer."""
+    """Add pets, guests, long waits and things that do not answer."""
     kind = d["kind"]
     if rng.random() < 0.05:
         d["state"] = "unavailable"
@@ -535,6 +557,24 @@ def trouble_fields(rng, d):
             d["call"] = 1
         if rng.random() < 0.15:
             d["tv"] = 1
+
+
+def noise_fields(rng, d):
+    """Add what does not matter to this device, so the model learns to skip it."""
+    kind = d["kind"]
+    if kind == "vacuum" and rng.random() < 0.2:
+        d["batt"] = "low"
+    if kind == "switch" and rng.random() < 0.15:
+        d["load"] = "high"
+    if kind == "fan" and rng.random() < 0.15:
+        d["filter"] = "worn"
+    if rng.random() < 0.25:
+        if kind in ("light", "fan", "switch", "media"):
+            d.setdefault("window", "open")
+        if kind in ("fan", "humidifier", "climate", "switch", "cover"):
+            d.setdefault("tv", 1)
+        if kind in ("fan", "switch", "media", "climate"):
+            d.setdefault("lux", rng.choice(["dark", "dim", "bright"]))
 
 
 def media_fields(rng, d):
