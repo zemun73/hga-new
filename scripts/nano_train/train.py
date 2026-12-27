@@ -109,6 +109,10 @@ def main():
             sched.step()
             optim.zero_grad()
             total += loss.item()
+            if n % 250 == 0:  # a sign of life, and the pace to judge the end by
+                print(
+                    f"  epoch {epoch + 1}: batch {n}, loss {total / n:.4f}", flush=True
+                )
         print(f"epoch {epoch + 1}/{EPOCHS}: loss {total / n:.4f}")
     print("new events it has not seen:")
     score(model, tok, test, device)
