@@ -51,3 +51,8 @@ def split(command: str) -> tuple[str, str | None]:
     """Turn "heat med" into ("heat", "medium"); other commands have no fan."""
     verb, _, fan = command.partition(" ")
     return verb, {"med": "medium", "auto": "auto", "high": "high"}.get(fan)
+
+
+def speed(level: int | None, pm: float) -> int | None:
+    """Full power for very dirty air: the model's "high" stops at 75."""
+    return 100 if level == 75 and pm >= 50 else level  # noqa: PLR2004
