@@ -230,7 +230,7 @@ class NanoMedia:
             del self.journal[:-200]
             self._store.async_delay_save(lambda: {"journal": self.journal}, 5)
 
-    async def _carry_out(  # noqa: PLR0911
+    async def _carry_out(  # noqa: PLR0911, PLR0913
         self,
         entity: str,
         name: str,
