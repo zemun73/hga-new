@@ -32,6 +32,8 @@ LOGGER = logging.getLogger(__name__)
 AGENT = AgentIdentity("nano_media", PermissionLevel.CONTROLLED_EXECUTION)
 SWITCH = "input_boolean.hga_nano_vodi_tv_i_pojacalo"
 SLEEP = "input_boolean.sleep_mode"
+AWAY = "input_boolean.rezim_odsustva"
+PERSON = "person.home_assistant"
 ROOM = "binary_sensor.senzor_prisutnosti_occupancy"
 DEVICES = {
     "media_player.samsung_au7022_55_tv_ue55au7022kxxh_2": ("video", "TV"),
@@ -176,11 +178,24 @@ class NanoMedia:
             device["by"] = "nano"
         return device
 
+    def _nobody(self, *, quiet: bool) -> bool:
+        """
+        Whether the home is empty.
+
+        ``quiet`` is the lamps' check, which is also True while the phone says
+        home (it only says a lamp may go off), so it counts only once the phone
+        has left.
+        """
+        person = self._hass.states.get(PERSON)
+        left = person is not None and person.state != "home"
+        return self._is(AWAY, "on") or (left and quiet)
+
     async def tick(self, *, gone: bool) -> None:
         """Look at both players; ask Nano only about what changed."""
         if not self._is(SWITCH, "on"):
             self._line.clear()
             return
+        gone = self._nobody(quiet=gone)
         for entity, (what, name) in DEVICES.items():
             device = self._device(entity, what, gone=gone)
             if device is None:
