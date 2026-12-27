@@ -26,7 +26,10 @@ _ASK = re.compile(
     r"\b(da li|dal|jel|je li|kako|status|stanje|upaljen\w*|ukljucen\w*|"
     r"ugasen\w*|iskljucen\w*|radi|gleda\w*|ima li)\b"
 )
+_SOUND = re.compile(r"\b(ton|tona|tonu|zvuk\w*|mute|mjut\w*)\b")
 _DOWN = {"unavailable", "unknown"}
+# A second view of the same set, there only to list and open its apps.
+APPS_ONLY = frozenset({"media_player.samsung_tv_smart"})
 
 
 def find_tv(hass: HomeAssistant) -> State | None:
@@ -34,7 +37,7 @@ def find_tv(hass: HomeAssistant) -> State | None:
     sets = [
         s
         for s in hass.states.async_all("media_player")
-        if s.attributes.get("device_class") == "tv"
+        if s.attributes.get("device_class") == "tv" and s.entity_id not in APPS_ONLY
     ]
     sets.sort(key=lambda s: s.state in _DOWN)
     return sets[0] if sets else None
@@ -58,6 +61,8 @@ class TvAgent:
     def wants(self, text: str) -> bool:
         """Return whether the sentence is about the television."""
         t = fold(text)
+        if _SOUND.search(t):
+            return False  # "ugasi ton na televizoru" is not switching the set off
         return bool(_TV.search(t)) and bool(
             _OFF.search(t) or _ON.search(t) or _ASK.search(t)
         )

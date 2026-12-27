@@ -54,6 +54,8 @@ _T: dict[str, dict[str, str]] = {
         "tv_volume": "Televizor je na {level} posto.",
         "tv_volume_music": "Pauzirao sam muziku. Televizor je na {level} posto.",
         "tv_off": "Televizor nije uključen.",
+        "tv_muted": "Ugasio sam ton na televizoru.",
+        "tv_muted_music": "Ugasio sam ton na televizoru, muzika se nastavlja.",
         "tv_sound": "Pauzirao sam muziku, ton je na televizoru.",
         "tv_sound_idle": "Muzika ne svira, ton je na televizoru.",
         "tv_failed": "Nisam uspeo da promenim jačinu televizora.",
@@ -103,6 +105,8 @@ _T: dict[str, dict[str, str]] = {
         "tv_volume": "The television is at {level} percent.",
         "tv_volume_music": "Music paused. The television is at {level} percent.",
         "tv_off": "The television is not on.",
+        "tv_muted": "The television is muted.",
+        "tv_muted_music": "The television is muted, the music goes on.",
         "tv_sound": "Music paused, the sound is on the television.",
         "tv_sound_idle": "No music is playing, the sound is on the television.",
         "tv_failed": "I could not change the television volume.",
@@ -210,6 +214,23 @@ _TV_NOT_MUSIC = re.compile(
 )
 
 
+_TV_SOUND_NOUN = re.compile(r"\b(?:ton|tona|tonu|zvuk\w*)\b")
+_TV_OFF_VERB = re.compile(r"\b(?:ugasi\w*|iskljuci\w*|skini|ukini|prekini)\b")
+_TV_ON_VERB = re.compile(r"\b(?:ukljuci\w*|upali)\b")
+_TV_MUTE_WORD = re.compile(r"\b(?:mute|mjut\w*|mutiraj)\b")
+_TV_QUESTION = re.compile(r"\b(?:da li|dal|jel|je li|zasto|kako|sta)\b")
+
+
+def tv_mute_request(folded: str) -> bool:
+    """Return whether a sentence asks for a silent television (not switched off)."""
+    if not _TV_WORD.search(folded) or _TV_QUESTION.search(folded):
+        return False
+    return bool(
+        _TV_MUTE_WORD.search(folded)
+        or (_TV_OFF_VERB.search(folded) and _TV_SOUND_NOUN.search(folded))
+    )
+
+
 def tv_sound_request(folded: str) -> bool:
     """
     Return whether a sentence hands the sound to the television.
@@ -220,7 +241,10 @@ def tv_sound_request(folded: str) -> bool:
     """
     return bool(
         _TV_WORD.search(folded)
-        and _TV_PLAY.search(folded)
+        and (
+            _TV_PLAY.search(folded)
+            or (_TV_ON_VERB.search(folded) and _TV_SOUND_NOUN.search(folded))
+        )
         and not _TV_NOT_MUSIC.search(folded)
         and not re.search(r"\b(?:da li|dal|jel|je li|zasto|kako|sta)\b", folded)
     )
@@ -409,7 +433,11 @@ class MusicAgent:
         pending = self.session.pending is not None and not self.session.expired
         if pending:
             return True
-        if tv_volume_request(folded) is not None or tv_sound_request(folded):
+        if (
+            tv_mute_request(folded)
+            or tv_volume_request(folded) is not None
+            or tv_sound_request(folded)
+        ):
             return True  # a hard rule: never left to a model that may only claim it
         intent = parse(text, self._player_names())
         if intent.action == "unknown":
@@ -441,6 +469,8 @@ class MusicAgent:
                 return answered
         intent = parse(text, names)
         self.session.last_intent = intent
+        if tv_mute_request(fold(text)):
+            return await self._tv_mute(intent)
         tv_req = tv_volume_request(fold(text))
         if tv_req is not None:
             return await self._tv_volume(intent, *tv_req)
@@ -518,7 +548,9 @@ class MusicAgent:
         failed = ""
         for player in playing:
             res = await self._pb.simple("pause", player)
-            if not res.ok:
+            if res.ok:
+                muter.paused.add(player.entity_id)
+            else:
                 failed = res.message
         if failed:
             return self._reply(intent, failed, ok=False)
@@ -527,6 +559,18 @@ class MusicAgent:
             return self._reply(intent, self._t(lang, "tv_failed"), ok=False)
         key = "tv_volume_music" if playing else "tv_volume"
         return self._reply(intent, self._t(lang, key, level=round(now * 100)))
+
+    async def _tv_mute(self, intent: MusicIntent) -> MusicReply:
+        """Mute the television and go on with the music paused for it."""
+        muter = self.tv_muter
+        lang = intent.language
+        if muter is None or not muter.has_tv():
+            return self._reply(intent, self._t(lang, "tv_off"), ok=False)
+        if not await muter.async_tv_mute():
+            return self._reply(intent, self._t(lang, "tv_failed"), ok=False)
+        resumed = await muter.async_resume_after_tv()
+        key = "tv_muted_music" if resumed else "tv_muted"
+        return self._reply(intent, self._t(lang, key))
 
     async def _tv_volume(
         self, intent: MusicIntent, delta: float | None, level: float | None
@@ -544,7 +588,8 @@ class MusicAgent:
             return self._reply(intent, self._t(lang, "tv_off"), ok=False)
         playing = [p for p in self._pb.players() if p.playing]
         for player in playing:
-            await self._pb.simple("pause", player)
+            if (await self._pb.simple("pause", player)).ok:
+                muter.paused.add(player.entity_id)
         now = await muter.async_tv_volume(delta=delta, level=level)
         if now is None:
             return self._reply(intent, self._t(lang, "tv_failed"), ok=False)

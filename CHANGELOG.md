@@ -8,6 +8,11 @@ their own. See [RELEASING.md](RELEASING.md).
 ## [Unreleased]
 
 ### Added
+
+- **"Ugasi ton na televizoru" mutes the television** instead of offering to switch it off, and "uključi ton" gives the sound back.
+- **The music follows the television's sound.** Louder or unmuted (the remote too) pauses the music; muted again, the paused music goes on.
+
+### Added
 - HGA NEW: optional "Use the archive in chat answers" (off by default): for questions about the past the Telegram chat model gets up to three dated records from the memory archive (with the same option, such a question spoken to Assist is answered by that chat, which has no tools, never by the agent that can act); replaced and forgotten records are never used.
 - HGA NEW memory archive (option, off by default): memories that leave the active set (limit, age, replacement, contradiction, forgetting, damaged entries) are kept in `hga_archive/`; `hga_memory` can search and reactivate them (admin only).
 - HGA NEW memory: house knowledge written again at every start (rooms, relations, rules, climate knowledge) is left as it is when nothing changed, so restarts no longer replace it or add it to the archive.

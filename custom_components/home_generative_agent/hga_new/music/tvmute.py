@@ -23,6 +23,7 @@ from homeassistant.core import Event, callback
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 
+from ..tv import APPS_ONLY  # noqa: TID252
 from ..types import ExecutionOutcome, ToolCall, new_task_id  # noqa: TID252
 from .playback import AGENT
 
@@ -37,7 +38,7 @@ if TYPE_CHECKING:
 LOGGER = logging.getLogger(__name__)
 
 BUDGET_POOL = "tv-mute"  # its own hourly budget (set in the runtime)
-BUDGET_POOL_LIMIT = 20
+BUDGET_POOL_LIMIT = 60  # mutes, plus pausing and resuming for the set
 BACK_AFTER_S = 5.0  # no music for this long (skips the gap between songs)
 VERIFY_WAIT_S = 1.5
 CHECK_EVERY = timedelta(seconds=5)
@@ -46,6 +47,10 @@ STORAGE_VERSION = 1
 VOLUME_TOLERANCE = 0.015
 SOUND_MIN = 0.15  # "pusti televizor": never hand over a set that is still inaudible
 _TV_ON = "on"  # the working set; the idle duplicates in Home Assistant are left alone
+# The set's DLNA entity reports the remote's volume and mute at once. Without it
+# the television entity itself is watched.
+TV_SOUND_ENTITY = "media_player.samsung_au7022_55_tv_2"
+_TV_OWN = "media_player.samsung_au7022_55_tv"  # music on the set itself is left alone
 # The scripts that start music. The streamer needs about 40 seconds to wake up
 # and load the first song, so the television is muted when one of these starts,
 # not only when the player finally reports "playing".
@@ -85,6 +90,7 @@ class TvMuter:
         self._gw = gateway
         self._adapter = adapter
         self.muted: dict[str, Muted] = {}
+        self.paused: set[str] = set()  # players we paused for the set's sound
         self.counters = {"muted": 0, "restored": 0, "left_alone": 0, "failed": 0}
         self.listeners: list[Callable[[], None]] = []
         self._unsub: Callable[[], None] | None = None
@@ -137,7 +143,9 @@ class TvMuter:
         return [
             s.entity_id
             for s in self._hass.states.async_all("media_player")
-            if s.attributes.get("device_class") == "tv" and s.state == _TV_ON
+            if s.attributes.get("device_class") == "tv"
+            and s.state == _TV_ON
+            and s.entity_id not in APPS_ONLY
         ]
 
     @callback
@@ -145,10 +153,13 @@ class TvMuter:
         eid = str(event.data.get("entity_id", ""))
         new = event.data.get("new_state")
         old = event.data.get("old_state")
+        if new is not None and old is not None:
+            self._sound_changed(eid, old, new)
         if new is None or (old is not None and old.state == new.state):
             return  # only a real change of state, not an attribute update
         if eid in MUSIC_SCRIPTS:
             if new.state == "on":
+                self.paused.clear()  # new music replaces what was paused
                 self._starting_until = time.monotonic() + START_GRACE_S
                 self._quiet_since = None
                 self._hass.async_create_task(self.async_mute())
@@ -162,6 +173,85 @@ class TvMuter:
         self._starting_until = 0.0
         self._quiet_since = None
         self._hass.async_create_task(self.async_mute())
+
+    def _sound_changed(self, eid: str, old: Any, new: Any) -> None:
+        """
+        Follow the set's sound, whoever changed it (the remote included).
+
+        Louder or unmuted: the music pauses. Muted: the music we paused goes on.
+        """
+        tvs = self._tvs()
+        if not tvs:
+            return
+        watched = TV_SOUND_ENTITY if self._hass.states.get(TV_SOUND_ENTITY) else tvs[0]
+        if eid != watched:
+            return
+        was, now = (
+            old.attributes.get("is_volume_muted"),
+            new.attributes.get("is_volume_muted"),
+        )
+        if was is False and now is True:
+            if self.paused:
+                self._hass.async_create_task(self.async_resume_after_tv())
+            return
+        try:
+            louder = float(new.attributes["volume_level"]) > float(
+                old.attributes["volume_level"]
+            )
+        except (KeyError, TypeError, ValueError):
+            louder = False
+        if (was is True and now is False) or (louder and now is not True):
+            self._hass.async_create_task(self.async_pause_for_tv())
+
+    async def async_pause_for_tv(self) -> None:
+        """Pause the music so the set can be heard, and remember where."""
+        for player in self._adapter.players():
+            eid = player.entity_id
+            if not player.playing or eid in (_TV_OWN, TV_SOUND_ENTITY):
+                continue
+            self.paused.add(eid)
+            if not await self._call(eid, "media_pause", {}, "televizor dobija ton"):
+                self.paused.discard(eid)
+                self.counters["failed"] += 1
+
+    async def async_resume_after_tv(self) -> int:
+        """Go on with the music we paused for the set; return how many players."""
+        waiting, self.paused = self.paused, set()
+        resumed = 0
+        for eid in sorted(waiting):
+            st = self._hass.states.get(eid)
+            if st is None or st.state != "paused":
+                continue  # stopped or already playing: the person decided
+            if await self._call(eid, "media_play", {}, "televizor bez tona"):
+                resumed += 1
+            else:
+                self.counters["failed"] += 1
+        return resumed
+
+    async def async_tv_mute(self) -> bool:
+        """
+        Mute the television on request ("ugasi ton na televizoru").
+
+        The person asked for it, so the sound is not given back when the music
+        stops. ``False`` means no television is on or it did not mute.
+        """
+        async with self._lock:
+            eids = self._tvs()
+            if not eids:
+                return False
+            eid = eids[0]
+            self.muted.pop(eid, None)
+            self._save()
+            if self._is_muted(eid) is not True and not await self._call(
+                eid,
+                "volume_mute",
+                {"is_volume_muted": True},
+                "glas: televizor bez tona",
+            ):
+                self.counters["failed"] += 1
+                return False
+            self._notify()
+            return True
 
     @callback
     def _tick(self, _now: Any) -> None:
