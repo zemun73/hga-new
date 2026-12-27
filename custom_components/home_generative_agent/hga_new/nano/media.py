@@ -37,8 +37,8 @@ PERSON = "person.home_assistant"
 ROOM = "binary_sensor.senzor_prisutnosti_occupancy"
 DEVICES = {
     "media_player.samsung_au7022_55_tv_ue55au7022kxxh_2": ("video", "TV", 0.25, 0.20),
-    # the big amplifier: the owner finds 14 % loud at night and wants 10 %
-    "media_player.dnevna_soba_kembridz_strimer": ("music", "Muzika", 0.12, 0.10),
+    # the big amplifier: 14 % is fine for the owner at night, more is not
+    "media_player.dnevna_soba_kembridz_strimer": ("music", "Muzika", 0.145, 0.14),
 }
 PHONES = ("mobile_app_dusans_iphone", "mobile_app_24_ultra")
 OFF_ACTION, KEEP_ACTION = "HGA_NANO_MEDIA_OFF", "HGA_NANO_MEDIA_KEEP"
