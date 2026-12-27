@@ -47,6 +47,23 @@ def batches(tok, data, device):
         }
 
 
+def answer_loss(model, batch):
+    """
+    Return the loss of the answer tokens only.
+
+    Scores over all 262k tokens for every position ran a T4 out of memory once
+    the lines grew; only the few positions of the answer are ever counted.
+    """
+    hidden = model.model(
+        input_ids=batch["input_ids"],
+        attention_mask=batch["attention_mask"],
+        use_cache=False,
+    ).last_hidden_state[:, :-1]
+    target = batch["labels"][:, 1:]
+    keep = target != -100
+    return torch.nn.functional.cross_entropy(model.lm_head(hidden[keep]), target[keep])
+
+
 @torch.no_grad()
 def score(model, tok, data, device):
     model.eval()
@@ -85,7 +102,7 @@ def main():
         random.Random(epoch).shuffle(train)
         total = 0.0
         for n, batch in enumerate(batches(tok, train, device), 1):
-            loss = model(**batch).loss
+            loss = answer_loss(model, batch)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optim.step()
