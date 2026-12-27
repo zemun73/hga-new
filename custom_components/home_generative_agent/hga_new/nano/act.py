@@ -17,11 +17,15 @@ from typing import Any
 GUARDED = ("lock", "alarm", "valve", "unknown")
 KINDS = ("light", "fan", "humidifier", "climate", "switch", "cover", "media",
          "vacuum", *GUARDED)  # fmt: skip
-LEVELS = {"dim": (10, 30, 50, 70, 100), "speed": (25, 50, 75, 100), "hum": (50,)}
-_LEVEL_CAP = {"light": "dim", "fan": "speed", "humidifier": "hum"}
+LEVELS = {"dim": (10, 30, 50, 70, 100), "speed": (25, 50, 75, 100), "hum": (50,),
+          "vol": (20, 30, 40, 50)}  # fmt: skip
+_LEVEL_CAP = {"light": "dim", "fan": "speed", "humidifier": "hum", "media": "vol"}
+# media_player supported_features bits
+_PAUSE, _VOLUME_SET, _PLAY = 1, 4, 16384
 _DOMAIN = {"alarm_control_panel": "alarm", "media_player": "media"}
-_FIELDS = ("state", "lvl", "lux", "pm", "hum", "temp", "mode", "window",
-           "home", "room", "time", "hold", "user", "pref", "habit")  # fmt: skip
+_FIELDS = ("state", "lvl", "lux", "pm", "hum", "temp", "mode", "what", "vol",
+           "window", "home", "room", "call", "by", "time", "hold", "user",
+           "pref", "habit")  # fmt: skip
 
 
 def kind_of(domain: str) -> str:
@@ -43,6 +47,12 @@ def capabilities(domain: str, attributes: dict[str, Any]) -> tuple[str, ...]:
     if domain == "climate":
         hvac = set(attributes.get("hvac_modes") or ())
         caps += [m for m in ("heat", "cool") if m in hvac]
+    if domain == "media_player":
+        features = int(attributes.get("supported_features") or 0)
+        if features & (_PAUSE | _PLAY):
+            caps.append("play")
+        if features & _VOLUME_SET:
+            caps.append("vol")
     return tuple(caps)
 
 
@@ -88,6 +98,9 @@ def decode(  # noqa: PLR0911
         return (command, int(raw)) if ok and raw else None
     if command in ("open", "close"):
         return (command, None) if kind == "cover" and raw is None else None
+    if command in ("pause", "play"):
+        ok = kind == "media" and "play" in caps and raw is None
+        return (command, None) if ok else None
     if command not in ("on", "off", "set") or kind == "cover":
         return None
     if raw is None:
@@ -110,5 +123,8 @@ def allowed(device: dict[str, Any], command: str) -> bool:
     if device.get("kind") in GUARDED or device.get("user") == "never":
         return False
     if device.get("hold"):
+        return False
+    # Music starts only from a habit, or to resume what Nano itself paused.
+    if command == "play" and device.get("habit") != "on" and device.get("by") != "nano":
         return False
     return device.get("kind") != "switch" or device.get("habit") == command

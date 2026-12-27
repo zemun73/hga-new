@@ -14,14 +14,62 @@ def _switch_on(d, level, cap):
     return f"on {level}" if cap in d["caps"] else "on"
 
 
+def media_label(d):
+    """TV and music, as the owner asked: ask when away, leave it on room exit."""
+    state, caps, night = d["state"], d["caps"], d.get("time") == "night"
+    if not d.get("home", 1):
+        return "keep" if state == "off" else "ask"
+    if d.get("call"):
+        return "pause" if state == "playing" and "play" in caps else "keep"
+    if state == "paused" and d.get("by") == "nano":
+        return "play" if "play" in caps else "keep"
+    if state == "playing":
+        return "set 20" if night and d.get("vol") == "high" and "vol" in caps else "keep"
+    if state != "off":
+        return "off" if night and d.get("habit") == "off" else "keep"
+    start = d.get("habit") == "on" and d.get("room", 1) and not night
+    return "play" if start and d.get("what") == "music" and "play" in caps else "keep"
+
+
+# Checked by hand against what the owner answered: (fields, expected).
+_TV = {"kind": "media", "caps": ["onoff", "play", "vol"], "home": 1, "room": 1}
+MEDIA_HAND = [
+    ({"state": "playing", "what": "video", "home": 0, "time": "day"}, "ask"),
+    ({"state": "playing", "what": "music", "home": 0, "time": "night"}, "ask"),
+    ({"state": "on", "home": 0, "time": "evening"}, "ask"),
+    ({"state": "off", "home": 0, "time": "day"}, "keep"),
+    ({"state": "playing", "what": "video", "room": 0, "time": "day"}, "keep"),
+    ({"state": "playing", "what": "music", "room": 0, "time": "evening"}, "keep"),
+    ({"state": "playing", "vol": "high", "time": "night"}, "set 20"),
+    ({"state": "playing", "vol": "high", "room": 0, "time": "night"}, "set 20"),
+    ({"state": "playing", "vol": "low", "time": "night"}, "keep"),
+    ({"state": "playing", "vol": "high", "time": "day"}, "keep"),
+    ({"state": "playing", "call": 1, "time": "day"}, "pause"),
+    ({"state": "paused", "by": "nano", "time": "day"}, "play"),
+    ({"state": "paused", "time": "day"}, "keep"),
+    ({"state": "paused", "habit": "off", "time": "night"}, "off"),
+    ({"state": "off", "what": "music", "habit": "on", "time": "morning"}, "play"),
+    ({"state": "off", "what": "music", "habit": "on", "time": "night"}, "keep"),
+    ({"state": "off", "what": "video", "habit": "on", "time": "evening"}, "keep"),
+    ({"state": "playing", "hold": 1, "vol": "high", "time": "night"}, "keep"),
+]
+MEDIA_HAND = [({**_TV, **fields}, want) for fields, want in MEDIA_HAND]
+
+
 def label(d):
     kind, on = d["kind"], d.get("state") in ("on", "open")
     home, room, time = d.get("home", 1), d.get("room", 1), d.get("time", "day")
     habit = d.get("habit")
     if kind in ("lock", "alarm", "valve", "unknown"):
         return "ask"
-    if d.get("user") == "never" or d.get("hold"):
+    if d.get("user") == "never":
         return "keep"
+    if kind == "media" and not d.get("home", 1):
+        return media_label(d)
+    if d.get("hold"):
+        return "keep"
+    if kind == "media":
+        return media_label(d)
     off = "off" if on else "keep"
     if kind == "light":
         if not home or (on and not room):
@@ -78,8 +126,6 @@ def label(d):
         if on and time == "night" and habit == "off":
             return "close"
         return "open" if not on and habit == "on" and time == "morning" else "keep"
-    if kind == "media":
-        return "off" if on and (not home or not room) else "keep"
     # vacuum
     if on:
         return "off" if home and time == "night" else "keep"
@@ -89,10 +135,11 @@ def label(d):
 def one(rng, act):
     kind = rng.choice(
         ["light"] * 6 + ["fan"] * 4 + ["humidifier"] * 3 + ["climate"] * 3
-        + ["switch", "cover", "media", "vacuum"] * 1 + list(act.GUARDED)
+        + ["switch", "cover", "vacuum"] * 1 + ["media"] * 8
+        + list(act.GUARDED)
     )  # fmt: skip
     extra = {"light": ["dim"], "fan": ["speed"], "humidifier": ["hum"],
-             "climate": ["heat", "cool"]}.get(kind, [])  # fmt: skip
+             "climate": ["heat", "cool"], "media": ["play", "vol"]}.get(kind, [])  # fmt: skip
     caps = ["onoff", *[c for c in extra if rng.random() < 0.75]]
     state = rng.choice(["on", "off"])
     if kind == "cover":
@@ -123,9 +170,23 @@ def one(rng, act):
         d["user"] = "never"
     if level in caps and rng.random() < 0.2:
         d["pref"] = rng.choice(act.LEVELS[level])
-    if rng.random() < 0.3:
+    if rng.random() < (0.5 if kind == "media" else 0.3):
         d["habit"] = rng.choice(["on", "off"])
+    if kind == "media":
+        media_fields(rng, d)
     return d
+
+
+def media_fields(rng, d):
+    """Fill in what a TV or a speaker is doing right now."""
+    d["state"] = rng.choice(["playing", "playing", "paused", "on", "off"])
+    d["what"] = rng.choice(["video", "music"])
+    if d["state"] != "off":
+        d["vol"] = rng.choice(["low", "mid", "high"])
+    if rng.random() < 0.15:
+        d["call"] = 1
+    if d["state"] == "paused" and rng.random() < 0.4:
+        d["by"] = "nano"
 
 
 def rows(rng, act, count, skip):

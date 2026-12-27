@@ -163,6 +163,17 @@ def main():
         random.Random(12), act, 30000, {r["in"] for r in act_test}
     )
     train += act_train
+    # Rare TV answers are repeated for the same reason as the rare events above.
+    for answer in ("off", "set 20", "pause", "play"):
+        have = [
+            r for r in act_train
+            if r["out"] == answer and r["in"].startswith("act media ")
+        ]
+        train += rng.choices(have, k=max(0, 600 - len(have)))
+    media = [{"in": act.encode(d), "out": want} for d, want in act_data.MEDIA_HAND]
+    (HERE / "media_hand.jsonl").write_text("".join(json.dumps(r) + "\n" for r in media))
+    agree = sum(act_data.label(d) == want for d, want in act_data.MEDIA_HAND)
+    print(f"media_hand.jsonl {len(media)}, the policy agrees with {agree}")
     path = HERE / "act_test.jsonl"
     path.write_text("".join(json.dumps(r) + "\n" for r in act_test))
     print(path.name, len(act_test), "device examples in train:", len(act_train))

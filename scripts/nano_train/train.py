@@ -97,6 +97,8 @@ def main():
     score(model, tok, hand, device)
     print("device decisions it has not seen:")
     score(model, tok, read("act_test"), device)
+    print("TV and music, checked by hand:")
+    score(model, tok, read("media_hand"), device)
     model.save_pretrained(OUT)
     tok.save_pretrained(OUT)
     (OUT / "tokenizer.model").write_bytes((Path(base) / "tokenizer.model").read_bytes())
