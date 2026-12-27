@@ -69,6 +69,9 @@ class NanoMedia:
         self._user: dict[str, float] = {}
         self._own: dict[str, float] = {}
         self._paused: set[str] = set()
+        # players the owner turned up: left loud until they are switched off
+        self._raised: set[str] = set()
+        self._loaded = False
         self._asked: set[str] = set()
         self._line: dict[str, str] = {}
         self._acts: list[float] = []
@@ -159,6 +162,12 @@ class NanoMedia:
         if before and before != seen and now - self._own.get(entity, 0.0) > OWN_S:
             self._user[entity] = now
             self._paused.discard(entity)
+            if level is not None and before[1] is not None and level > before[1]:
+                self._raised.add(entity)
+                self._save()
+        if state == "off" and entity in self._raised:
+            self._raised.discard(entity)
+            self._save()
         hour = dt_util.now().hour
         sun = self._is("sun.sun", "above_horizon")
         device: dict[str, Any] = {
@@ -193,11 +202,26 @@ class NanoMedia:
         left = person is not None and person.state != "home"
         return self._is(AWAY, "on") or (left and quiet)
 
+    def _save(self) -> None:
+        self._store.async_delay_save(
+            lambda: {"journal": self.journal, "raised": sorted(self._raised)}, 5
+        )
+
+    async def _load(self) -> None:
+        """Remember across a restart what the owner turned up."""
+        data = await self._store.async_load()
+        if isinstance(data, dict):
+            self.journal = list(data.get("journal") or [])
+            self._raised.update(data.get("raised") or [])
+        self._loaded = True
+
     async def tick(self, *, gone: bool) -> None:
         """Look at both players; ask Nano only about what changed."""
         if not self._is(SWITCH, "on"):
             self._line.clear()
             return
+        if not self._loaded:
+            await self._load()
         gone = self._nobody(quiet=gone)
         for entity, (what, name, loud, target) in DEVICES.items():
             device = self._device(entity, what, loud, gone=gone)
@@ -228,9 +252,9 @@ class NanoMedia:
                 }
             )
             del self.journal[:-200]
-            self._store.async_delay_save(lambda: {"journal": self.journal}, 5)
+            self._save()
 
-    async def _carry_out(  # noqa: PLR0911, PLR0913
+    async def _carry_out(  # noqa: PLR0911, PLR0912, PLR0913
         self,
         entity: str,
         name: str,
@@ -255,6 +279,8 @@ class NanoMedia:
         if command == "set" and value is not None:
             st = self._hass.states.get(entity)
             current = st.attributes.get("volume_level") if st else None
+            if entity in self._raised:
+                return "yours"  # a celebration is not Nano's to turn down
             # the model says "lower"; how far is the owner's number
             if current is None or target >= current:
                 return "refused"  # Nano only ever turns the volume down
