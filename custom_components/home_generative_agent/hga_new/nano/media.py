@@ -36,24 +36,25 @@ AWAY = "input_boolean.rezim_odsustva"
 PERSON = "person.home_assistant"
 ROOM = "binary_sensor.senzor_prisutnosti_occupancy"
 DEVICES = {
-    "media_player.samsung_au7022_55_tv_ue55au7022kxxh_2": ("video", "TV"),
-    "media_player.dnevna_soba_kembridz_strimer": ("music", "Muzika"),
+    "media_player.samsung_au7022_55_tv_ue55au7022kxxh_2": ("video", "TV", 0.25, 0.20),
+    # the big amplifier: the owner finds 14 % loud at night and wants 10 %
+    "media_player.dnevna_soba_kembridz_strimer": ("music", "Muzika", 0.12, 0.10),
 }
 PHONES = ("mobile_app_dusans_iphone", "mobile_app_24_ultra")
 OFF_ACTION, KEEP_ACTION = "HGA_NANO_MEDIA_OFF", "HGA_NANO_MEDIA_KEEP"
 HOLD_S = 1800.0  # a hand on the device means Nano waits this long
 OWN_S = 90.0  # a change this soon after Nano's own call is Nano's
 PER_HOUR = 6
-QUIET_VOL, LOUD_VOL = 0.10, 0.25
+QUIET_VOL = 0.10
 _STATES = {"playing": "playing", "buffering": "playing", "paused": "paused",
            "on": "on", "idle": "on", "off": "off", "standby": "off"}  # fmt: skip
 
 
-def volume_word(level: float) -> str:
+def volume_word(level: float, loud: float) -> str:
     """Name a 0-1 volume the way the model learned it."""
     if level <= QUIET_VOL:
         return "low"
-    return "high" if level > LOUD_VOL else "mid"
+    return "high" if level > loud else "mid"
 
 
 class NanoMedia:
@@ -140,7 +141,9 @@ class NanoMedia:
                 ),
             )
 
-    def _device(self, entity: str, what: str, *, gone: bool) -> dict[str, Any] | None:
+    def _device(
+        self, entity: str, what: str, loud: float, *, gone: bool
+    ) -> dict[str, Any] | None:
         """Describe one player as it is now, or None if it cannot be read."""
         st = self._hass.states.get(entity)
         state = _STATES.get(st.state) if st is not None else None
@@ -167,7 +170,7 @@ class NanoMedia:
             "time": time_word(hour, sun_up=sun),
         }
         if state != "off" and level is not None:
-            device["vol"] = volume_word(float(level))
+            device["vol"] = volume_word(float(level), loud)
         if not gone:
             device["room"] = int(self._is(ROOM, "on"))
             if now - self._user.get(entity, 0.0) < HOLD_S:
@@ -196,8 +199,8 @@ class NanoMedia:
             self._line.clear()
             return
         gone = self._nobody(quiet=gone)
-        for entity, (what, name) in DEVICES.items():
-            device = self._device(entity, what, gone=gone)
+        for entity, (what, name, loud, target) in DEVICES.items():
+            device = self._device(entity, what, loud, gone=gone)
             if device is None:
                 continue
             if not gone or device["state"] == "off":
@@ -214,7 +217,7 @@ class NanoMedia:
             answer = decode(text, "media", tuple(device["caps"]))
             if answer is None or not allowed(device, answer[0]):
                 continue
-            result = await self._carry_out(entity, name, device, *answer)
+            result = await self._carry_out(entity, name, target, device, *answer)
             self.journal.append(
                 {
                     "at": int(time.time()),
@@ -231,6 +234,7 @@ class NanoMedia:
         self,
         entity: str,
         name: str,
+        target: float,
         device: dict[str, Any],
         command: str,
         value: int | None,
@@ -251,9 +255,10 @@ class NanoMedia:
         if command == "set" and value is not None:
             st = self._hass.states.get(entity)
             current = st.attributes.get("volume_level") if st else None
-            if current is None or value / 100 >= current:
+            # the model says "lower"; how far is the owner's number
+            if current is None or target >= current:
                 return "refused"  # Nano only ever turns the volume down
-            service, data = "volume_set", {"volume_level": value / 100}
+            service, data = "volume_set", {"volume_level": target}
         elif command == "pause":
             service = "media_pause"
         elif command == "play":
