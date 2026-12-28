@@ -7,6 +7,13 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### Added
+
+- HGA NEW speaks up about the weather by day, only when there is a reason (rain or
+  snow about to start, a sharp fall in temperature, frost, gusts, bad air), with
+  somebody in front of the Echo Show, at most three times a day. Turn it off with
+  `input_boolean.hga_vreme_obavestenja`. The chat also knows the outdoor readings.
+
 ### HGA NEW .240
 
 - The first question after a restart no longer waits for the token counter to

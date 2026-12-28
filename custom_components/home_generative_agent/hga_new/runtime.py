@@ -182,6 +182,7 @@ from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id, utcnow
 from .watch import INTERVAL_S, START_GRACE_S, FaultWatch
 from .water import AGENT as ENV_AGENT
 from .water import SATELLITES, WaterWatch
+from .weather_talk import WeatherTalk
 from .weather_voice import WeatherVoice
 
 if TYPE_CHECKING:
@@ -569,6 +570,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
     _start_logic(hass, entry, runtime, saved.get("climate_cycle"))
     _start_planning(hass, runtime)
     _start_house_model(hass, entry, runtime)
+    await _start_weather_talk(hass, entry, runtime)
     _start_feedback(hass, entry, runtime)
     _start_backup(hass, runtime)
     _start_learning(hass, runtime, env)
@@ -1028,6 +1030,20 @@ def _start_feedback(
             runtime.notify()
 
     entry.async_on_unload(hass.bus.async_listen(EVENT_STATE_CHANGED, _changed))
+
+
+async def _start_weather_talk(
+    hass: HomeAssistant, entry: ConfigEntry, runtime: HgaNewRuntime
+) -> None:
+    """Speak up about the weather when there is a reason to."""
+    talk = WeatherTalk(hass, runtime)
+    await talk.async_start()
+    entry.async_on_unload(talk.async_stop)
+    entry.async_on_unload(
+        listen_once_safe(
+            hass, EVENT_HOMEASSISTANT_STOP, callback(lambda *_: talk.async_stop())
+        )
+    )
 
 
 def _start_house_model(

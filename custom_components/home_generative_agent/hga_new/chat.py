@@ -69,6 +69,19 @@ def _nums(text: str) -> set[str]:
     return set(_NUMBERS.findall(text))
 
 
+# Open-Meteo sensors the chat may quote; each is skipped when it is missing.
+_OUTDOOR = (
+    ("sensor.napolju_vazdusni_pritisak", "vazdušni pritisak", " mbar"),
+    ("sensor.napolju_vlaznost", "vlažnost", "%"),
+    ("sensor.napolju_osecaj_temperature", "osećaj temperature", " °C"),
+    ("sensor.napolju_brzina_vetra", "vetar", " km/h"),
+    ("sensor.napolju_udari_vetra", "udari vetra", " km/h"),
+    ("sensor.napolju_oblacnost", "oblačnost", "%"),
+    ("sensor.napolju_kisa", "kiša", " mm"),
+    ("sensor.napolju_sneg", "sneg", " cm"),
+    ("sensor.napolju_uv_indeks", "UV indeks", ""),
+)
+
 _DAYS_SR = (
     "ponedeljak",
     "utorak",
@@ -103,6 +116,18 @@ class ChatAgent:
             LOGGER.debug("archive recall failed", exc_info=True)
             return []
 
+    def _outdoor(self) -> str | None:
+        """Return the outdoor weather line, or None without any reading."""
+        ha = getattr(self._rt, "ha", None)
+        if ha is None:
+            return None
+        parts = [
+            f"{label} {value:g}{unit}"
+            for entity, label, unit in _OUTDOOR
+            if (value := ha.number(entity)) is not None
+        ]
+        return f"Napolju (prognoza): {', '.join(parts)}." if parts else None
+
     def facts(self, question: str, past: list[str] | None = None) -> str:
         """Return what the brain knows right now, as short lines."""
         rt = self._rt
@@ -128,6 +153,8 @@ class ChatAgent:
                 lines.append(f"Temperatura napolju je {env['outdoor_temperature']} °C.")
             if env.get("advice"):
                 lines.append("Saveti: " + ", ".join(map(str, env["advice"])) + ".")
+        if outdoor := self._outdoor():
+            lines.append(outdoor)
         lights = st.get("lights") or {}
         if lights.get("lamps"):
             on = [lp["entity"] for lp in lights["lamps"] if lp.get("state") == "on"]

@@ -15,6 +15,7 @@ ALLOWED = {
     "music/adapter.py": 2,  # music_assistant search/get_queue: read-only answers
     "news/adapter.py": 1,  # news_card get_entries: read-only headlines
     "weather_voice.py": 1,  # weather get_forecasts: read-only forecast
+    "weather_talk.py": 1,  # weather get_forecasts: read-only forecast
 }
 
 # Legacy code outside hga_new (inventory; migration waits for the shadow report).

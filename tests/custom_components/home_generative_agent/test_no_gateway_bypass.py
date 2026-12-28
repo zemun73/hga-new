@@ -28,6 +28,7 @@ PERMANENT = {
     "hga_new/music/adapter.py:queue:async_call": "Music Assistant queue, read-only",
     "hga_new/news/adapter.py:entries:async_call": "news_card headlines, read-only",
     "hga_new/weather_voice.py:_fetch:async_call": "the weather forecast, read-only",
+    "hga_new/weather_talk.py:_forecast:async_call": "the hourly forecast, read-only",
 }
 
 # Still outside the gateway. phase 2: Sentinel, Undo; phase 3: alarm, LLM, automations,
