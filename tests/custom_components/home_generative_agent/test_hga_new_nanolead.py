@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+import pytest
 from homeassistant.core import HomeAssistant
 
 from custom_components.home_generative_agent.hga_new.nano.lead import (
@@ -96,16 +97,18 @@ async def test_nano_outranks_the_rules(hass: HomeAssistant, devices) -> None:
     }
 
 
-async def test_nano_never_stops_the_purifier_in_bad_air(
-    hass: HomeAssistant, house
+@pytest.mark.parametrize(("pm", "speed"), [("40", 33), ("167", 75)])
+async def test_nano_cannot_weaken_the_purifier_in_bad_air(
+    hass: HomeAssistant, house, pm: str, speed: int
 ) -> None:
-    """Above the alert level "off" becomes the lowest speed."""
+    """Above the alert level it keeps running; from 50 it follows the rule."""
     _lead(hass, AIR_SWITCH)
     hass.states.async_set("input_boolean.owner", "on")
+    hass.states.async_set("sensor.pm25", pm)
     engine, _ = make(hass)
     engine.nano = _says({"fan": "off"})
     d = await engine.async_evaluate()
-    assert d.purifier_target == 33
+    assert d.purifier_target == speed
 
 
 async def test_silent_nano_leaves_the_rules(hass: HomeAssistant, devices) -> None:

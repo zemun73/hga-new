@@ -10,7 +10,7 @@ their own. See [RELEASING.md](RELEASING.md).
 ### HGA NEW - Nano can outrank the rules for a limited time
 
 - While `input_datetime.hga_nano_jaci_do` lies in the future, Nano decides for the living-room lamps (`input_boolean.hga_nano_vodi_lampe`) and for the purifier, humidifier and climate (`input_boolean.hga_nano_vodi_klimu_i_vazduh`), also against the house rules. It ends by itself; if Nano does not answer, the rules apply.
-- Still above Nano: manual changes, away, the quiet-night purifier limit, the purifier floor in bad air, the humidity ceiling, the 24 °C climate cut-off, no heating from 23.5 °C up, and the hours and manual-off pauses for switching lamps on.
+- Still above Nano: manual changes, away, the quiet-night purifier limit, the purifier floor in bad air (never off above 35, never below the rule from PM2.5 50), the humidity ceiling, the 24 °C climate cut-off, no heating from 23.5 °C up, and the hours and manual-off pauses for switching lamps on.
 - The journal sensor lists what Nano did (attribute `leads`).
 
 ### Added

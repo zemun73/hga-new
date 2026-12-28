@@ -794,7 +794,7 @@ class EnvironmentEngine:
         }
 
     async def _nano_purifier(self, d: EnvDecision, now: float, rule: int) -> int:
-        """Return Nano's purifier speed; bad air never leaves it switched off."""
+        """Return Nano's purifier speed; in bad air never below the rule's."""
         eid = self.entities.purifier
         st = self._state(eid)
         if eid is None or st is None or d.pm25 is None or d.purifier_pct is None:
@@ -816,7 +816,9 @@ class EnvironmentEngine:
             want = current or lowest
         else:
             want = current
-        if d.pm25 >= self.policy.pm_alert_above:
+        if d.pm25 >= self.policy.bands[0][0]:  # bad air: never below the rule
+            want = max(want, rule)
+        elif d.pm25 >= self.policy.pm_alert_above:
             want = max(want, lowest)
         if self._device_pct(want) == self._device_pct(current):
             want = current  # the same step of the device: nothing to send
