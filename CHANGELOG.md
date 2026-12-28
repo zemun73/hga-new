@@ -7,6 +7,13 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### HGA NEW .233
+
+- `psycopg` and `psycopg-binary` pinned to 3.3.11. Home Assistant upgrades a
+  requirement together with what it depends on, so installing the new Postgres
+  checkpointer had moved `psycopg` past its binary part and HGA did not start
+  until the next restart.
+
 ### HGA NEW .232
 
 - The humidifier waits for clean air: it stops at PM2.5 75 and stays off until

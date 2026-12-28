@@ -141,6 +141,9 @@ who had the context, at the time they had it.
 3. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` and open a fresh
    empty `## [Unreleased]` above it.
 4. Commit and push to `dev`; CI moves `main` forward when every check passes.
+   When a dependency changes, check that every pinned package it needs (`psycopg` with
+   `psycopg-binary`) is at its newest version: Home Assistant installs with `--upgrade`, one
+   requirement at a time, and moves the shared ones past an older pin.
 5. `gh release create vX.Y.Z` with notes drawn from the changelog section. Add `--prerelease`
    for a beta.
 6. The `Release` workflow zips `custom_components/home_generative_agent/` and attaches
