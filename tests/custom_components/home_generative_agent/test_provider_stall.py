@@ -31,6 +31,7 @@ from custom_components.home_generative_agent.core.fallback import (
 from custom_components.home_generative_agent.core.provider_stall import (
     ProviderStallTracker,
     budget_is_split,
+    cloud_share,
     member_timeout,
     model_call_budget,
 )
@@ -782,3 +783,26 @@ async def test_a_failed_sampling_rebind_reports_its_own_error() -> None:
 
     with pytest.raises(httpx.ReadTimeout):
         await chain.ainvoke(_MESSAGES)
+
+
+def test_a_cloud_member_with_another_behind_it_gets_less() -> None:
+    assert cloud_share(90.0, "cloud", last=False) == 90.0  # nobody is waiting
+    with model_call_budget(180.0, cloud_first_s=20.0):
+        assert cloud_share(90.0, "cloud", last=False) == 20.0
+        assert cloud_share(5.0, "cloud", last=False) == 5.0
+        assert cloud_share(90.0, "edge", last=False) == 90.0  # may be loading
+        assert cloud_share(90.0, "cloud", last=True) == 90.0
+        assert cloud_share(None, "cloud", last=False) is None
+
+
+async def test_a_hung_cloud_model_gives_way_early() -> None:
+    async def hang(*_a: Any, **_k: Any) -> Any:
+        await asyncio.sleep(30)
+
+    first, second = MagicMock(), MagicMock()
+    first.ainvoke = AsyncMock(side_effect=hang)
+    second.ainvoke = AsyncMock(return_value=AIMessage(content="second"))
+    chain = FallbackChatModel([(first, "cloud", "a"), (second, "cloud", "b")])
+    with model_call_budget(180.0, cloud_first_s=0.05):
+        result = await asyncio.wait_for(chain.ainvoke([HumanMessage("hi")]), 5)
+    assert result.content == "second"

@@ -235,6 +235,9 @@ _LC_TOOL_TIMEOUT_S: float = 30.0
 # can take tens of seconds.  Set high enough to cover gate wait + prefill +
 # generation for typical conversation history lengths.
 _LLM_INVOKE_TIMEOUT_S: float = 180.0
+# Somebody is waiting: a cloud model that hangs gives way to the next one after
+# this, not after half of the budget above. An answer takes two to five seconds.
+_CLOUD_FIRST_ANSWER_S: float = 20.0
 
 _PIN_LOOKBACK = 20  # messages to scan for an unresolved requires_pin
 _ROUTING_REJECTION_MARKER = "is not available for this request"
@@ -3857,7 +3860,9 @@ async def _invoke_model(
     try:
         # The budget lets a fallback chain split the time between providers,
         # so a hung primary still leaves the fallback time to answer (#828).
-        with model_call_budget(_LLM_INVOKE_TIMEOUT_S):
+        with model_call_budget(
+            _LLM_INVOKE_TIMEOUT_S, cloud_first_s=_CLOUD_FIRST_ANSWER_S
+        ):
             async with asyncio.timeout(_LLM_INVOKE_TIMEOUT_S):
                 if drop_unsupported:
                     return await ainvoke_dropping_unsupported_params(

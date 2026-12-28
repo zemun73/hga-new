@@ -26,9 +26,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 import time
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 from ..types import (  # noqa: TID252
@@ -52,6 +53,36 @@ _MAX_ENTITIES = 20
 _MAX_DATA_KEYS = 20
 # Domains whose entities are addressed by services of another domain.
 LOGGER = logging.getLogger(__name__)
+
+# A message service reads its text as Markdown and refuses the whole message for
+# one unpaired sign; entity ids are full of "_". No message here is formatted.
+_MARKDOWN = str.maketrans({"_": " ", "*": "", "`": "", "[": "(", "]": ")"})
+_MESSAGE_SERVICES = {("notify", "send_message"), ("telegram_bot", "send_message")}
+
+
+_URL = re.compile(r"https?://\S+")
+
+
+def _plain_text(text: str) -> str:
+    """Drop Markdown signs; in a link they are encoded, so it still works."""
+    linked = _URL.sub(
+        lambda m: m[0].replace("_", "%5F").replace("*", "%2A").replace("`", "%60"),
+        text,
+    )
+    return linked.translate(_MARKDOWN)
+
+
+def _plain_message(call: ToolCall) -> ToolCall:
+    """Return the call with its message free of Markdown signs."""
+    if (call.domain, call.service) not in _MESSAGE_SERVICES:
+        return call
+    data = dict(call.data or {})
+    for key in ("title", "message"):
+        if isinstance(data.get(key), str):
+            data[key] = _plain_text(data[key])
+    return replace(call, data=data)
+
+
 _CROSS_DOMAIN_OK = {"homeassistant", "notify", "persistent_notification"}
 # Services of an integration that act on entities of one other domain only.
 _TARGET_DOMAIN = {"music_assistant": "media_player"}
@@ -291,7 +322,7 @@ class ToolGateway:
         self, ident: AgentIdentity, call: ToolCall, *, approved_by: str | None = None
     ) -> GatewayResult:
         """Run one call through every check, then tell the observers."""
-        return await self._finish(ident, call, approved_by, None)
+        return await self._finish(ident, _plain_message(call), approved_by, None)
 
     async def async_run_envelope(
         self,

@@ -359,3 +359,22 @@ async def test_a_blocked_bot_is_a_failed_call_and_is_remembered(hass) -> None:
     again = ToolCall("notify", "send_message", ["notify.me"], {"message": "x"})
     assert (await gateway.async_execute(CONTROL, again)).ok
     assert not gateway.undelivered
+
+
+def test_a_message_carries_no_markdown() -> None:
+    from custom_components.home_generative_agent.hga_new.gateway.gateway import (  # noqa: PLC0415
+        _plain_message,
+    )
+
+    call = ToolCall(
+        "notify",
+        "send_message",
+        ["notify.x"],
+        {"message": "a_b *c* [d] https://x.rs/a_b", "inline_keyboard": ["Da:/y_n"]},
+    )
+    out = _plain_message(call)
+    assert out.data["message"] == "a b c (d) https://x.rs/a%5Fb"
+    assert out.data["inline_keyboard"] == ["Da:/y_n"]
+    assert out.call_id == call.call_id
+    other = ToolCall("script", "turn_on", ["script.a_b"], {"message": "a_b"})
+    assert _plain_message(other) is other

@@ -7,6 +7,13 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### HGA NEW .239
+
+- A cloud model that hangs gives way to the next provider after 20 seconds in a
+  conversation; it could take 90 before. A local model keeps its time.
+- Telegram messages from HGA (the daily report, answers, warnings) are sent
+  without Markdown signs: one unpaired `_` made Telegram refuse the message.
+
 ### HGA NEW .238
 
 - A general spoken question that starts with "zašto" is no longer taken for a

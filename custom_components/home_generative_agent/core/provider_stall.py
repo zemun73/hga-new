@@ -101,6 +101,8 @@ class _CallBudget:
 
     deadline: float
     split: bool
+    # The longest a cloud member may take while another one is left to try.
+    cloud_first_s: float | None = None
 
 
 _call_budget: ContextVar[_CallBudget | None] = ContextVar(
@@ -109,7 +111,9 @@ _call_budget: ContextVar[_CallBudget | None] = ContextVar(
 
 
 @contextmanager
-def model_call_budget(seconds: float) -> Generator[None]:
+def model_call_budget(
+    seconds: float, *, cloud_first_s: float | None = None
+) -> Generator[None]:
     """
     Tell fallback chains how long the caller will wait for this model call.
 
@@ -117,9 +121,15 @@ def model_call_budget(seconds: float) -> Generator[None]:
     bounds with its own timeout. Whether the budget is split is decided here,
     from the budget the caller set, so time spent before the chain runs never
     changes it. A nested budget never extends an outer one.
+
+    *cloud_first_s* is for a call somebody is waiting for: a cloud provider
+    that has another one behind it gets no more than this. A local model can
+    need long to load, so it keeps its share.
     """
     budget = _CallBudget(
-        deadline=monotonic() + seconds, split=seconds >= SPLIT_MIN_BUDGET_S
+        deadline=monotonic() + seconds,
+        split=seconds >= SPLIT_MIN_BUDGET_S,
+        cloud_first_s=cloud_first_s,
     )
     outer = _call_budget.get()
     if outer is not None and outer.deadline <= budget.deadline:
@@ -129,6 +139,22 @@ def model_call_budget(seconds: float) -> Generator[None]:
         yield
     finally:
         _call_budget.reset(token)
+
+
+def cloud_share(
+    timeout_s: float | None, deployment: str, *, last: bool
+) -> float | None:
+    """Return a member's time, cut for a cloud one that has another behind it."""
+    budget = _call_budget.get()
+    if (
+        timeout_s is None
+        or last
+        or deployment != "cloud"
+        or budget is None
+        or budget.cloud_first_s is None
+    ):
+        return timeout_s
+    return min(timeout_s, budget.cloud_first_s)
 
 
 def budget_is_split() -> bool:

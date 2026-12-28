@@ -22,6 +22,7 @@ from ..const import EMBEDDING_MODEL_DIMS  # noqa: TID252
 from .prompt_cache import adapt_system_message_for_model
 from .provider_stall import (
     budget_is_split,
+    cloud_share,
     counts_as_stall_evidence,
     member_timeout,
 )
@@ -1389,8 +1390,9 @@ class FallbackChatModel:
         split = budget_is_split()
         taken = False
         for pos, i in enumerate(members):
-            model, _deployment, provider_id = self.chain[i]
-            timeout_s = member_timeout(last=pos >= sharing - 1)
+            model, deployment, provider_id = self.chain[i]
+            last = pos >= sharing - 1
+            timeout_s = cloud_share(member_timeout(last=last), deployment, last=last)
             if _budget_used_up(timeout_s):
                 break
             # Closed meanwhile by another call's answer: tried as usual.
@@ -1540,8 +1542,9 @@ class FallbackVLM:
         split = budget_is_split()
         taken = False
         for pos, i in enumerate(members):
-            model, _deployment, provider_id = self.chain[i]
-            timeout_s = member_timeout(last=pos >= sharing - 1)
+            model, deployment, provider_id = self.chain[i]
+            last = pos >= sharing - 1
+            timeout_s = cloud_share(member_timeout(last=last), deployment, last=last)
             if _budget_used_up(timeout_s):
                 break
             # Closed meanwhile by another call's answer: tried as usual.
