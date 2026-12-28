@@ -11,7 +11,10 @@ from custom_components.home_generative_agent.hga_new.memory.archive import (
     MemoryArchive,
     make_entry,
 )
-from custom_components.home_generative_agent.hga_new.memory.past import past_notes
+from custom_components.home_generative_agent.hga_new.memory.past import (
+    is_history,
+    past_notes,
+)
 from custom_components.home_generative_agent.hga_new.memory.store import MemoryStore
 
 from .test_hga_new_assistant import make, reply
@@ -166,3 +169,38 @@ async def test_an_archived_order_grants_nothing(hass, tmp_path) -> None:
     assistant._rt.archive_in_chat = True
     _say, proposal = await assistant.reply(QUESTION)
     assert proposal is None
+
+
+def test_a_general_why_is_not_history() -> None:
+    for asked in (
+        "Zašto je nebo plavo, ukratko?",
+        "Zašto je more slano?",
+        "Zašto mačke predu?",
+        "why is the sky blue",
+    ):
+        assert not is_history(asked), asked
+    for asked in (
+        "Zašto si ugasio svetlo?",
+        "Zašto je isključio svetlo sinoć?",
+        "Zašto nisi upalio klimu juče?",
+        "Zašto zvono ne radi?",
+        "Šta si radio juče?",
+    ):
+        assert is_history(asked), asked
+
+
+async def test_an_answer_the_records_do_not_hold_goes_to_the_agent(tmp_path) -> None:
+    memory = _memory(tmp_path, ("limit", _record("a", "Pojačalo se nije uključilo")))
+
+    async def complete(_profile: str, _messages: list, **_kw: object) -> object:
+        return SimpleNamespace(result=SimpleNamespace(text="Iskreno ne znam."))
+
+    rt = SimpleNamespace(
+        archive_in_chat=True,
+        voice_chat=None,
+        memory=memory,
+        router=SimpleNamespace(complete=complete),
+        status=dict,
+        audit=SimpleNamespace(records=lambda **_kw: []),
+    )
+    assert await voice_history(rt, QUESTION) is None

@@ -7,6 +7,12 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### HGA NEW .238
+
+- A general spoken question that starts with "zašto" is no longer taken for a
+  question about the history of the house and answered with "I don't know". A
+  history question whose records do not hold the answer now goes on to the agent.
+
 ### HGA NEW .237
 
 - A restart no longer embeds every tool again: tools already in the index are

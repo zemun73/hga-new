@@ -46,6 +46,8 @@ _CLAIM = re.compile(
     r"zapamti|postavi|pokren|zaustav|prebaci|odobri|restartova)\w*\s+sam\b",
     re.IGNORECASE,
 )
+# The facts did not hold the answer: the agent, which knows more, may try.
+_UNKNOWN = re.compile(r"\b(ne znam|to ne znam|nemam (podat|informac|zapis)\w*)\b")
 PERSONA = (
     "Ti si mozak ove kuće (HGA) i ćaskaš sa vlasnikom preko Telegrama. Govori "
     "toplo i prirodno, kao čovek, na srpskom (ekavica, latinica), kratko (do "
@@ -289,6 +291,13 @@ async def voice_history(rt: HgaNewRuntime, heard: str) -> str | None:
             "Spoken history question: %d record(s), left to the agent: %s",
             len(notes),
             chat.why,
+        )
+        return None
+    if _UNKNOWN.search(fold(answer)):
+        LOGGER.warning(
+            "Spoken history question: %d record(s) did not hold the answer, left "
+            "to the agent",
+            len(notes),
         )
         return None
     LOGGER.warning(

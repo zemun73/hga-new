@@ -34,6 +34,8 @@ _WHEN_WAS = re.compile(r"\bkad(a)?\b.*\b(bio|bila|bilo|bili)\b")
 # 'kada se pojačalo nije uključilo': a question that opens with 'kada' and has
 # both a helper word and a past participle. 'kada dođem upali ...' has neither.
 _WHEN_OPENS = re.compile(r"^\W*(?:a |i )?kad(?:a)?\b")
+# 'zašto' alone says nothing about when: 'zašto je nebo plavo' is no history.
+_WHY = re.compile(r"\b(?:zasto|why)\b")
 _HELPER = re.compile(r"\b(?:je|nije|se|sam|nisam|smo|nismo|su|nisu|si|nisi)\b")
 _PARTICIPLE = re.compile(r"\b(?!pojacal)\w{2,}(?:ao|io|eo|uo|[aei]l[aoi])\b")
 _MIN_WORD = 4
@@ -68,12 +70,12 @@ def is_history(question: str) -> bool:
     """Return whether the question is about the past."""
     plain = fold(question)
     if _WHEN_WAS.search(plain) or (
-        _WHEN_OPENS.search(plain)
+        (_WHEN_OPENS.search(plain) or _WHY.search(plain))
         and _HELPER.search(plain)
         and _PARTICIPLE.search(plain)
     ):
         return True
-    return route(question).intent in _INTENTS
+    return route(_WHY.sub(" ", plain).strip()).intent in _INTENTS
 
 
 def past_notes(
