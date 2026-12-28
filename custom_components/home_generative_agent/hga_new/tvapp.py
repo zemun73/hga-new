@@ -69,6 +69,8 @@ async def launch(session: ClientSession, host: str, app_id: str) -> dict[str, An
 APPS: dict[str, tuple[str, str]] = {
     "netflix": ("Netflix", "3201907018807"),
     "youtube": ("YouTube", "111299001912"),
+    # The operator app, verified on the user's set.
+    "eon": ("EON", "IaJ5S3D7jQ.eon"),
 }
 _ALIASES = {
     "netflix": "netflix",
@@ -81,6 +83,8 @@ _ALIASES = {
     "jutub": "youtube",
     "jutjuba": "youtube",
     "youtubea": "youtube",
+    "eon": "eon",
+    "eona": "eon",
 }
 _VERB = re.compile(
     r"\b(pusti|pustiti|pokreni|pokrenuti|otvori|otvoriti|upali|stavi|daj|ukljuci|"
