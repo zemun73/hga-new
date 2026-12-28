@@ -87,6 +87,7 @@ from .habit_dim import EveningDim
 from .habits import learned_habits
 from .health import HealthSupervisor, Readiness
 from .health.components import build_checks
+from .house_model.model import HouseModel
 from .iceman import IcemanAgent, IcemanTask, OpenCodeClient
 from .insight import Insight
 from .intent import IntentGuess
@@ -215,6 +216,7 @@ class HgaNewRuntime:
     reporter: DailyReporter | None = None
     watch: FaultWatch | None = None
     insight: Insight | None = None
+    house_model: HouseModel | None = None
     catalog: EntityCatalog | None = None
     night: NightMode | None = None
     away: AwayLights | None = None
@@ -396,6 +398,8 @@ class HgaNewRuntime:
 
 
 UPKEEP_INTERVAL_S = 3600
+HOUSE_MODEL_DELAY_S = 300
+HOUSE_MODEL_EVERY_S = 6 * 3600
 ENV_GRACE_S = 900
 HEALTH_EVERY_S = 60.0
 HEALTH_STALE_S = 300.0
@@ -559,6 +563,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
     _start_hallway(hass, entry, runtime)
     _start_logic(hass, entry, runtime, saved.get("climate_cycle"))
     _start_planning(hass, runtime)
+    _start_house_model(hass, entry, runtime)
     _start_feedback(hass, entry, runtime)
     _start_backup(hass, runtime)
     _start_learning(hass, runtime, env)
@@ -1018,6 +1023,40 @@ def _start_feedback(
             runtime.notify()
 
     entry.async_on_unload(hass.bus.async_listen(EVENT_STATE_CHANGED, _changed))
+
+
+def _start_house_model(
+    hass: HomeAssistant, entry: ConfigEntry, runtime: HgaNewRuntime
+) -> None:
+    """Keep the shared picture and learn what moves the dust (reads only)."""
+    env = runtime.environment
+    if env is None:
+        return
+    model = HouseModel(hass, env.entities)
+    runtime.house_model = model
+    model.listeners.append(runtime.notify)
+
+    # Not during start-up: the recorder is busy then.
+    due = {"at": time.monotonic() + HOUSE_MODEL_DELAY_S}
+
+    async def study() -> None:
+        try:
+            await model.async_learn()
+        except Exception:
+            LOGGER.exception("house model could not read the history")
+
+    def look() -> None:
+        try:
+            model.refresh()
+        except Exception:
+            LOGGER.exception("house picture failed")
+        now = time.monotonic()
+        if now >= due["at"]:
+            due["at"] = now + HOUSE_MODEL_EVERY_S
+            entry.async_create_background_task(hass, study(), "hga_house_model")
+
+    # No timer of its own: it rides on the environment engine's rounds.
+    env.listeners.append(look)
 
 
 def _start_planning(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:

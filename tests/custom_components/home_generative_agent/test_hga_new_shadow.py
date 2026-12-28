@@ -144,3 +144,49 @@ async def test_enforce_leaves_approvals_to_the_old_path(hass: HomeAssistant) -> 
     why = await sh.observe(hass, "alarm", "alarm_control_panel", "alarm_disarm", panel)
     would = shadow.summary()["would_block"]
     assert (why is None) == (not would or would[-1]["would"] == "awaiting_approval")
+
+
+async def test_a_missing_grant_stops_agents_not_the_user(hass: HomeAssistant) -> None:
+    """A script the user asks for runs; the same call from Sentinel does not."""
+    shadow, _ = make(hass)
+
+    async def handler(_call: ServiceCall) -> None:
+        return
+
+    hass.services.async_register("script", "turn_on", handler)
+    hass.states.async_set("script.good_night", "off")
+    shadow.set_mode("*", "enforce")
+    call = ("script", "turn_on", "script.good_night")
+    assert await sh.observe(hass, "llm-conversation", *call) is None
+    assert await sh.observe(hass, "sentinel", *call)
+
+
+async def test_tools_are_told_apart(hass: HomeAssistant) -> None:
+    """Questions, commands without a target and unknown tools are not one heap."""
+    shadow, _ = make(hass)
+    shadow.set_mode("*", "enforce")
+
+    async def tool(tool_name: str, **args: object) -> str | None:
+        return await sh.observe_tool(hass, "llm-conversation", tool_name, args)
+
+    async def handler(_call: ServiceCall) -> None:
+        return
+
+    hass.services.async_register("media_player", "volume_set", handler)
+    hass.states.async_set("media_player.tv", "on", {"friendly_name": "TV"})
+    assert await tool("HassGetState", name="TV") is None
+    assert await tool("HassTurnOn", name="nema ga") is None
+    assert await tool("HassSetVolume", name="TV", volume_level=20) is None
+    assert await tool("my_server__do_it") is None
+    counts = shadow.summary()["counts"]["llm-conversation"]
+    assert counts == {"read": 1, "no_target": 1, "allow": 1, "other": 1}
+    assert shadow.summary()["other_tools"] == {"my_server__do_it": 1}
+
+
+async def test_a_command_that_cannot_be_read_is_not_run(hass: HomeAssistant) -> None:
+    shadow, _ = make(hass)
+    args = ("llm-conversation", "HassTurnOn", {"name": {"bad": ["slot"]}})
+    assert await sh.observe_tool(hass, *args) is None  # shadow only counts
+    shadow.set_mode("llm-conversation", "enforce")
+    assert await sh.observe_tool(hass, *args)
+    assert shadow.summary()["counts"]["llm-conversation"]["blocked"] == 1

@@ -9,7 +9,8 @@ the audit log.
   here is swallowed; the old path behaves as before.
 - ``enforce``: a call the gateway denies is not made, and neither is one it
   could not judge. "Needs approval" does not block: the old paths have their
-  own PIN and approval steps.
+  own PIN and approval steps. Nor does a missing grant when the user asked for
+  the action in person: grants limit what agents do by themselves.
 
 Secrets never enter: only the service, the target entities and the origin are
 passed, never service data (an alarm code travels in data).
@@ -43,6 +44,8 @@ ORIGINS = (
     "camera",
     "notification",
 )
+# The user asked for these in person.
+_ASKED = frozenset({"llm-conversation", "llm-pending-action", "alarm", "undo"})
 _UNJUDGED = "the gateway could not check this call"
 _TIMEOUT_S = 1.0
 _RECENT = 50
@@ -69,6 +72,13 @@ class Shadow:
         self.modes: dict[str, str] = dict.fromkeys(ORIGINS, "shadow")
         self.counts: Counter[str] = Counter()
         self.recent: deque[dict[str, Any]] = deque(maxlen=_RECENT)
+        self.other_tools: Counter[str] = Counter()  # tools it has no list for
+
+    def note_tool(self, tool_name: str) -> None:
+        """Count a tool the gate cannot judge, by name."""
+        name = tool_name[:80]
+        if name in self.other_tools or len(self.other_tools) < _RECENT:
+            self.other_tools[name] += 1
 
     def set_mode(self, origin: str, mode: str) -> None:
         """Set one origin (or ``*`` for all) to one of ``MODES``."""
@@ -117,7 +127,11 @@ class Shadow:
                     "reason": verdict.reason,
                 }
             )
-            if mode == "enforce" and verdict.outcome is ExecutionOutcome.DENIED:
+            if (
+                mode == "enforce"
+                and verdict.outcome is ExecutionOutcome.DENIED
+                and not (verdict.lacks_level and origin in _ASKED)
+            ):
                 self.counts[f"{origin}:blocked"] += 1
                 LOGGER.warning(
                     "Gateway blocked %s.%s from %s: %s",
@@ -139,6 +153,7 @@ class Shadow:
             "modes": dict(self.modes),
             "counts": by_origin,
             "would_block": list(self.recent),
+            "other_tools": dict(self.other_tools),
         }
 
 
@@ -187,20 +202,27 @@ async def observe_tool(
     Return why the tool must not run, or None.
     """
     # Late: the agent package imports this module.
-    from custom_components.home_generative_agent.agent.helpers import (  # noqa: PLC0415
-        intent_service_calls,
+    from custom_components.home_generative_agent.agent.tool_targets import (  # noqa: PLC0415
+        tool_calls,
     )
 
     shadow = _find(hass)
-    if shadow is None or shadow.modes.get(origin, "off") == "off":
+    if shadow is None or (mode := shadow.modes.get(origin, "off")) == "off":
         return None
     try:
-        calls = intent_service_calls(hass, tool_name, tool_args)
+        kind, calls = tool_calls(hass, tool_name, tool_args)
     except Exception:  # noqa: BLE001 - never break the tool call
-        calls = None
+        kind, calls = "unresolved", []
     if not calls:
-        # Not an actuating intent, or its targets cannot be read: nothing to judge.
-        shadow.counts[f"{origin}:unresolved"] += 1
+        # read: it only asks. no_target: Home Assistant refuses it itself.
+        # other: a tool this gate has no list for, kept by name to be read later.
+        shadow.counts[f"{origin}:{kind}"] += 1
+        if kind == "other":
+            shadow.note_tool(tool_name)
+        if kind == "unresolved" and mode == "enforce":
+            shadow.counts[f"{origin}:blocked"] += 1
+            LOGGER.warning("Blocked %s: its targets could not be read", tool_name)
+            return _UNJUDGED
         return None
     denied = None
     for call in calls:

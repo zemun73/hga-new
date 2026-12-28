@@ -97,6 +97,39 @@ class HgaNewEnvironmentSensor(SensorEntity):
         return env.last.as_dict() if env and env.last else {}
 
 
+class HgaNewHouseSensor(SensorEntity):
+    """What is going on in the house, and what the history says about the air."""
+
+    _attr_has_entity_name = True
+    _attr_name = "HGA NEW house"
+    _attr_should_poll = False
+    _attr_icon = "mdi:home-search"
+
+    def __init__(self, runtime: HgaNewRuntime, entry_id: str) -> None:
+        """Bind to the runtime's house model."""
+        self._rt = runtime
+        self._attr_unique_id = f"{entry_id}_hga_new_house"
+
+    async def async_added_to_hass(self) -> None:
+        """Update after every new picture."""
+        self._rt.listeners.append(self.async_write_ha_state)
+        self.async_on_remove(
+            lambda: self._rt.listeners.remove(self.async_write_ha_state)
+        )
+
+    @property
+    def native_value(self) -> str | None:
+        """Return the activity."""
+        model = self._rt.house_model
+        return model.picture.activity if model else None
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        """Return the whole picture and the findings."""
+        model = self._rt.house_model
+        return model.as_dict() if model else {}
+
+
 class HgaNewHealthSensor(SensorEntity):
     """Health Supervisor verdict: ok / degraded / failing, with components."""
 

@@ -161,6 +161,7 @@ class ChatAgent:
             "Zdravlje sistema: "
             + ("sve u redu." if not bad else "van reda: " + ", ".join(bad) + ".")
         )
+        lines.extend(self._house())
         lines.extend(self._recent())
         lines.extend(self._memories(question))
         lines.extend(
@@ -168,6 +169,15 @@ class ChatAgent:
             for note in past or []
         )
         return "\n".join(lines)
+
+    def _house(self) -> list[str]:
+        """Return the shared picture and what the history says about the dust."""
+        model = getattr(self._rt, "house_model", None)
+        if model is None:
+            return []
+        now = model.picture
+        out = [f"U kući sada: {now.activity} ({now.why})."] if now.why else []
+        return out + [f"Naučeno iz istorije: {line}." for line in model.lines()]
 
     def _recent(self) -> list[str]:
         engines = {"lights", "kitchen", "hallway_light", "picture_light", "environment"}

@@ -7,6 +7,20 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### HGA NEW .234
+
+- New sensor `HGA NEW house`: one shared picture of the home (what is going on
+  and why it thinks so, the air, what runs, what cannot be read).
+- HGA learns from the recorder what makes PM2.5 rise. It compares only like with
+  like (somebody about or not, similar air), counts sudden rises, and says when
+  it does not know. The daily report and the chat use it. It never acts.
+- Gateway checks cover the volume, light, climate, media, vacuum and script tools
+  of a conversation too, and tell questions from commands. A command whose
+  targets cannot be read is not run in `enforce` mode; tools the gate does not
+  know are listed by name in `hga_shadow` status.
+- In `enforce` mode a missing agent grant no longer refuses what the user asked
+  for in person.
+
 ### HGA NEW .233
 
 - `psycopg` and `psycopg-binary` pinned to 3.3.11. Home Assistant upgrades a

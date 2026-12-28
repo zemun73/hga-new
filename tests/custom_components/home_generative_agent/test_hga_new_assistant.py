@@ -74,7 +74,7 @@ async def test_a_tool_round_then_an_answer(hass) -> None:
 
 
 async def test_an_invented_number_or_a_claim_is_thrown_away(hass) -> None:
-    a, router = make(hass, reply("Napolju je 17 stepeni."))
+    a, router = make(hass, reply("Napolju je 777 stepeni."))
     say, _prop = await a.reply("kolika je temperatura napolju")
     assert say.startswith("Tu nisam siguran")
     assert a.rejected == 1
@@ -131,7 +131,7 @@ async def test_unsafe_proposals_are_dropped(hass) -> None:
 async def test_a_reply_without_json_is_taken_as_plain_text(hass) -> None:
     a, _ = make(hass, "Odsustvo je uključeno.")
     assert (await a.reply("bilo šta"))[0] == "Odsustvo je uključeno."
-    a2, _ = make(hass, "Napolju je 17 stepeni.")
+    a2, _ = make(hass, "Napolju je 777 stepeni.")
     assert (await a2.reply("bilo šta"))[0].startswith("Tu nisam siguran")
 
 

@@ -93,6 +93,7 @@ class Facts:
     broken_refs: list[str] = field(default_factory=list)
     energy: list[str] = field(default_factory=list)
     review: list[str] = field(default_factory=list)
+    air_causes: list[str] = field(default_factory=list)
     next_step: str | None = None
     sources_missing: list[str] = field(default_factory=list)
 
@@ -281,6 +282,11 @@ def compose(f: Facts, listed: int = _MAX_LISTED) -> str:  # noqa: PLR0912
             if f.energy
             else []
         ),
+        *(
+            ["🔎 Šta kvari vazduh:\n" + "\n".join(f"• {x}" for x in f.air_causes)]
+            if f.air_causes
+            else []
+        ),
         "➡️ Sutra:\n" + (f.next_step or "Nema novog predloga."),
     ]
     return "\n\n".join(parts)
@@ -376,6 +382,9 @@ class DailyReporter:
         if insight is not None:
             facts.energy = insight.energy_lines()
             facts.review = insight.review_lines()
+        model = getattr(rt, "house_model", None)
+        if model is not None:
+            facts.air_causes = model.lines()
         return facts
 
     def preview(self, now: datetime) -> str:

@@ -141,6 +141,7 @@ class Verdict:
     outcome: ExecutionOutcome | None  # None when allowed
     reason: str = ""
     risk: str = ""
+    lacks_level: bool = False  # the agent is not granted what the tool needs
 
 
 IDEMPOTENCY_WINDOW_S = 900.0
@@ -421,7 +422,11 @@ class ToolGateway:
         risk = rule.risk.value if rule else ""
         if why is not None:
             verdict = Verdict(
-                allowed=False, outcome=ExecutionOutcome.DENIED, reason=why, risk=risk
+                allowed=False,
+                outcome=ExecutionOutcome.DENIED,
+                reason=why,
+                risk=risk,
+                lacks_level=rule is not None,
             )
         elif needs_approval:
             verdict = Verdict(
