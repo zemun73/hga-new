@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from homeassistant.config_entries import (
     SIGNAL_CONFIG_ENTRY_CHANGED,
@@ -25,11 +25,12 @@ if TYPE_CHECKING:
 
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import Event, EventStateChangedData, HomeAssistant
+    from homeassistant.util.event_type import EventType
 
 
 def listen_once_safe(
     hass: HomeAssistant,
-    event_type: str,
+    event_type: str | EventType[Any],
     listener: Callable[[Event], object],
 ) -> Callable[[], None]:
     """

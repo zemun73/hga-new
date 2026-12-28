@@ -754,7 +754,8 @@ class MusicAgent:
         if not uris:
             return self._reply(intent, self._t(intent.language, "no_queue"), ok=False)
         player = next(
-            (p for p in self._pb.players() if p.entity_id == snap["player"]), None
+            (p for p in self._pb.players() if snap and p.entity_id == snap["player"]),
+            None,
         )
         if player is None:
             return self._reply(intent, self._t(intent.language, "no_player"), ok=False)

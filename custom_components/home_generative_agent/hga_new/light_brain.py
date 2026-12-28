@@ -158,7 +158,7 @@ class LightBrain:
             self.last = {
                 "ok": True,
                 "area": f.area,
-                "model": routed.model_key,
+                "model": routed.model_key if routed else None,
                 "action": f.action,
                 "do": verdict.do,
                 "brightness": verdict.brightness,

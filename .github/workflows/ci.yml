@@ -41,4 +41,7 @@ jobs:
           pip install "$(grep -E '^homeassistant==' requirements/test.txt)"
           C=$(python -c 'import homeassistant, pathlib; print(pathlib.Path(homeassistant.__file__).parent / "package_constraints.txt")')
           pip install -c "$C" -r requirements/test.txt -r requirements_runtime_manifest.txt pytest-timeout
+      # Here and not in lint: the types need Home Assistant installed. The tests'
+      # own types are not checked yet.
+      - run: pip install pyright==1.1.414 && pyright --pythonpath "$(which python)" custom_components
       - run: PYTHONPATH=$PWD pytest -v -p no:cacheprovider --timeout=120 --durations=15

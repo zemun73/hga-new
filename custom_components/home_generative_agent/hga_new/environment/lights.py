@@ -35,7 +35,8 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.core import EVENT_STATE_CHANGED, callback
+from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.core import EventStateChangedData, callback
 from homeassistant.helpers import area_registry as ar
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers import entity_registry as er
@@ -556,7 +557,7 @@ class LightEngine:
         )
 
     @callback
-    def _lamp_changed(self, event: Event) -> None:
+    def _lamp_changed(self, event: Event[EventStateChangedData]) -> None:
         """Record a change nobody here asked for (the user, a wall switch)."""
         eid = event.data.get("entity_id", "")
         new = event.data.get("new_state")

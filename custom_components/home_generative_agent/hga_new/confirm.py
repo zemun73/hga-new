@@ -14,7 +14,7 @@ from __future__ import annotations
 import hashlib
 import json
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from .grounding import Grounding
 from .music.models import fold
@@ -137,7 +137,7 @@ class Confirmations:
     async def _reask(self, proposal: dict[str, Any], answer: str) -> str:
         if answer != "yes":
             return "U redu, ne diram ništa."
-        orch = self._rt.orchestrator
+        orch = cast("Any", self._rt.orchestrator)
         reply = await orch.handle_request(proposal["reask"], source="telegram")
         out = reply.text or "Nemam odgovor."
         nested = (reply.data or {}).get("proposal")

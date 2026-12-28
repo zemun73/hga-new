@@ -23,7 +23,8 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.core import EVENT_STATE_CHANGED, callback
+from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.core import EventStateChangedData, callback
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
@@ -189,7 +190,7 @@ class HallwayLightEngine:
         return data.get("entity_id") == self.presence
 
     @callback
-    def _changed(self, _event: Event) -> None:
+    def _changed(self, _event: Event[EventStateChangedData]) -> None:
         self._hass.async_create_task(self.async_evaluate())
 
     # -- reading -----------------------------------------------------------
@@ -225,7 +226,7 @@ class HallwayLightEngine:
                 self.brain,
                 plan,
                 area="hodnik",
-                lamps=((self.light, ctx.state),),
+                lamps=((self.light, ctx.state or ""),),
                 lux=None,
                 now=self._clock(),
                 local_time=dt_util.now().time(),

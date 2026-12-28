@@ -83,8 +83,8 @@ def queue_uris(queue: dict[str, Any]) -> set[str]:
     for raw in _item_list(queue):
         if not isinstance(raw, dict):
             continue
-        media = (
-            raw.get("media_item") if isinstance(raw.get("media_item"), dict) else raw
+        media: dict[str, Any] = (
+            raw["media_item"] if isinstance(raw.get("media_item"), dict) else raw
         )
         uri = media.get("uri") or raw.get("uri")
         if uri:

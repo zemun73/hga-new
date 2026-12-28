@@ -26,7 +26,7 @@ from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.core import callback
+from homeassistant.core import EventStateChangedData, callback
 from homeassistant.helpers.event import async_call_later, async_track_state_change_event
 
 from ..types import (  # noqa: TID252
@@ -246,7 +246,7 @@ class LogicEngine:
                 setattr(self, name, None)
 
     @callback
-    def _on_event(self, event: Event) -> None:
+    def _on_event(self, event: Event[EventStateChangedData]) -> None:
         """Queue the rules that read this entity; the same event counts once."""
         eid = event.data.get("entity_id", "")
         new = event.data.get("new_state")

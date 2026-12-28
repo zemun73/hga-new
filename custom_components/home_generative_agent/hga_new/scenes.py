@@ -18,7 +18,7 @@ from __future__ import annotations
 import logging
 import time
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from .devices import dev
 from .types import (
@@ -210,7 +210,7 @@ class SceneManager:
             entity_ids=lamps,
             granted=PermissionLevel.CONTROLLED_EXECUTION,
             notes=SCENE_NOTES[lang],
-            language=lang if language in SCENE_NOTES else None,
+            language=cast("Any", lang) if language in SCENE_NOTES else None,
         )
         res = await self._agent.async_run(task)
         changed = [

@@ -31,7 +31,7 @@ from .environment.lights import AGENT as LIGHTS_AGENT
 from .types import ExecutionOutcome, ToolCall, new_task_id
 
 if TYPE_CHECKING:
-    from homeassistant.core import Event, HomeAssistant
+    from homeassistant.core import Event, EventStateChangedData, HomeAssistant
 
     from .runtime import HgaNewRuntime
 
@@ -81,7 +81,7 @@ class AwayLights:
 
     # -- the switch ------------------------------------------------------------
 
-    async def on_event(self, event: Event) -> None:
+    async def on_event(self, event: Event[EventStateChangedData]) -> None:
         """React to the away switch changing (never to a restore)."""
         new = event.data.get("new_state")
         old = event.data.get("old_state")

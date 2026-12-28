@@ -25,7 +25,7 @@ from homeassistant.const import (
     EVENT_HOMEASSISTANT_STOP,
     EVENT_STATE_CHANGED,
 )
-from homeassistant.core import CoreState, Event, callback
+from homeassistant.core import CoreState, Event, EventStateChangedData, callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import (
     async_call_later,
@@ -815,7 +815,7 @@ async def _start_away(
     await away.async_load()
     runtime.away = away
 
-    async def on_change(event: Event) -> None:
+    async def on_change(event: Event[EventStateChangedData]) -> None:
         await away.on_event(event)
 
     entry.async_on_unload(
@@ -959,7 +959,7 @@ async def _start_insight(
     runtime.insight = insight
 
     @callback
-    def _changed(event: Event) -> None:
+    def _changed(event: Event[EventStateChangedData]) -> None:
         old, new = event.data.get("old_state"), event.data.get("new_state")
         ctx = getattr(new, "context", None)
         insight.on_light(
@@ -1008,7 +1008,7 @@ def _start_feedback(
     runtime.audit.listeners.append(watcher.on_audit)
 
     @callback
-    def _changed(event: Event) -> None:
+    def _changed(event: Event[EventStateChangedData]) -> None:
         old, new = event.data.get("old_state"), event.data.get("new_state")
         if watcher.on_state(
             event.data.get("entity_id", ""),
@@ -1798,14 +1798,15 @@ async def _self_tests(runtime: HgaNewRuntime) -> None:
 
 async def _daily_backup(runtime: HgaNewRuntime) -> None:
     """Once a day, write a copy of the memory (a new file, nothing is removed)."""
-    if getattr(runtime, "backup", None) is None:
+    backup = getattr(runtime, "backup", None)
+    if backup is None:
         return
     day = utcnow().date().isoformat()
     if runtime.backup_day == day:
         return
     runtime.backup_day = day
     try:
-        result = await runtime.backup()
+        result = await backup()
     except OSError:
         LOGGER.exception("Memory backup failed")
         runtime.audit.record("memory_backup_failed")

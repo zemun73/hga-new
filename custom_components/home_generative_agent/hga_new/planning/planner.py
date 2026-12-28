@@ -79,7 +79,7 @@ class Planner:
         self._owns = owns
         self._clock = clock
         self.proposals: dict[str, PlanProposal] = {}
-        self.listeners: list[Callable[[PlanProposal], None]] = []
+        self.listeners: list[Callable[[PlanProposal], object]] = []
         self.stats = {"proposed": 0, "retired": 0}  # since restart
 
     # -- helpers -----------------------------------------------------------

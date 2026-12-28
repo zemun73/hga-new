@@ -2743,7 +2743,7 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
             else:
                 from .hga_new.chat import voice_history  # noqa: PLC0415
 
-                text = await voice_history(rt, heard)
+                text = await voice_history(cast("Any", rt), heard)
                 if text is None:
                     return None
         else:
@@ -2755,7 +2755,7 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
             except Exception:
                 _LOGGER.exception("HGA NEW music turn failed; falling back to the LLM")
                 return None
-        rt.notify()
+        cast("Any", rt).notify()
         intent_response.async_set_speech(text)
         return conversation.ConversationResult(
             response=intent_response,

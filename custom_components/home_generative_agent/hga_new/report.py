@@ -288,6 +288,7 @@ def compose(f: Facts, listed: int = _MAX_LISTED) -> str:  # noqa: PLR0912
 
 def compose_fit(f: Facts, limit: int = MAX_CHARS) -> str:
     """Write the message, listing fewer details until it fits the Gateway's limit."""
+    text = ""
     for listed in range(_MAX_LISTED, -1, -1):
         text = compose(f, listed)
         if len(text) <= limit:

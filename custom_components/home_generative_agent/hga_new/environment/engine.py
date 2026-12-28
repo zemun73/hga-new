@@ -32,9 +32,9 @@ import math
 import time
 from dataclasses import dataclass, field
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
-from homeassistant.core import callback
+from homeassistant.core import EventStateChangedData, callback
 from homeassistant.helpers.event import (
     async_track_state_change_event,
     async_track_time_interval,
@@ -269,7 +269,7 @@ class EnvironmentEngine:
         if self.entities.pm25:
 
             @callback
-            def _changed(_: Event) -> None:
+            def _changed(_: Event[EventStateChangedData]) -> None:
                 self._hass.async_create_task(self.async_evaluate())
 
             self._unsubs.append(
@@ -284,7 +284,7 @@ class EnvironmentEngine:
             self._unsubs.pop()()
 
     @callback
-    def _touched(self, event: Event) -> None:
+    def _touched(self, event: Event[EventStateChangedData]) -> None:
         """Note when the user (not this engine, not the device) changed a device."""
         eid = event.data.get("entity_id", "")
         old, new = event.data.get("old_state"), event.data.get("new_state")
@@ -1273,7 +1273,7 @@ class EnvironmentEngine:
                     "fan",
                     "set_percentage",
                     [purifier],
-                    {"percentage": self._device_pct(d.purifier_target)},
+                    {"percentage": self._device_pct(cast("int", d.purifier_target))},
                     task_id=task,
                     reason=reason,
                 )

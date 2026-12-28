@@ -229,7 +229,7 @@ class AirBrain:
         self._last_pm, self._last_hum = f.pm25, f.humidity
         routed, err = await ask_json(self._router, self.messages(f, now), self._timeout)
         plan = parse_plan(routed.result.text, f) if routed is not None else None
-        if plan is None:
+        if routed is None or plan is None:
             self._next_at = now + RETRY_S
             _LOGGER.warning("Air brain: the model did not answer (%s)", err)
             self.last = {"ok": False, "at": time.time(), "error": err}

@@ -28,7 +28,8 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.core import EVENT_STATE_CHANGED, callback
+from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.core import EventStateChangedData, callback
 from homeassistant.helpers import sun as sun_helper
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
@@ -294,7 +295,7 @@ class PictureLightEngine:
     # -- manual changes ----------------------------------------------------
 
     @callback
-    def _changed(self, event: Event) -> None:
+    def _changed(self, event: Event[EventStateChangedData]) -> None:
         new = event.data.get("new_state")
         old = event.data.get("old_state")
         if new is None or old is None:
@@ -376,7 +377,7 @@ class PictureLightEngine:
                 self.brain,
                 plan,
                 area="svetlo slike",
-                lamps=((self.light, ctx.state),),
+                lamps=((self.light, ctx.state or ""),),
                 lux=lux,
                 now=self._clock(),
                 local_time=dt_util.now().time(),

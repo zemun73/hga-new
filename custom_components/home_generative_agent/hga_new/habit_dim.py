@@ -18,7 +18,8 @@ from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.core import EVENT_STATE_CHANGED, callback
+from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.core import EventStateChangedData, callback
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
@@ -166,7 +167,7 @@ class EveningDim:
         return None if raw is None else max(1, min(100, round(float(raw) / 2.55)))
 
     @callback
-    def _lamp_changed(self, event: Event) -> None:
+    def _lamp_changed(self, event: Event[EventStateChangedData]) -> None:
         eid = event.data.get("entity_id", "")
         old, new = event.data.get("old_state"), event.data.get("new_state")
         now = self._wall()

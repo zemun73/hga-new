@@ -14,9 +14,11 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.components.automation import DATA_COMPONENT, automations_with_entity
+from homeassistant.components.automation import automations_with_entity
+from homeassistant.components.automation.const import DATA_COMPONENT
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
@@ -124,7 +126,7 @@ def automations_for(
         entity = component.get_entity(aid) if component is not None else None
         raw = getattr(entity, "raw_config", None) or {}
         last = st.attributes.get("last_triggered") if st else None
-        last_ts = last.timestamp() if hasattr(last, "timestamp") else None
+        last_ts = last.timestamp() if isinstance(last, datetime) else None
         infos.append(
             AutomationInfo(
                 entity_id=aid,

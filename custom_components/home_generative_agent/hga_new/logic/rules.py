@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import statistics
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from .readings import Reading, read
 
@@ -92,7 +92,11 @@ class Facts:
     def state(self, name: str) -> str | bool | None:
         """Return a usable state fact, else None."""
         f = self._items[name]
-        return f.value if f.usable and not isinstance(f.value, float) else None
+        return (
+            cast("str | bool", f.value)
+            if f.usable and not isinstance(f.value, float)
+            else None
+        )
 
     def items(self) -> dict[str, Fact]:
         """Return all facts."""

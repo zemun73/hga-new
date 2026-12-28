@@ -326,7 +326,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
         decision = await rt.environment.async_evaluate(act=call.data["act"])
         return decision.as_dict()
 
-    async def rules(call: ServiceCall) -> ServiceResponse:
+    async def rules(call: ServiceCall) -> dict[str, Any]:
         rt = runtime()
         changes = call.data.get("set") or {}
         reset = bool(call.data.get("reset"))
@@ -369,7 +369,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
             "source": RULES_SOURCE,
         }
 
-    async def memory_service(call: ServiceCall) -> ServiceResponse:  # noqa: PLR0911, PLR0912
+    async def memory_service(call: ServiceCall) -> dict[str, Any]:  # noqa: PLR0911, PLR0912
         rt = runtime()
         action = call.data["action"]
         if action == "recall":
@@ -471,7 +471,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
             raise HomeAssistantError(msg)
         return rt.music_monitor.status()
 
-    async def music_search(call: ServiceCall) -> ServiceResponse:
+    async def music_search(call: ServiceCall) -> dict[str, Any]:
         rt = runtime()
         if rt.music_adapter is None:
             msg = "The music assistant is not running."
@@ -563,7 +563,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
             "sends_nothing": True,
         }
 
-    async def refs_service(_: ServiceCall) -> ServiceResponse:
+    async def refs_service(_: ServiceCall) -> dict[str, Any]:
         found = broken_refs.scan(hass)
         return {"broken": len(found), "items": found, "reads_only": True}
 
@@ -582,7 +582,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
             return {"ended": rt.night.end(f"ended by {who}"), **rt.night.status()}
         return rt.night.status()
 
-    async def tv_app_service(call: ServiceCall) -> ServiceResponse:
+    async def tv_app_service(call: ServiceCall) -> dict[str, Any]:
         await _require_admin(hass, call, SERVICE_TV_APP)
         session = async_get_clientsession(hass)
         host = call.data["host"]
@@ -594,7 +594,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
         ]
         return {"answers": answers}
 
-    async def mcp_service(call: ServiceCall) -> ServiceResponse:
+    async def mcp_service(call: ServiceCall) -> dict[str, Any]:
         rt = runtime()
         if rt.mcp is None:
             msg = "The MCP manager is not running."
@@ -614,7 +614,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
             raise HomeAssistantError(str(err)) from err
         return {"servers": servers, **rt.mcp.status()}
 
-    async def tasks_service(call: ServiceCall) -> ServiceResponse:  # noqa: PLR0911, PLR0912
+    async def tasks_service(call: ServiceCall) -> dict[str, Any]:  # noqa: PLR0911, PLR0912
         rt = runtime()
         eng = rt.tasks
         if eng is None:
@@ -674,7 +674,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
             return {"removed": eng.unschedule(call.data.get("name", ""))}
         return {"resolved": eng.incidents.resolve(call.data.get("key", ""))}
 
-    async def health_service(call: ServiceCall) -> ServiceResponse:
+    async def health_service(call: ServiceCall) -> dict[str, Any]:
         rt = runtime()
         sup = rt.health
         if sup is None:
@@ -726,7 +726,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
         )
         return sh.summary()
 
-    async def logic_service(call: ServiceCall) -> ServiceResponse:
+    async def logic_service(call: ServiceCall) -> dict[str, Any]:
         rt = runtime()
         eng = rt.logic
         if eng is None:
@@ -761,7 +761,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
         rt.audit.record("logic_mode", mode=eng.mode, by=who)
         return eng.status()
 
-    async def opencode_models(_: ServiceCall) -> ServiceResponse:
+    async def opencode_models(_: ServiceCall) -> dict[str, Any]:
         rt = runtime()
         try:
             models = await rt.client.list_models()
@@ -1040,7 +1040,7 @@ def _register_services(  # noqa: PLR0915, C901 - one handler per service
         SupportsResponse.ONLY,
     )
 
-    async def opencode_probe(call: ServiceCall) -> ServiceResponse:
+    async def opencode_probe(call: ServiceCall) -> dict[str, Any]:
         rt = runtime()
         models = list(call.data.get("models") or [])
         if not models:

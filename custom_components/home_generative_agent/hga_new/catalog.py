@@ -142,7 +142,7 @@ def words(text: str) -> list[str]:
     """
     out: list[str] = []
     for word in _WORD.findall(fold(text)):
-        out.extend(_NUMBER_WORDS.get(part, part) for part in _PART.findall(word))
+        out.extend(_NUMBER_WORDS.get(part) or part for part in _PART.findall(word))
     return out
 
 

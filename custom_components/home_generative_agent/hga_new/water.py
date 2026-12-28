@@ -17,7 +17,7 @@ import logging
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.core import Event, callback
+from homeassistant.core import Event, EventStateChangedData, callback
 from homeassistant.helpers.event import (
     async_call_later,
     async_track_state_change_event,
@@ -125,7 +125,7 @@ class WaterWatch:
             self._clear = None
 
     @callback
-    def _changed(self, event: Event) -> None:
+    def _changed(self, event: Event[EventStateChangedData]) -> None:
         eid = str(event.data.get("entity_id", ""))
         old, new = event.data.get("old_state"), event.data.get("new_state")
         if new is None or new.state in _BAD:

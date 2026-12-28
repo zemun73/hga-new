@@ -547,7 +547,7 @@ class MemoryStore:
 
     def counts(self) -> dict[str, int]:
         """Return how many memories of each kind there are."""
-        out = dict.fromkeys(KINDS, 0)
+        out: dict[str, int] = {str(kind): 0 for kind in KINDS}
         for item in self._items.values():
             out[item.kind] += 1
         return out

@@ -22,7 +22,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.core import Event, callback
+from homeassistant.core import Event, EventStateChangedData, callback
 from homeassistant.helpers.event import async_track_state_change_event
 
 from ..devices import dev  # noqa: TID252
@@ -101,7 +101,7 @@ class PlaybackOrchestrator:
         self.streamer: tuple[str, ...] = STREAMER_PLAYERS
         # Called with the players about to be changed by us, so the monitor
         # does not read our own pause / next / new song as the user's skip.
-        self.on_command: Callable[[list[str]], None] | None = None
+        self.on_command: Callable[[list[str]], object] | None = None
 
     # -- players -----------------------------------------------------------
 
@@ -223,7 +223,7 @@ class PlaybackOrchestrator:
         reached = asyncio.Event()
 
         @callback
-        def _changed(event: Event) -> None:
+        def _changed(event: Event[EventStateChangedData]) -> None:
             new = event.data.get("new_state")
             if new is not None and new.state in want:
                 reached.set()

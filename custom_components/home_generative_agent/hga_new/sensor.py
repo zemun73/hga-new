@@ -1,5 +1,6 @@
 """The HGA NEW status sensor (first piece of the Control Center)."""
 
+# pyright: reportIncompatibleVariableOverride=false
 from __future__ import annotations
 
 from datetime import timedelta

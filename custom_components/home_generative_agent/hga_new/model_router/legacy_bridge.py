@@ -14,7 +14,7 @@ calls of the old chain still go through their own guards and the Gateway.
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from homeassistant.exceptions import HomeAssistantError
 from langchain_core.messages import AIMessage
@@ -72,8 +72,14 @@ def _one_message(item: Any) -> dict[str, str] | None:
     if kind is None:
         return None
     if kind == "tool":
-        return {"role": "user", "content": f"[tool result] {_text(item.content)}"}
-    return {"role": _ROLES.get(str(kind), "user"), "content": _text(item.content)}
+        return {
+            "role": "user",
+            "content": f"[tool result] {_text(cast('Any', item).content)}",
+        }
+    return {
+        "role": _ROLES.get(str(kind), "user"),
+        "content": _text(cast("Any", item).content),
+    }
 
 
 def to_router_messages(input_data: Any) -> list[dict[str, str]]:

@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import voluptuous as vol
 from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
@@ -71,7 +71,7 @@ def _merge(
     """Blocking: write changed scripts/automations. Returns (scripts, autos)."""
     text = source.read_text(encoding="utf-8").replace("__MA_ENTRY__", ma_id)
     text = replace_in(text.replace("__NOTIFY__", notify))
-    data = yaml_util.parse_yaml(text)
+    data = cast("dict[str, Any]", yaml_util.parse_yaml(text))
 
     spath = Path(hass.config.path("scripts.yaml"))
     scripts = yaml_util.load_yaml(str(spath)) if spath.exists() else {}
@@ -98,5 +98,5 @@ def _merge(
             autos[i] = cfg
             a_changed = True
     if a_changed:
-        yaml_util.save_yaml(str(apath), autos)
+        yaml_util.save_yaml(str(apath), cast("Any", autos))
     return s_changed, a_changed

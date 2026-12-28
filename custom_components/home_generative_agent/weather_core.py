@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import re
 from datetime import datetime, timedelta, tzinfo
-from typing import Any
+from typing import Any, cast
 
 FEED_URL = "https://feeds.meteoalarm.org/api/v1/warnings/feeds-serbia"
 DEFAULT_REGIONS: dict[str, str] = {"RS003": "Beograd"}
@@ -316,7 +316,9 @@ def evaluate(  # noqa: PLR0912, PLR0913
     for lineage, snap in mem["lineages"].items():
         if snap.get("status") != "open" or lineage in current:
             continue
-        expires = parse_time(snap.get("expires"), now.tzinfo or now.astimezone().tzinfo)
+        expires = parse_time(
+            snap.get("expires"), cast("tzinfo", now.tzinfo or now.astimezone().tzinfo)
+        )
         if snap["identifier"] in parsed["cancelled"]:
             kind = "cancelled"
         elif expires is not None and expires <= now:
@@ -332,7 +334,7 @@ def evaluate(  # noqa: PLR0912, PLR0913
             "level": snap.get("level"),
             "type_id": None,
             "phase": snap.get("phase"),
-            "onset": parse_time(snap.get("onset"), now.tzinfo),
+            "onset": parse_time(snap.get("onset"), cast("tzinfo", now.tzinfo)),
             "expires": expires,
         }
         events.append(_event(kind, region, name, stub, baseline=baseline))
@@ -342,7 +344,7 @@ def evaluate(  # noqa: PLR0912, PLR0913
         k
         for k, v in mem["lineages"].items()
         if v.get("status") == "closed"
-        and (c := parse_time(v.get("closed_at"), now.tzinfo))
+        and (c := parse_time(v.get("closed_at"), cast("tzinfo", now.tzinfo)))
         and now - c > KEEP_CLOSED
     ]:
         del mem["lineages"][lineage]

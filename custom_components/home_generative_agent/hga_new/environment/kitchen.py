@@ -39,7 +39,8 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.core import EVENT_STATE_CHANGED, callback
+from homeassistant.const import EVENT_STATE_CHANGED
+from homeassistant.core import EventStateChangedData, callback
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
@@ -588,7 +589,7 @@ class KitchenLightEngine:
     # -- manual changes ------------------------------------------------------
 
     @callback
-    def _changed(self, event: Event) -> None:  # noqa: PLR0912
+    def _changed(self, event: Event[EventStateChangedData]) -> None:  # noqa: PLR0912
         """Presence timing, and record a change nobody here asked for."""
         eid = event.data.get("entity_id", "")
         new = event.data.get("new_state")

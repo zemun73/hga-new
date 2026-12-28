@@ -29,7 +29,7 @@ import asyncio
 import contextlib
 import re
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import aiohttp
 
@@ -141,7 +141,8 @@ class OpenCodeClient:
                     "status": item.get("status"),
                     "enabled": item.get("enabled"),
                     "free": not any(
-                        isinstance(v, (int, float)) and v > 0 for v in cost.values()
+                        isinstance(v, (int, float)) and v > 0
+                        for v in cast("dict[str, Any]", cost).values()
                     ),
                 }
             )
@@ -247,7 +248,9 @@ class OpenCodeClient:
             for c in content
             if isinstance(c, dict) and c.get("type") == "text"
         )
-        tokens = msg.get("tokens") if isinstance(msg.get("tokens"), dict) else {}
+        tokens: dict[str, Any] = (
+            msg["tokens"] if isinstance(msg.get("tokens"), dict) else {}
+        )
         return ChatResult(
             text=text,
             model=model if "/" in model else f"{PROVIDER}/{model}",

@@ -25,7 +25,7 @@ import json
 import logging
 import re
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from homeassistant.util import dt as dt_util
 
@@ -342,7 +342,7 @@ class Assistant:
         data = p.get("data") if isinstance(p.get("data"), dict) else {}
         data = {
             k: v
-            for k, v in data.items()
+            for k, v in cast("dict[str, Any]", data).items()
             if k in DATA_KEYS and isinstance(v, int | float)
         }
         gw = getattr(self._rt, "gateway", None)

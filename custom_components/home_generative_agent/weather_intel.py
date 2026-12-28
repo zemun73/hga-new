@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import logging
 from datetime import timedelta
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import aiohttp
 import voluptuous as vol
@@ -27,6 +27,8 @@ from . import weather_core as core
 from .const import DOMAIN
 
 if TYPE_CHECKING:
+    from datetime import tzinfo
+
     from homeassistant.config_entries import ConfigEntry
 
 LOGGER = logging.getLogger(__name__)
@@ -78,7 +80,7 @@ class WeatherIntel:
     async def async_refresh(self) -> dict[str, Any]:
         """Fetch, evaluate and publish. Never clears state on a failure."""
         now = dt_util.now()
-        tz = now.tzinfo
+        tz = cast("tzinfo", now.tzinfo)
         try:
             data = await self._fetch()
             results = {code: core.parse_feed(data, code, tz) for code in self.regions}
@@ -145,7 +147,11 @@ class WeatherIntel:
             "last_update": now.isoformat(),
             "attribution": "MeteoAlarm / RHMZ Srbije",
         }
-        state = core.LEVEL_NAMES.get(top["level"]) if top else "nema upozorenja"
+        state = (
+            cast("str", core.LEVEL_NAMES.get(top["level"]))
+            if top
+            else "nema upozorenja"
+        )
         self.hass.states.async_set(region_entity(code), state, attrs)
 
     def _publish_error(self, now: Any, error: str) -> None:
@@ -164,7 +170,9 @@ class WeatherIntel:
         )
         for code, name in self.regions.items():
             old = self.hass.states.get(region_entity(code))
-            attrs = dict(old.attributes) if old else {"region": name, "emma_id": code}
+            attrs: dict[str, Any] = (
+                dict(old.attributes) if old else {"region": name, "emma_id": code}
+            )
             attrs.update(
                 source_ok=False,
                 level=None,
@@ -179,7 +187,7 @@ def _simulate(call: ServiceCall) -> dict[str, Any]:
     now = (
         dt_util.parse_datetime(call.data["now"]) if call.data.get("now") else None
     ) or dt_util.now()
-    tz = now.tzinfo
+    tz = cast("tzinfo", now.tzinfo)
     code = call.data.get("emma_id", "RS003")
     name = call.data.get("region_name", "Beograd")
     parsed = core.parse_feed(call.data["feed"], code, tz)
