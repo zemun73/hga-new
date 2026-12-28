@@ -51,8 +51,8 @@ LEGACY = {
     "notify/actions.py:_outcome_for_handoff:async_call": 1,
     # phase 4 - notifications and persistent notifications
     "proposal_services.py:_promote_discovery_candidate:async_call": 1,
-    "__init__.py:_handle_sentinel_reset_baseline:async_call": 1,
-    "__init__.py:_handle_sentinel_reset_auth_inventory:async_call": 1,
+    "entry_services.py:_handle_sentinel_reset_baseline:async_call": 1,
+    "entry_services.py:_handle_sentinel_reset_auth_inventory:async_call": 1,
     "__init__.py:_async_notify_model_fallback:async_call": 2,
     "agent/tools.py:_post_network_audit_report:async_call": 1,
     "core/video_analyzer.py:_send_notification:async_call": 1,

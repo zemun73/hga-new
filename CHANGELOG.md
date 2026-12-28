@@ -14,6 +14,8 @@ their own. See [RELEASING.md](RELEASING.md).
   file nothing changes. `install_packs` applies the same replacements.
 - Internal: the service handlers and migrations moved out of `__init__.py` and
   `hga_new/runtime.py` into their own modules. No behaviour change.
+- Internal: the entry's service handlers left `async_setup_entry`; type errors
+  in the integration are down to zero and CI checks them.
 
 ### HGA NEW .227
 

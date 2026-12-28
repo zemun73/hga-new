@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 import yaml
 
-import custom_components.home_generative_agent as hga_component
+from custom_components.home_generative_agent import entry_services
 from custom_components.home_generative_agent.agent.tools import audit_home_security
 from custom_components.home_generative_agent.const import (
     CONF_SENTINEL_NETWORK_AUDIT_SHARE_DETAILS,
@@ -658,11 +658,11 @@ def test_prompt_instruction_names_the_tool_and_forbids_false_passes() -> None:
 
 
 def test_run_network_audit_service_is_registered_with_a_response() -> None:
-    src = inspect.getsource(cast("Any", hga_component).async_setup_entry)
+    src = inspect.getsource(entry_services.register_entry_services)
     assert "SERVICE_RUN_NETWORK_AUDIT," in src
     # A missing Sentinel returns the same report shape, not a bare status.
     assert 'empty_network_audit_report(\n                    "unavailable",' in src
-    assert cast("Any", hga_component).SERVICE_RUN_NETWORK_AUDIT == "run_network_audit"
+    assert entry_services.SERVICE_RUN_NETWORK_AUDIT == "run_network_audit"
     services = yaml.safe_load((_COMPONENT_DIR / "services.yaml").read_text())
     assert "run_network_audit" in services
     assert services["run_network_audit"]["fields"] == {}

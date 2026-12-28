@@ -40,6 +40,7 @@ from psycopg_pool import PoolClosed, PoolTimeout
 from pytest_homeassistant.common import MockConfigEntry, MockUser
 
 import custom_components.home_generative_agent as hga_component
+from custom_components.home_generative_agent import entry_services
 from custom_components.home_generative_agent.const import (
     CONF_DB_NAME,
     DOMAIN,
@@ -1084,7 +1085,7 @@ async def test_enroll_person_service_refuses_before_reading_any_media(
         msg = "media was read before the gallery check"
         raise AssertionError(msg)
 
-    monkeypatch.setattr(hga_component, "_read_enroll_image_bytes", _must_not_read)
+    monkeypatch.setattr(entry_services, "_read_enroll_image_bytes", _must_not_read)
 
     with pytest.raises(HomeAssistantError, match="configured database"):
         await hass.services.async_call(
@@ -1119,7 +1120,7 @@ async def test_enroll_person_service_is_admin_only(
         msg = "media was read before the admin check"
         raise AssertionError(msg)
 
-    monkeypatch.setattr(hga_component, "_read_enroll_image_bytes", _must_not_read)
+    monkeypatch.setattr(entry_services, "_read_enroll_image_bytes", _must_not_read)
     assert not hass_read_only_user.is_admin
     user_id = hass_read_only_user.id if caller == "non_admin" else "no-such-user"
 
@@ -1176,7 +1177,7 @@ async def _enroll_with(
     async def _bytes(*_args: Any, **_kwargs: Any) -> bytes:
         return b"img"
 
-    monkeypatch.setattr(hga_component, "_read_enroll_image_bytes", _bytes)
+    monkeypatch.setattr(entry_services, "_read_enroll_image_bytes", _bytes)
     await hass.services.async_call(
         DOMAIN,
         "enroll_person",
