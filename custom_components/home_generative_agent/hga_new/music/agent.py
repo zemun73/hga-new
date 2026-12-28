@@ -14,6 +14,7 @@ sobu" answers it. Replies are short and in the language of the request.
 from __future__ import annotations
 
 import logging
+import random
 import re
 import time
 from dataclasses import dataclass, field
@@ -39,10 +40,10 @@ LOGGER = logging.getLogger(__name__)
 
 _T: dict[str, dict[str, str]] = {
     "sr": {
-        "playing": "Puštam {what} na {player}.",
+        "playing": "Puštam {what}.",
+        "playing_on": "Puštam {what} na {player}.",
+        "favorites": "Puštam tvoje omiljene, prva je {what}.",
         "queued": "Dodato u red na {player}: {what}.",
-        "album_rest": "Ostatak albuma AI slaže sa izvora najboljeg zvuka.",
-        "theme_rest": "Dok ova svira, AI slaže ostatak reda po tvom zahtevu.",
         "theme_ai": (
             "Tačno to nisam našao, pa AI bira pesme po tvom zahtevu i uskoro počinje."
         ),
@@ -87,7 +88,9 @@ _T: dict[str, dict[str, str]] = {
         "why": " ({why})",
     },
     "en": {
-        "playing": "Playing {what} on {player}.",
+        "playing": "Playing {what}.",
+        "playing_on": "Playing {what} on {player}.",
+        "favorites": "Playing your favourites, first {what}.",
         "queued": "Added to the queue on {player}: {what}.",
         "album_rest": "The model lines up the rest of the album, best sound first.",
         "theme_rest": "While this plays, the model lines up the rest of the queue.",
@@ -250,6 +253,7 @@ def tv_sound_request(folded: str) -> bool:
     )
 
 
+FAVORITES = 25  # songs in one go for "pusti ono što volim"
 THEME_TRACKS = (
     1  # one song from our search; the model has its whole length to line up the rest
 )
@@ -955,6 +959,10 @@ class MusicAgent:
             return await self._play_item(
                 intent, cur, tgt.player, enqueue=intent.enqueue
             )
+        if intent.own_favorites and not (intent.source or intent.enqueue):
+            favorites = await self._play_favorites(intent, tgt.player)
+            if favorites is not None:
+                return favorites
         plan = build_plan(intent, self.session)
         await self._ai_extend(plan, intent)
         if plan.needs_context:
@@ -1026,7 +1034,8 @@ class MusicAgent:
         ):
             # "pusti neku muziku": this song starts now, the model lines up the
             # rest of the queue while it plays.
-            self.queue_filler(tgt.player, "")
+            fill, player = self.queue_filler, tgt.player
+            self._pb.when_playing(lambda: fill(player, ""))
         return reply
 
     async def _album_first(self, album: MusicItem) -> MusicItem | None:
@@ -1065,9 +1074,9 @@ class MusicAgent:
         reply = await self._play_item(intent, first, player)
         if not reply.ok:
             return reply
-        self.album_filler(player, album, first.uri)
-        extra = self._t(intent.language, "album_rest")
-        return self._reply(intent, f"{reply.text} {extra}", **reply.data)
+        fill = self.album_filler
+        self._pb.when_playing(lambda: fill(player, album, first.uri))
+        return reply
 
     async def _theme_tracks(self, intent: MusicIntent) -> list[MusicItem]:
         """Search songs for the words of a free-text wish."""
@@ -1093,9 +1102,33 @@ class MusicAgent:
                 break
             self.session.recommended.append(item.uri)
         theme = intent.query or intent.artist or intent.text
-        self.queue_filler(player, theme)
-        extra = self._t(intent.language, "theme_rest")
-        return self._reply(intent, f"{reply.text} {extra}", **reply.data)
+        fill = self.queue_filler
+        self._pb.when_playing(lambda: fill(player, theme))
+        return reply
+
+    async def _play_favorites(
+        self, intent: MusicIntent, player: PlayerInfo
+    ) -> MusicReply | None:
+        """Play songs marked as favourites, mixed; None when there are none."""
+        found = await self._search.run(
+            SearchPlan(
+                queries=[
+                    Query(
+                        types=["track"], library_only=True, favorite=True, random=True
+                    )
+                ]
+            )
+        )
+        tracks = [i for i in found.items if i.media_type == "track"]
+        if not tracks:
+            return None
+        random.shuffle(tracks)  # the search ranks them: always the same first song
+        first, rest = tracks[0], tracks[1:FAVORITES]
+        reply = await self._play_item(intent, first, player, more=rest)
+        if not reply.ok:
+            return reply
+        reply.text = self._t(intent.language, "favorites", what=first.label())
+        return reply
 
     def _last_from_memory(self) -> MusicItem | None:
         for m in self._mem._m.recall_quiet("", tags=["music", "play"], limit=1):  # noqa: SLF001
@@ -1119,6 +1152,7 @@ class MusicAgent:
         radio: bool = False,
         why: str = "",
         offer: bool = False,
+        more: list[MusicItem] | None = None,
     ) -> MusicReply:
         lang = intent.language
         if player is None:
@@ -1133,8 +1167,11 @@ class MusicAgent:
         if intent.energy is None and intent.mood is None:
             pass
         self.stage = "puštanje"
-        res = await self._pb.play(
-            item, player, enqueue=enqueue or intent.enqueue, radio=radio
+        how = enqueue or intent.enqueue
+        res = await (
+            self._pb.play(item, player, enqueue=how, radio=radio)
+            if how
+            else self._pb.play_quick(item, player, radio=radio, more=more)
         )
         if not res.ok:
             return self._reply(
@@ -1147,8 +1184,11 @@ class MusicAgent:
                 intent, self._t(lang, "queued", player=player.name, what=item.label())
             )
         self.session.played(item, player.entity_id)
-        self._mem.record_play(item, player.entity_id)
-        text = self._t(lang, "playing", what=item.label(), player=player.name)
+        eid = player.entity_id
+        self._pb.when_playing(lambda: self._mem.record_play(item, eid))
+        usual = eid == self._pb.default_player and not intent.player
+        key = "playing" if usual else "playing_on"
+        text = self._t(lang, key, what=item.label(), player=player.name)
         if why:
             text += self._t(lang, "why", why=why)
         if offer and self.session.offered:

@@ -40,7 +40,10 @@ async def _handle_ma_api(hass: HomeAssistant, call: ServiceCall) -> dict[str, An
     if entry is None:
         msg = "Music Assistant integration is not loaded"
         raise HomeAssistantError(msg)
-    args = call.data.get("args") or {}
+    args = dict(call.data.get("args") or {})
+    # A template turns the id "123" into a number; Music Assistant wants text.
+    if isinstance(args.get("item_id"), int):
+        args["item_id"] = str(args["item_id"])
     result = await entry.runtime_data.mass.send_command(call.data["command"], **args)
     return {"content": result}
 

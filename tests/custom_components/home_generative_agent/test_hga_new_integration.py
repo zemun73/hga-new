@@ -729,6 +729,8 @@ async def test_brain_service_routes_and_lists_agents(
         "tv_scene",
         "tv_app",
         "music",
+        "air_why",
+        "weather",
         "environment",
         "light_command",
         "arrival",

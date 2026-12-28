@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 from typing import Any
 
@@ -1483,7 +1484,7 @@ async def test_a_free_text_theme_plays_one_and_the_model_lines_up_the_rest(
     r = await agent.handle("pusti audiofilsku muziku na cambridge-u")
     assert r.ok, r.text
     assert len(ma.played()) == 1  # one song; the model fills the queue meanwhile
-    assert "AI" in r.text
+    assert "AI" not in r.text  # a short answer; the queue is no news
     assert asked
     assert "audiofilsku" in asked[0][1]
 
@@ -1747,3 +1748,66 @@ def test_a_bare_surprise_is_a_plex_library_mix() -> None:
     plan = build_plan(parse("iznenadi me"), None)
     assert all(q.library_only for q in plan.queries)
     assert any(q.random for q in plan.queries)
+
+
+# quick answers ----------------------------------------------------------------
+
+
+def _sleepy(hass, ma, seconds: float, state: str = "playing") -> None:
+    """Make the player take ``seconds`` before it plays."""
+
+    async def play_media(call: ServiceCall) -> None:
+        ma.calls.append(call)
+        await asyncio.sleep(seconds)
+        for eid in call.data["entity_id"]:
+            ma.set_player(eid, state)
+
+    hass.services.async_register("music_assistant", "play_media", play_media)
+
+
+async def test_a_sleeping_player_does_not_hold_the_answer(hass, ma) -> None:
+    _sleepy(hass, ma, 0.3)
+    agent, taste, *_ = build(hass)
+    agent._pb.quick_wait = 0.05
+    plays: list[str] = []
+    taste.record_play = lambda item, _p: plays.append(item.name)
+    filled: list[str] = []
+    agent.album_filler = lambda *_a: filled.append("album")
+    late: list[str] = []
+    agent._pb.on_late_failure = lambda item, _r: late.append(item.name)
+    r = await agent.handle("pusti sultans of swing na cambridge-u")
+    assert r.ok
+    assert agent._pb.starting is not None
+    assert not agent._pb.starting.done()
+    assert plays == []  # not counted as heard before it plays
+    await agent._pb.starting
+    await hass.async_block_till_done()
+    assert plays == ["Sultans Of Swing"]
+    assert late == []
+
+
+async def test_a_start_that_fails_late_is_told(hass, ma) -> None:
+    _sleepy(hass, ma, 0.2, state="idle")
+    agent, taste, *_ = build(hass)
+    agent._pb.quick_wait = 0.05
+    plays: list[str] = []
+    taste.record_play = lambda item, _p: plays.append(item.name)
+    late: list[str] = []
+    agent._pb.on_late_failure = lambda item, _r: late.append(item.name)
+    assert (await agent.handle("pusti sultans of swing na cambridge-u")).ok
+    await asyncio.wait({agent._pb.starting})
+    await hass.async_block_till_done()
+    assert late == ["Sultans Of Swing"]
+    assert plays == []
+
+
+async def test_what_i_love_plays_the_favourites_in_one_call(hass, ma) -> None:
+    ma.library_data["track"] = [
+        trk(f"Song {n}", "Band", n=n) | {"favorite": True} for n in range(60, 70)
+    ]
+    agent, *_ = build(hass)
+    r = await agent.handle("Pusti muziku koju volim.")
+    assert r.ok, r.text
+    assert "omiljene" in r.text
+    assert len(ma.played()) == 1
+    assert len(ma.played()[0].data["media_id"]) == 10

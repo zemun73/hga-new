@@ -47,6 +47,8 @@ if TYPE_CHECKING:
 LOGGER = logging.getLogger(__name__)
 AGENT = AgentIdentity("music", PermissionLevel.CONTROLLED_EXECUTION)
 VERIFY_WAIT = 12.0
+# A sleeping streamer needs about ten seconds to start: answer after this long.
+QUICK_WAIT = 1.2
 DEFAULT_PLAYER = dev("media_player.cambrige_strimer")  # the Cambridge streamer
 # One physical streamer that Home Assistant shows as three players. "Ugasi
 # strimer" has to reach all of them, so pause, resume and stop go to every
@@ -102,6 +104,10 @@ class PlaybackOrchestrator:
         # Called with the players about to be changed by us, so the monitor
         # does not read our own pause / next / new song as the user's skip.
         self.on_command: Callable[[list[str]], object] | None = None
+        self.quick_wait = QUICK_WAIT
+        # The start still under way, and who hears that it failed after all.
+        self.starting: asyncio.Task[PlayResult] | None = None
+        self.on_late_failure: Callable[[MusicItem, PlayResult], object] | None = None
 
     # -- players -----------------------------------------------------------
 
@@ -251,7 +257,7 @@ class PlaybackOrchestrator:
 
     # -- actions -----------------------------------------------------------
 
-    async def play(
+    async def play(  # noqa: PLR0913
         self,
         item: MusicItem,
         player: PlayerInfo,
@@ -259,9 +265,16 @@ class PlaybackOrchestrator:
         enqueue: str | None = None,
         radio: bool = False,
         shuffle: bool = False,
+        more: list[MusicItem] | None = None,
     ) -> PlayResult:
-        """Start (or enqueue) ``item`` on ``player`` and check that it plays."""
+        """
+        Start (or enqueue) ``item`` on ``player`` and check that it plays.
+
+        ``more`` are songs that follow it, sent in the same call.
+        """
         data: dict[str, Any] = {"media_id": item.uri, "media_type": item.media_type}
+        if more:
+            data["media_id"] = [item.uri, *(m.uri for m in more)]
         if enqueue in _ENQUEUE:
             data["enqueue"] = _ENQUEUE[enqueue]
         if radio:
@@ -295,6 +308,58 @@ class PlaybackOrchestrator:
             player=player,
             state=state,
         )
+
+    async def play_quick(
+        self,
+        item: MusicItem,
+        player: PlayerInfo,
+        *,
+        radio: bool = False,
+        more: list[MusicItem] | None = None,
+    ) -> PlayResult:
+        """
+        Start ``item`` and return soon, also while the player is still waking.
+
+        The outcome is then ``starting``: the start goes on by itself, is
+        checked as always, and a failure is told to ``on_late_failure``.
+        """
+        task = self._hass.async_create_task(
+            self.play(item, player, radio=radio, more=more), eager_start=True
+        )
+        self.starting = task
+        done, _ = await asyncio.wait({task}, timeout=self.quick_wait)
+        if done:
+            return task.result()
+
+        def ended(ended_task: asyncio.Task[PlayResult]) -> None:
+            if ended_task.cancelled():
+                return
+            if (err := ended_task.exception()) is not None:
+                result = PlayResult(False, "failed", str(err))
+            else:
+                result = ended_task.result()
+            if not result.ok and self.on_late_failure is not None:
+                self.on_late_failure(item, result)
+
+        task.add_done_callback(ended)
+        return PlayResult(True, "starting", player=player)
+
+    def when_playing(self, then: Callable[[], object]) -> None:
+        """Run ``then`` once the last start has succeeded (now, if it has)."""
+        task = self.starting
+        if task is None or task.done():
+            then()
+            return
+
+        def ended(ended_task: asyncio.Task[PlayResult]) -> None:
+            if (
+                not ended_task.cancelled()
+                and ended_task.exception() is None
+                and ended_task.result().ok
+            ):
+                then()
+
+        task.add_done_callback(ended)
 
     def targets(self, action: str, player: PlayerInfo) -> list[str]:
         """Return every entity one action reaches (the streamer is three players)."""

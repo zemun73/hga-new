@@ -7,6 +7,19 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### HGA NEW .236
+
+- Faster voice answers. "Pusti ..." is answered after about a second also while
+  the streamer is still waking; the start is still checked, and a failure is
+  announced. The replies are shorter.
+- "Pusti ono što volim" and "moju omiljenu muziku" play the favourites at once,
+  mixed; "volim" used to be searched as an artist.
+- The forecast ("kakvo će vreme biti sutra", "hoće li kiša") and "zašto je vazduh
+  loš" are answered without a language model. The temperature outside is no
+  longer answered with the one inside.
+- `ma_api` accepts an item id that a template turned into a number, so the music
+  profile script works again.
+
 ### HGA NEW .235
 
 - Smoke is recognised by a sudden rise of PM2.5: the purifier runs hard for 45

@@ -554,7 +554,14 @@ def _modifiers(f: str, i: MusicIntent) -> None:
     if i.energy and i.mood == "calm" and _has(f, "mirnij"):
         i.mood = None  # "mirnije" is a comparison, not a mood to search for
     i.surprise = _has(
-        f, "iznenadi", "surprise", "bilo sta", "anything", "nesto dobro", "neku dobru"
+        f,
+        "iznenadi",
+        "znenadi",
+        "surprise",
+        "bilo sta",
+        "anything",
+        "nesto dobro",
+        "neku dobru",
     )
     i.long_unplayed = _has(
         f,
@@ -766,9 +773,33 @@ def _similar(words: list[str], i: MusicIntent) -> None:
 
 
 # "iznenadi me" with nothing else in the sentence (it has no verb to play).
+# "vi znenadime" is how the speech-to-text sometimes writes it.
 _SURPRISE_ONLY = re.compile(
-    r"(?:(?:molim|te|ti|opet|ponovo|jos|nesto|muzikom|pesmom|me|iznenadi)\s*)+"
+    r"(?:(?:molim|te|ti|opet|ponovo|jos|nesto|muzikom|pesmom|me|iznenadi|"
+    r"i?znenadime|znenadi|vi|i)\s*)+"
 )
+
+# "pusti ono što volim", "moju omiljenu muziku", "nešto po mom ukusu": the
+# user's own favourites, and no name in the sentence.
+_MINE = re.compile(r"\b(?:volim|omiljen\w*|po mom ukusu|moj ukus)\b")
+_NO_NAME = re.compile(
+    r"^(?:(?:molim|te|pusti|pustaj|zasviraj|mi|hajde|daj|ja|najvise|bas|ono|onu|one|ona|"
+    r"nesto|neku|neke|neki|od|sto|sta|koju|koje|koja|koji|volim|moju|moje|moja|moj|"
+    r"omiljen\w*|muzik\w*|pesm\w*|numer\w*|stvari|po|mom|ukusu|svoju|svoje|sad|sada)"
+    r"\s*)+$"
+)
+
+
+def _own_favorites(f: str, i: MusicIntent) -> None:
+    """Read "what I love" as the favourites, not as an artist called "volim"."""
+    if i.action not in {"play", "resume", "recommend"}:
+        return
+    if not (_MINE.search(f) and _NO_NAME.fullmatch(f.strip(" .!?,"))):
+        return
+    i.action = "play"
+    i.favorite_mix = i.own_favorites = True
+    i.refers_previous = i.surprise = False
+    i.query, i.artist, i.track, i.album = "", None, None, None
 
 
 def parse(text: str, players: list[str] | None = None) -> MusicIntent:  # noqa: PLR0915
@@ -860,4 +891,5 @@ def parse(text: str, players: list[str] | None = None) -> MusicIntent:  # noqa: 
             i.surprise = True
         else:
             i.action = "resume"  # "pusti muziku": just start again
+    _own_favorites(f, i)
     return i

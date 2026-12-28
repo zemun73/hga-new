@@ -8,6 +8,8 @@ dva zarez pet") and give the right form of "stepen" for them.
 
 from __future__ import annotations
 
+import re
+
 _ONES = (
     "nula",
     "jedan",
@@ -125,6 +127,7 @@ def degrees_word(value: float) -> str:
     return "stepeni"
 
 
+_OUTSIDE = ("napolju", "spolja", "vani", "napolje")
 _ASK_TEMP = ("temperatur", "toplo", "hladno", "stepen")
 _ASK_HUM = ("vlaz", "vlag")
 _ASK_AIR = ("vazduh", "zrak", "pm", "zagad", "cestic", "cist")
@@ -136,6 +139,13 @@ def air_sentence(last, text: str) -> str:  # noqa: ANN001 - EnvDecision, kept lo
     from .memory.semantic import fold  # noqa: PLC0415
 
     f = fold(text)
+    outdoor = getattr(last, "outdoor_temperature", None)
+    if (
+        any(w in f for w in _OUTSIDE)
+        and any(w in f for w in _ASK_TEMP)
+        and outdoor is not None
+    ):
+        return f"Napolju je {decimal_words(outdoor)} {degrees_word(outdoor)}."
     wants_temp = any(w in f for w in _ASK_TEMP)
     wants_hum = any(w in f for w in _ASK_HUM)
     wants_air = any(w in f for w in _ASK_AIR) or not (wants_temp or wants_hum)
@@ -166,3 +176,45 @@ def air_sentence(last, text: str) -> str:  # noqa: ANN001 - EnvDecision, kept lo
         + (", " + ", ".join(parts[1:]) if len(parts) > 1 else "")
         + "."
     )
+
+
+_WHY = re.compile(
+    r"\b(?:zasto|zbog cega|od cega|odakle|otkud|sta kvari|sta prlja|ko kvari)\b"
+)
+_DUST = re.compile(
+    r"\b(?:vazduh\w*|zrak\w*|pm|zagadj\w*|prljav\w*|cestic\w*|smog\w*)\b"
+)
+
+
+def asks_why_air(text: str) -> bool:
+    """Return whether a sentence asks why the air is bad."""
+    from .memory.semantic import fold  # noqa: PLC0415
+
+    f = fold(text)
+    return bool(_WHY.search(f) and _DUST.search(f))
+
+
+def why_air_sentence(last, smoke_min: int | None, spikes) -> str:  # noqa: ANN001
+    """Say where the bad air comes from, from the readings and the history."""
+    if last.pm25 is None:
+        return "Još nemam očitavanje vazduha."
+    out = [f"PM dva i po je {number_words(round(last.pm25))}"]
+    if last.pm25 < 25:  # noqa: PLR2004
+        return out[0] + ", vazduh je sada u redu."
+    outdoor = last.outdoor_pm25
+    if outdoor is not None:
+        out[0] += f", a napolju {number_words(round(outdoor))}"
+        out.append(
+            "Izvor je u stanu"
+            if outdoor <= last.pm25 / 2
+            else "Deo dolazi spolja, drži prozore zatvorene"
+        )
+    if smoke_min is not None:
+        out.append(
+            f"Naglo je skočilo pre {number_words(smoke_min)} minuta, liči na dim"
+        )
+    elif spikes is not None and spikes.total and spikes.active >= 0.9 * spikes.total:
+        out.append("Skokovi dolaze skoro samo dok je neko kod kuće, liči na dim")
+    if outdoor is not None and outdoor <= last.pm25 / 2 and last.pm25 >= 100:  # noqa: PLR2004
+        out.append("Otvori prozor na deset minuta")
+    return ". ".join(out) + "."

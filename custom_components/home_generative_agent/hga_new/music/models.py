@@ -99,6 +99,7 @@ class MusicIntent:
     refers_previous: bool = False
     surprise: bool = False
     favorite_mix: bool = False
+    own_favorites: bool = False  # "what I love": the favourite songs, no name
     long_unplayed: bool = False
     resume_last: bool = False
     best_of: bool = False

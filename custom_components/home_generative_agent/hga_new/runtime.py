@@ -170,7 +170,7 @@ from .services import (
 )
 from .situation import SituationAgent
 from .smalltalk import SmallTalkAgent
-from .speech_sr import air_sentence
+from .speech_sr import air_sentence, asks_why_air, why_air_sentence
 from .spots import SpotsAgent
 from .tasks import Incident, IncidentManager, Task, TaskEngine
 from .telegram import EVENTS as TELEGRAM_EVENTS
@@ -180,7 +180,9 @@ from .tvapp import TvAppAgent
 from .tvscene import TvSceneAgent
 from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id, utcnow
 from .watch import INTERVAL_S, START_GRACE_S, FaultWatch
-from .water import WaterWatch
+from .water import AGENT as ENV_AGENT
+from .water import SATELLITES, WaterWatch
+from .weather_voice import WeatherVoice
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -189,6 +191,8 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
     from .gateway.gateway import GatewayResult
+    from .music.models import MusicItem
+    from .music.playback import PlayResult
 
 LOGGER = logging.getLogger(__name__)
 _TEXT_PROFILES = frozenset(TaskProfile) - {TaskProfile.TOOL_CALLING}
@@ -1236,6 +1240,25 @@ def _start_shadow(
     entry.async_on_unload(lambda: shadow_mod.install(hass, None))
 
 
+async def _say_music_failed(hass: HomeAssistant, runtime: HgaNewRuntime) -> None:
+    """Announce on the satellites that the music did not start."""
+    for sat in SATELLITES:
+        st = hass.states.get(sat)
+        if st is None or st.state in ("unknown", "unavailable"):
+            continue
+        await runtime.gateway.async_execute(
+            ENV_AGENT,
+            ToolCall(
+                "assist_satellite",
+                "announce",
+                [sat],
+                {"message": "Muzika nije krenula, strimer se ne javlja."},
+                task_id=new_task_id(),
+                reason="muzika nije krenula",
+            ),
+        )
+
+
 def _start_music(
     hass: HomeAssistant, entry: ConfigEntry, runtime: HgaNewRuntime
 ) -> None:
@@ -1258,6 +1281,15 @@ def _start_music(
     runtime.music.suggest = _suggest
     playback.on_command = lambda eids: [monitor.command_sent(e) for e in eids]
     runtime.music_adapter = adapter
+
+    def not_started(item: MusicItem, result: PlayResult) -> None:
+        """Say it when music that was announced did not start after all."""
+        LOGGER.warning("music did not start: %s (%s)", item.label(), result.message)
+        entry.async_create_background_task(
+            hass, _say_music_failed(hass, runtime), "hga_music_failed"
+        )
+
+    playback.on_late_failure = not_started
 
     keeper = QueueKeeper(
         hass,
@@ -1450,6 +1482,38 @@ def _start_orchestrator(  # noqa: PLR0915
             lambda t: runtime.environment is not None and is_air_question(t),
             run_air,
             priority=20,
+        )
+    )
+
+    async def run_why_air(_: str) -> BrainReply:
+        env, model = runtime.environment, runtime.house_model
+        last = env.last if env else None
+        if env is None or last is None:
+            return BrainReply(handled=False)
+        ago = env.smoke_minutes_ago()
+        spikes = model.spikes if model else None
+        return BrainReply(handled=True, text=why_air_sentence(last, ago, spikes))
+
+    orch.register(
+        AgentSpec(
+            "air_why",
+            PermissionLevel.READ_ONLY,
+            "Why the air is bad: readings now and what the history showed.",
+            lambda t: runtime.environment is not None and asks_why_air(t),
+            run_why_air,
+            priority=18,
+        )
+    )
+
+    weather = WeatherVoice(hass)
+    orch.register(
+        AgentSpec(
+            "weather",
+            PermissionLevel.READ_ONLY,
+            "The forecast from Home Assistant, said at once.",
+            weather.wants,
+            weather.run,
+            priority=19,
         )
     )
 

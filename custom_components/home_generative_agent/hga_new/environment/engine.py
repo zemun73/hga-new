@@ -255,6 +255,12 @@ class EnvironmentEngine:
         self.last: EnvDecision | None = None
         self.listeners: list[Callable[[], None]] = []
 
+    def smoke_minutes_ago(self) -> int | None:
+        """Return how long ago smoke began, within the last hour."""
+        at = self.smoke.last_at
+        ago = None if at is None else self._clock() - at
+        return None if ago is None or ago > 3600 else max(1, round(ago / 60))  # noqa: PLR2004
+
     def guard_now(self) -> float:
         """Return the time on the clock the outcome guard uses."""
         return self._clock()
