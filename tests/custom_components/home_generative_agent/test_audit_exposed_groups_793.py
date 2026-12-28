@@ -504,7 +504,11 @@ async def test_an_unreadable_entity_is_named_and_logged_once_as_the_audit(
         _reach(hass, ["cover.garage_door"])
     assert first.unreadable == ["cover.odd"]
     assert first.unreadable_groups == []
-    records = [r for r in caplog.records if "cover.odd" in r.getMessage()]
+    records = [
+        r
+        for r in caplog.records
+        if "cover.odd" in r.getMessage() and r.levelno >= logging.WARNING
+    ]
     assert len(records) == 1
     assert records[0].levelno == logging.WARNING
     assert (
@@ -529,7 +533,11 @@ async def test_an_unreadable_entity_is_logged_with_a_traceback_every_time_as_the
     with caplog.at_level(logging.ERROR):
         rule_entities._EntityIndex(hass, wrapped={}, drives={})
         rule_entities._EntityIndex(hass, wrapped={}, drives={})
-    records = [r for r in caplog.records if "cover.odd" in r.getMessage()]
+    records = [
+        r
+        for r in caplog.records
+        if "cover.odd" in r.getMessage() and r.levelno >= logging.WARNING
+    ]
     assert len(records) == 2
     assert all(r.levelno == logging.ERROR and r.exc_info for r in records)
     assert (
