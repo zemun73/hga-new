@@ -887,12 +887,13 @@ hga_health:
 hga_shadow:
   name: HGA NEW - shadow checks
   description: >-
-    Shadow checks of the old execution paths (Sentinel, Undo, alarm, the LLM
+    Gateway checks of the old execution paths (Sentinel, Undo, alarm, the LLM
     tools). Before each of their own calls they ask the Tool Gateway what it
-    would do and only record the answer, so nothing is blocked. Status shows,
-    per origin, how many calls it would have allowed or blocked and the latest
-    blocked ones. The mode action (admin) turns one origin, or all with *, off
-    or back to shadow.
+    would do. In shadow mode the answer is only recorded; in enforce mode a
+    call the gateway denies is not made. Status shows, per origin, how many
+    calls it would have allowed or blocked and the latest blocked ones. The
+    mode action (admin) sets one origin, or all with *, to off, shadow or
+    enforce.
   fields:
     action:
       name: Action
@@ -908,7 +909,7 @@ hga_shadow:
       name: Mode (mode action)
       selector:
         select:
-          options: ["off", shadow]
+          options: ["off", shadow, enforce]
 
 hga_logic:
   name: HGA NEW - logic engine

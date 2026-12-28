@@ -96,7 +96,7 @@ async def test_llm_intent_is_resolved_to_the_entity_it_will_touch(
 
 async def test_modes_are_validated(hass: HomeAssistant) -> None:
     shadow, _ = make(hass)
-    for bad in (("sentinel", "enforce"), ("nowhere", "off")):
+    for bad in (("sentinel", "strict"), ("nowhere", "off")):
         try:
             shadow.set_mode(*bad)
         except ValueError:
@@ -104,3 +104,43 @@ async def test_modes_are_validated(hass: HomeAssistant) -> None:
         raise AssertionError(bad)
     shadow.set_mode("*", "off")
     assert set(shadow.modes.values()) == {"off"}
+
+
+async def test_enforce_blocks_what_the_gateway_denies(hass: HomeAssistant) -> None:
+    shadow, _ = make(hass)
+
+    async def handler(_call: ServiceCall) -> None:
+        return
+
+    hass.services.async_register("light", "turn_on", handler)
+    hass.states.async_set("light.kitchen", "off")
+    hass.states.async_set("light.wiz_bedroom", "off")
+    args = ("light", "turn_on")
+    assert await sh.observe(hass, "sentinel", *args, "light.wiz_bedroom") is None
+    shadow.set_mode("sentinel", "enforce")
+    assert await sh.observe(hass, "sentinel", *args, "light.kitchen") is None
+    assert await sh.observe(hass, "sentinel", *args, "light.wiz_bedroom")
+    assert await sh.observe(hass, "undo", *args, "light.wiz_bedroom") is None
+    assert shadow.summary()["counts"]["sentinel"]["blocked"] == 1
+
+
+async def test_enforce_refuses_what_it_cannot_judge(hass: HomeAssistant) -> None:
+    shadow, _ = make(hass)
+    shadow.set_mode("sentinel", "enforce")
+
+    async def boom(*_a: object, **_k: object) -> None:
+        raise RuntimeError
+
+    shadow.gateway.async_authorize = boom  # type: ignore[method-assign]
+    assert await sh.observe(hass, "sentinel", "light", "turn_on", "light.a")
+
+
+async def test_enforce_leaves_approvals_to_the_old_path(hass: HomeAssistant) -> None:
+    """The alarm has its own PIN: "needs approval" is no refusal."""
+    shadow, _ = make(hass)
+    shadow.set_mode("alarm", "enforce")
+    panel = "alarm_control_panel.home"
+    hass.states.async_set(panel, "armed_home")
+    why = await sh.observe(hass, "alarm", "alarm_control_panel", "alarm_disarm", panel)
+    would = shadow.summary()["would_block"]
+    assert (why is None) == (not would or would[-1]["would"] == "awaiting_approval")

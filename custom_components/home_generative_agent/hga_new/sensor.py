@@ -169,6 +169,9 @@ class HgaNewNanoSensor(SensorEntity):
             "until": until.state if until else None,
             **{k: list(v.nano_log.entries)[-10:] for k, v in parts.items() if v},
         }
+        extra["outcomes"] = {
+            k: v.nano_guard.as_dict(v.guard_now()) for k, v in parts.items() if v
+        }
         return {**watch.counts, "last": watch.journal[-10:], **extra}
 
 

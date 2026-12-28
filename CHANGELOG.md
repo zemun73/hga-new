@@ -7,6 +7,23 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### HGA NEW .232
+
+- The humidifier waits for clean air: it stops at PM2.5 75 and stays off until
+  the air is below 35, whatever the rules or Nano say. An ultrasonic humidifier
+  turns the minerals of tap water into fine dust.
+- PM2.5 above 150 for ten minutes is also sent to Telegram, at most every six
+  hours.
+- Nano is measured while it leads: the nano journal sensor shows, per area, how
+  often it agreed with the rules and how its own choices turned out. Three bad
+  outcomes among the last five and the rules lead that area for six hours.
+- `hga_shadow` has a new mode, `enforce`: a call the gateway denies is not made.
+  Every origin still starts in `shadow`.
+- Dependencies with known vulnerabilities updated (langchain, langgraph and its
+  Postgres checkpointer); transformers was not used and is gone.
+- CI: a push to `dev` moves `main` forward only when every check passes, so
+  HACS never offers a commit whose tests fail.
+
 ### HGA NEW .231
 
 - Internal: database setup left `async_setup_entry`. No behaviour change.

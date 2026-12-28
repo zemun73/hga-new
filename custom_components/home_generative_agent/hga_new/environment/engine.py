@@ -51,8 +51,10 @@ from ..climate_brain import (  # noqa: TID252
 from ..devices import dev  # noqa: TID252
 from ..nano import words  # noqa: TID252
 from ..nano.act import bucket, capabilities  # noqa: TID252
+from ..nano.guard import OutcomeGuard  # noqa: TID252
 from ..nano.lead import AIR_SWITCH, LeadLog, answer, leads  # noqa: TID252
 from ..nano.shadow import time_word  # noqa: TID252
+from ..report import telegram_notifier  # noqa: TID252
 from ..types import (  # noqa: TID252
     AgentIdentity,
     ExecutionOutcome,
@@ -67,6 +69,7 @@ from .policy import (
     climate_plan,
     fan_plan,
     heat_threshold,
+    humidifier_air_blocked,
     humidifier_plan,
     night_cap,
     target_speed,
@@ -239,10 +242,18 @@ class EnvironmentEngine:
         self.air_brain: AirBrain | None = None  # the AI for purifier/humidifier
         self.nano: Any = None  # asks the Nano server one line
         self.nano_log = LeadLog()
+        self.nano_guard = OutcomeGuard()
+        self._dust_block = False  # the air is too dusty for the humidifier
+        self._danger_since: float | None = None
+        self._danger_told: float | None = None
         self._lead = False  # Nano outranks the rules in this evaluation
         self._unsubs: list[Callable[[], None]] = []
         self.last: EnvDecision | None = None
         self.listeners: list[Callable[[], None]] = []
+
+    def guard_now(self) -> float:
+        """Return the time on the clock the outcome guard uses."""
+        return self._clock()
 
     # -- lifecycle -------------------------------------------------------
 
@@ -436,7 +447,11 @@ class EnvironmentEngine:
             and self.nano is not None
             and not d.away
             and leads(self._hass, AIR_SWITCH, self._wall())
+            and not self.nano_guard.paused(now)
         )
+        if act and self.nano_guard.review(now, d.pm25 if fresh else None):
+            self._lead = False
+            await self._say_paused()
         if self._lead:
             d.advice.append("nano_leads")
         elif act:
@@ -445,6 +460,7 @@ class EnvironmentEngine:
         if act:
             if fresh:
                 d.alert = await self._pm_alert(d)
+                await self._pm_danger(d, now)
             d.humidifier = await self._humidifier(d, now)
             d.climate = await self._climate(d, now)
             fan = (
@@ -590,6 +606,65 @@ class EnvironmentEngine:
         res = await self._gw.async_execute(AGENT, call)
         return res.outcome.value
 
+    async def _tell(self, notification_id: str, title: str, text: str) -> None:
+        """Show a message in Home Assistant and send it to Telegram."""
+        calls = [
+            ToolCall(
+                "persistent_notification",
+                "create",
+                [],
+                {"notification_id": notification_id, "title": title, "message": text},
+                task_id=new_task_id(),
+                reason=title,
+            )
+        ]
+        entity, _ = telegram_notifier(self._hass)
+        if entity is not None:
+            calls.append(
+                ToolCall(
+                    "notify",
+                    "send_message",
+                    [entity],
+                    {"message": text},
+                    task_id=new_task_id(),
+                    reason=title,
+                )
+            )
+        for call in calls:
+            await self._gw.async_execute(AGENT, call)
+
+    async def _pm_danger(self, d: EnvDecision, now: float) -> None:
+        """Send it to the phone when the air stays dangerous for some minutes."""
+        p = self.policy
+        if d.pm25 is None:
+            return
+        if d.pm25 < p.pm_danger_above:
+            self._danger_since = None
+            return
+        if self._danger_since is None:
+            self._danger_since = now
+        if now - self._danger_since < p.pm_danger_after_s or (
+            self._danger_told is not None
+            and now - self._danger_told < p.pm_danger_repeat_s
+        ):
+            return
+        self._danger_told = now
+        text = f"Vazduh u stanu je opasan: PM2.5 je {d.pm25:g} µg/m³."
+        if d.outdoor_pm25 is not None:
+            text += f" Napolju je {d.outdoor_pm25:.0f}."
+            if d.outdoor_pm25 < d.pm25 / 2:
+                text += " Izvor je verovatno u stanu (ovlaživač, kuvanje, dim)."
+        await self._tell("hga_new_pm25_danger", "HGA NEW - opasan vazduh", text)
+
+    async def _say_paused(self) -> None:
+        self._audit.record("nano_paused", agent=AGENT.agent_id, area="air")
+        await self._tell(
+            "hga_new_nano_air",
+            "HGA NEW - Nano",
+            "Vazduh se pogoršao posle više Nanovih odluka. "
+            "Narednih 6 sati vazduh i klimu vode pravila.",
+        )
+
     def _gate(
         self, owner: str | None, lease: str | None, device: str | None = None
     ) -> str:
@@ -630,7 +705,7 @@ class EnvironmentEngine:
             return False
         return True
 
-    async def _humidifier(  # noqa: PLR0911
+    async def _humidifier(  # noqa: PLR0911, PLR0912
         self, d: EnvDecision, now: float
     ) -> DeviceDecision:
         e = self.entities
@@ -652,9 +727,17 @@ class EnvironmentEngine:
             out.control = "no_data"
             return out
         lvl = self._state(e.humidifier_level)
-        run, level = self._ai_humidifier(d, now, run, level, lvl)
-        if self._lead and out.control == "control":
-            run, level = await self._nano_humidifier(d, is_on, run, level)
+        # A purifier that is off does not refresh the dust sensor inside it.
+        self._dust_block = humidifier_air_blocked(
+            None if d.purifier_pct == 0 else d.pm25, self._dust_block, self.policy
+        )
+        if self._dust_block:  # before any model: nobody may add dust now
+            run, level = False, None
+            d.advice.append("humidifier_waits_for_clean_air")
+        else:
+            run, level = self._ai_humidifier(d, now, run, level, lvl)
+            if self._lead and out.control == "control":
+                run, level = await self._nano_humidifier(d, now, is_on, run, level)
         current_level = lvl.state if lvl is not None else None
         options = (lvl.attributes.get("options") or []) if lvl is not None else []
         change_level = (
@@ -678,7 +761,11 @@ class EnvironmentEngine:
             out.result = "recommended"
             return out
         task = new_task_id()
-        reason = f"vlažnost {d.humidity:g} %"
+        reason = (
+            f"PM2.5 {d.pm25:g}, ovlaživač čeka čist vazduh"
+            if self._dust_block and d.pm25 is not None
+            else f"vlažnost {d.humidity:g} %"
+        )
         hid = e.humidifier
         assert hid is not None  # noqa: S101
         calls: list[ToolCall] = []
@@ -850,6 +937,9 @@ class EnvironmentEngine:
         if self._device_pct(want) == self._device_pct(current):
             want = current  # the same step of the device: nothing to send
         said = command if value is None else f"{command} {value}"
+        self.nano_guard.compare(same=want == rule)
+        if want < rule:  # less cleaning than the rule: did the air stay fine?
+            self.nano_guard.start(eid, now, d.pm25)
         if want != current or rule != current:
             self.nano_log.add(eid, said, f"{current}->{want} (pravilo {rule})", device)
         return want
@@ -857,6 +947,7 @@ class EnvironmentEngine:
     async def _nano_humidifier(
         self,
         d: EnvDecision,
+        now: float,
         is_on: bool,  # noqa: FBT001
         run: bool,  # noqa: FBT001
         level: str | None,
@@ -875,6 +966,9 @@ class EnvironmentEngine:
             return run, level
         command = got[0]
         want = {"on": True, "set": True, "off": False}.get(command, is_on)
+        self.nano_guard.compare(same=want == run)
+        if want and not run:
+            self.nano_guard.start(eid, now, d.pm25)
         if want != is_on or run != is_on:
             rule = "on" if run else "off"
             self.nano_log.add(

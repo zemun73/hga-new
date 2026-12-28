@@ -354,9 +354,12 @@ async def _perform_alarm_control(
 
     data: dict[str, Any] = {"entity_id": entity_id, "code": code}
     # Only the service and the panel are shown to the gateway, never the code.
-    await shadow_observe(
+    denied = await shadow_observe(
         hass, "alarm", "alarm_control_panel", resolved_service, entity_id
     )
+    if denied is not None:
+        msg = f"Blocked by the house rules: {denied}"
+        raise HomeAssistantError(msg)
     await hass.services.async_call(
         "alarm_control_panel",
         resolved_service,
@@ -1658,7 +1661,7 @@ def _quoted_tool_text(text: str) -> str:
     )
 
 
-async def _execute_pending_action(  # noqa: PLR0911, PLR0912
+async def _execute_pending_action(  # noqa: PLR0911, PLR0912, PLR0915
     resolved_action_id: str,
     action: dict[str, Any],
     cfg: Mapping[str, Any],
@@ -1749,9 +1752,12 @@ async def _execute_pending_action(  # noqa: PLR0911, PLR0912
         )
         tool_input = llm.ToolInput(tool_name=own_name, tool_args=tool_args)
         if (held_hass := cfg.get("hass")) is not None and not origin.remote:
-            await shadow_observe_tool(
+            denied = await shadow_observe_tool(
                 held_hass, "llm-pending-action", tool_name, tool_args
             )
+            if denied is not None:
+                msg = f"Blocked by the house rules: {denied}"
+                raise HomeAssistantError(msg)  # noqa: TRY301
         async with asyncio.timeout_at(deadline):
             response = tool_call_data(await target_api.async_call_tool(tool_input))
         # A tool that reports failure in its payload (success: false, an

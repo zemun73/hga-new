@@ -739,7 +739,15 @@ async def _run_ha_tool(
         return redirect
 
     tool_input = llm.ToolInput(tool_name=tool_name, tool_args=prepared_args)
-    await shadow_observe_tool(ctx.hass, "llm-conversation", tool_name, prepared_args)
+    denied = await shadow_observe_tool(
+        ctx.hass, "llm-conversation", tool_name, prepared_args
+    )
+    if denied is not None:
+        return _make_tool_error(
+            f"Blocked by the house rules: {denied}",
+            tool_name,
+            tool_call.get("id") or "",
+        )
     try:
         response = tool_call_data(await ctx.ha_llm_api.async_call_tool(tool_input))
     except (HomeAssistantError, vol.Invalid) as err:

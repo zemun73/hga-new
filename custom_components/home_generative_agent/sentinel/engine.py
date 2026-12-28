@@ -4161,7 +4161,10 @@ async def _call_action(
         # it first runs, and nothing may start acting after that (#988).
         if refuses is not None and refuses("auto-execute action"):
             return _NOT_RUN
-        await shadow_observe(hass, "sentinel", domain, service, targets)
+        denied = await shadow_observe(hass, "sentinel", domain, service, targets)
+        if denied is not None:
+            msg = f"blocked by the gateway: {denied}"
+            raise HomeAssistantError(msg)
         return await hass.services.async_call(
             domain, service, {"entity_id": targets}, blocking=True
         )

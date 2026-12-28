@@ -45,6 +45,7 @@ from homeassistant.util import dt as dt_util
 
 from ..devices import dev  # noqa: TID252
 from ..nano.act import capabilities  # noqa: TID252
+from ..nano.guard import OutcomeGuard  # noqa: TID252
 from ..nano.lead import LIGHT_SWITCH, LeadLog, answer, leads  # noqa: TID252
 from ..nano.shadow import judge, level, lux_word, rule_command, time_word  # noqa: TID252
 from ..types import (  # noqa: TID252
@@ -348,6 +349,7 @@ class LightEngine:
         self.situation: list[tuple[str, dict[str, Any], str]] = []  # for Nano
         self.nano: Any = None  # asks the Nano server one line
         self.nano_log = LeadLog()
+        self.nano_guard = OutcomeGuard()
         self._nano_at: dict[str, float] = {}  # lamp -> when Nano last changed it
         self._manual_at: dict[str, float] = {}  # lamp -> wall time the user touched it
         self._brain_on_at: dict[str, float] = {}
@@ -360,6 +362,10 @@ class LightEngine:
         self.last: LightDecision | None = None
         self.listeners: list[Callable[[], None]] = []
         self._load_memory()
+
+    def guard_now(self) -> float:
+        """Return the time on the clock the outcome guard uses."""
+        return self._wall()
 
     # -- lifecycle -------------------------------------------------------
 
@@ -570,6 +576,10 @@ class LightEngine:
         acted = self._acted.get(eid)
         if acted is not None and 0 <= now - acted < _SELF_WINDOW_S:
             return
+        # The lamps of a room move together: one correction, not one per lamp.
+        if self.nano_guard.undone(self.area, now):
+            self._audit.record("nano_paused", agent=AGENT.agent_id, area="lights")
+            LOGGER.warning("Nano was corrected too often: the rules lead the lamps")
         lux = self.last.lux if self.last else None
         self._manual_at[eid] = now
         if new.state == old.state:
@@ -724,6 +734,7 @@ class LightEngine:
             main_light_on=self._main_light_on(),
         )
         plan = decide(ctx, self.policy)
+        self.nano_guard.review(self._wall())  # not undone in time: it was fine
         led: dict[str, str] = {}  # lamp Nano decided for -> what came of it
         if (
             act
@@ -731,6 +742,7 @@ class LightEngine:
             and ctx.enabled
             and ctx.lux is not None
             and leads(self._hass, NANO_SWITCH, self._wall())
+            and not self.nano_guard.paused(self._wall())
         ):
             led = await self._nano_lead(plan, ctx, dark, bright, now)
             plan.targets = [e for e in plan.targets if e not in led]
@@ -809,7 +821,7 @@ class LightEngine:
             and (since is None or since >= self.policy.manual_off_hold_s)
         )
 
-    async def _nano_lead(
+    async def _nano_lead(  # noqa: PLR0912
         self,
         plan: LightPlan,
         ctx: LightContext,
@@ -848,6 +860,8 @@ class LightEngine:
                     if is_on and not data:
                         service = None
             led[eid] = "keep"
+            does = {"turn_on": "on", "turn_off": "off"}.get(service or "", "keep")
+            self.nano_guard.compare(same=does == rule)
             said = command if value is None else f"{command} {value}"
             if service is None:
                 if rule != "keep":
@@ -874,6 +888,8 @@ class LightEngine:
                 ),
             )
             led[eid] = res.outcome.value
+            if res.ok:
+                self.nano_guard.start(self.area, self._wall())
             self.nano_log.add(
                 eid, said, f"{res.outcome.value} (pravilo {rule})", device
             )

@@ -444,7 +444,9 @@ class ActionHandler:
     ) -> str | None:
         """Call *service* on *entity_ids* as the user who tapped; return the error."""
         domain, _, name = service.partition(".")
-        await shadow_observe(self._hass, "undo", domain, name, entity_ids)
+        denied = await shadow_observe(self._hass, "undo", domain, name, entity_ids)
+        if denied is not None:
+            return f"blocked by the gateway: {denied}"
         task = self._hass.async_create_task(
             self._hass.services.async_call(
                 domain,

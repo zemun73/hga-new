@@ -440,7 +440,9 @@ def _register_services(hass: HomeAssistant, entry: HGAConfigEntry) -> None:  # n
     """Register integration services."""
     _register_pack_services(hass, entry)
 
-    async def _handle_save_and_analyze_snapshot(call: ServiceCall) -> None:
+    async def _handle_save_and_analyze_snapshot(  # noqa: PLR0915
+        call: ServiceCall,
+    ) -> None:
         """Capture a snapshot, analyze it, and publish 'latest' for targeted cameras."""
         # 1) Resolve Target selector (entity/device/area/label[/floor])
         # raw 'target:' from the service call (may be absent)
@@ -479,7 +481,12 @@ def _register_services(hass: HomeAssistant, entry: HGAConfigEntry) -> None:  # n
             tmp_name = f"snapshot_{dt_util.utcnow().strftime('%Y%m%d_%H%M%S')}.jpg"
             tmp_path = dst.parent / tmp_name
 
-            await shadow_observe(hass, "camera", CAMERA_DOMAIN, "snapshot", camera_id)
+            denied = await shadow_observe(
+                hass, "camera", CAMERA_DOMAIN, "snapshot", camera_id
+            )
+            if denied is not None:
+                msg = f"Snapshot blocked by the gateway: {denied}"
+                raise HomeAssistantError(msg)
             await hass.services.async_call(
                 CAMERA_DOMAIN,
                 "snapshot",

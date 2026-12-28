@@ -477,6 +477,7 @@ def make_devices(
 
 
 async def test_brain_runs_humidifier_at_the_automation_level(hass, devices) -> None:
+    hass.states.async_set("sensor.pm25", "30")  # dust would keep it off
     engine, _ = make_devices(hass)
     d = await engine.async_evaluate()
     assert d.humidifier.control == "control"
@@ -498,6 +499,7 @@ async def test_humidifier_off_at_45(hass, devices) -> None:
 
 
 async def test_humidifier_only_recommended_without_ownership(hass, devices) -> None:
+    hass.states.async_set("sensor.pm25", "30")  # dust would keep it off
     hass.states.async_set("input_boolean.h_owner", "off")
     engine, _ = make_devices(hass)
     d = await engine.async_evaluate()

@@ -121,6 +121,7 @@ async def test_nano_cannot_weaken_the_purifier_in_bad_air(
 
 async def test_silent_nano_leaves_the_rules(hass: HomeAssistant, devices) -> None:  # noqa: ARG001
     """No server, no change in behaviour."""
+    hass.states.async_set("sensor.pm25", "30")  # dust would keep it off
     _lead(hass, AIR_SWITCH)
 
     async def down(_line: str) -> str:

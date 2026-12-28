@@ -51,7 +51,14 @@ class AirPolicy:
     night_max_pct: int = 50
     pm_alert_above: float = 35.0
     pm_alert_rearm_below: float = 30.0
-    # Humidifier
+    # Dust this high for ``pm_danger_after_s`` goes to the phone as well.
+    pm_danger_above: float = 150.0
+    pm_danger_after_s: float = 600.0
+    pm_danger_repeat_s: float = 21600.0
+    # Humidifier. An ultrasonic one turns the minerals of tap water into dust:
+    # it stops when the air is this bad and waits until the air is clean again.
+    humidifier_pm_stop: float = 75.0
+    humidifier_pm_resume: float = 35.0
     humidity_off_at: float = 45.0
     humidity_levels: tuple[tuple[float, str], ...] = (
         (30.0, "Level4"),
@@ -185,6 +192,19 @@ def humidifier_plan(
         if humidity < edge:
             return True, level
     return is_on, None  # between the last level edge and the off point
+
+
+def humidifier_air_blocked(
+    pm: float | None,
+    blocked: bool,  # noqa: FBT001
+    policy: AirPolicy,
+) -> bool:
+    """Return whether dust keeps the humidifier off (unknown: no change)."""
+    if pm is None:
+        return blocked
+    if blocked:
+        return pm >= policy.humidifier_pm_resume
+    return pm >= policy.humidifier_pm_stop
 
 
 # -- climate -------------------------------------------------------------

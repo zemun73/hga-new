@@ -140,7 +140,7 @@ who had the context, at the time they had it.
    VERSION file — this is the only place the version lives.
 3. In `CHANGELOG.md`, rename `## [Unreleased]` to `## [X.Y.Z] - YYYY-MM-DD` and open a fresh
    empty `## [Unreleased]` above it.
-4. Commit and push to `main`.
+4. Commit and push to `dev`; CI moves `main` forward when every check passes.
 5. `gh release create vX.Y.Z` with notes drawn from the changelog section. Add `--prerelease`
    for a beta.
 6. The `Release` workflow zips `custom_components/home_generative_agent/` and attaches

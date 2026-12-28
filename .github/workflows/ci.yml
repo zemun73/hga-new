@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
 
 permissions:
@@ -45,3 +45,29 @@ jobs:
       # own types are not checked yet.
       - run: pip install pyright==1.1.414 && pyright --pythonpath "$(which python)" custom_components
       - run: PYTHONPATH=$PWD pytest -v -p no:cacheprovider --timeout=120 --durations=15
+
+  audit:
+    # Known vulnerabilities, to read. Not a gate: Home Assistant pins some of
+    # these packages itself and an advisory can appear without any change here.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - run: pip install pip-audit && pip-audit -r requirements_runtime_manifest.txt
+
+  promote:
+    # HACS follows main: it moves only to a commit that passed.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    needs: [lint, tests]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      # Fast-forward only: a main that moved on is never overwritten.
+      - run: git push origin "HEAD:refs/heads/main"
