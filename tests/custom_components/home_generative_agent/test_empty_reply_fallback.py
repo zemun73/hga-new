@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 An empty reply after a tool round says "Done." only when the tools acted (#1013).
 

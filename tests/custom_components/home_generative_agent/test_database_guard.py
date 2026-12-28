@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Tests for the no-database guard (#615) and the pgvector setup error (#756).
 

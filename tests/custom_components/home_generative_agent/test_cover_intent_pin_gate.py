@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Cover and valve intents must reach the Critical Action PIN gate (#770).
 

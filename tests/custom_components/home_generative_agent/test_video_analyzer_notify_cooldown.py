@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Tests for the video analyzer's notification cooldowns (issues #672 and #721).
 

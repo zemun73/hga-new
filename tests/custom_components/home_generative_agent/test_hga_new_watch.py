@@ -1,6 +1,5 @@
 """The watch reports a device once it stays down, and tells when it is back."""
 
-# ruff: noqa: S101
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta

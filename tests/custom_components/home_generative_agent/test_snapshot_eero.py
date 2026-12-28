@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """The eero runtime adapter: clients and settings read from the coordinator."""
 
 from __future__ import annotations

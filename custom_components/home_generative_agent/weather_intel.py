@@ -12,12 +12,12 @@ from __future__ import annotations
 
 import logging
 from datetime import timedelta
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import aiohttp
 import voluptuous as vol
-from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse
+from homeassistant.core import HomeAssistant, ServiceCall  # noqa: TC002
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
@@ -25,7 +25,6 @@ from homeassistant.util import dt as dt_util
 
 from . import weather_core as core
 from .const import DOMAIN
-from .iceman_music import _merge as _merge_pack
 
 if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry
@@ -40,7 +39,6 @@ POLL = timedelta(minutes=5)
 _KEY = f"{DOMAIN}_weather_memory"
 _DATA_KEY = f"{DOMAIN}_weather"
 _MAX_ATTR_WARNINGS = 6
-_PACK = Path(__file__).parent / "weather" / "weather.yaml"
 
 
 def region_entity(emma_id: str) -> str:
@@ -199,67 +197,44 @@ def _simulate(call: ServiceCall) -> dict[str, Any]:
     }
 
 
-async def _install_pack(hass: HomeAssistant) -> None:
-    """Install the Echo Show / Telegram automations and the voice script."""
-    try:
-        s_changed, a_changed = await hass.async_add_executor_job(
-            _merge_pack, hass, "", _PACK
-        )
-        if s_changed:
-            await hass.services.async_call("script", "reload", blocking=True)
-        if a_changed:
-            await hass.services.async_call("automation", "reload", blocking=True)
-        LOGGER.info(
-            "HGA weather pack installed (scripts changed=%s, automations changed=%s)",
-            s_changed,
-            a_changed,
-        )
-    except Exception:
-        LOGGER.exception("HGA weather pack install failed")
+async def async_refresh_warnings(hass: HomeAssistant) -> dict[str, Any]:
+    """Fetch the warnings now (the ``weather_warnings_refresh`` service)."""
+    intel = hass.data.get(_DATA_KEY)
+    if intel is None:
+        msg = "weather warnings are not running"
+        raise HomeAssistantError(msg)
+    return await intel.async_refresh()
+
+
+async def async_simulate_warnings(call: ServiceCall) -> dict[str, Any]:
+    """Run a given feed through the engine (``weather_warnings_simulate``)."""
+    return _simulate(call)
+
+
+SIMULATE_SCHEMA = vol.Schema(
+    {
+        vol.Required("feed"): dict,
+        vol.Optional("now"): str,
+        vol.Optional("memory"): dict,
+        vol.Optional("emma_id"): str,
+        vol.Optional("region_name"): str,
+    }
+)
 
 
 async def async_start_weather(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    """Start the collector, register services and schedule polling."""
+    """Start the collector and schedule polling."""
     try:
         intel = WeatherIntel(hass, dict(core.DEFAULT_REGIONS))
         await intel.async_load()
         hass.data[_DATA_KEY] = intel
 
-        if not hass.services.has_service(DOMAIN, SERVICE_REFRESH):
-
-            async def _refresh(_: ServiceCall) -> dict[str, Any]:
-                return await hass.data[_DATA_KEY].async_refresh()
-
-            async def _sim(call: ServiceCall) -> dict[str, Any]:
-                return _simulate(call)
-
-            hass.services.async_register(
-                DOMAIN,
-                SERVICE_REFRESH,
-                _refresh,
-                supports_response=SupportsResponse.OPTIONAL,
-            )
-            hass.services.async_register(
-                DOMAIN,
-                SERVICE_SIMULATE,
-                _sim,
-                schema=vol.Schema(
-                    {
-                        vol.Required("feed"): dict,
-                        vol.Optional("now"): str,
-                        vol.Optional("memory"): dict,
-                        vol.Optional("emma_id"): str,
-                        vol.Optional("region_name"): str,
-                    }
-                ),
-                supports_response=SupportsResponse.ONLY,
-            )
-
         async def _tick(_: Any) -> None:
             await intel.async_refresh()
 
-        entry.async_on_unload(async_track_time_interval(hass, _tick, POLL))
-        await _install_pack(hass)
+        entry.async_on_unload(
+            async_track_time_interval(hass, _tick, POLL, cancel_on_shutdown=True)
+        )
         await intel.async_refresh()
     except Exception:
         LOGGER.exception("HGA weather intelligence failed to start")

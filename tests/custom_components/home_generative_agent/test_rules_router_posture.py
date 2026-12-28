@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """The router posture rules and the guest-idle derivation that feeds one of them."""
 
 from __future__ import annotations

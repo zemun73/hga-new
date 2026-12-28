@@ -1,4 +1,4 @@
-# ruff: noqa: S101, ANN202
+# ruff: noqa: ANN202
 """HGA NEW spoken "pusti Netflix": starts the app over the set's local door."""
 
 from __future__ import annotations

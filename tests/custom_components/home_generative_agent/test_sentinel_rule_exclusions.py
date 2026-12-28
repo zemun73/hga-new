@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for per-rule entity exclusions and appliance threshold options (#462)."""
 
 from __future__ import annotations

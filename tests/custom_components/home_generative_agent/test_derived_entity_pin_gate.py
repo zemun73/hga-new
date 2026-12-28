@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 A change is followed to the entities computed from it (#820).
 

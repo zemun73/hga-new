@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for camera name → entity_id resolution in agent tools (issue #502)."""
 
 from __future__ import annotations

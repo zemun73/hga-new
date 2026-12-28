@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Tests for suppression upgrades — Issue #260.
 

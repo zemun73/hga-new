@@ -1,6 +1,5 @@
 """The memory backup writes new files and never touches an older one."""
 
-# ruff: noqa: S101
 from __future__ import annotations
 
 import json

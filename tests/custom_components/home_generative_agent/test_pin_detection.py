@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Unit tests for _has_pending_pin_confirmation."""
 
 from __future__ import annotations

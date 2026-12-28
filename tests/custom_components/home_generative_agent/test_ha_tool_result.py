@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """HA 2026.10 wraps tool call results in ``llm.ToolResult`` (issue #735)."""
 
 from __future__ import annotations

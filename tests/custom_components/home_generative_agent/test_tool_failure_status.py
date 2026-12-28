@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Our tools' plain-text refusals reach the graph with the error status (#1023).
 

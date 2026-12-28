@@ -1,4 +1,4 @@
-# ruff: noqa: S101  # noqa: RUF100
+# noqa: RUF100
 """The evening dim: five matching evenings make a habit, then it acts alone."""
 
 from __future__ import annotations

@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for the radio device inventory store."""
 
 from __future__ import annotations

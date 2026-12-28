@@ -1,4 +1,4 @@
-# ruff: noqa: S101, ARG001, ANN202, FBT003, PLC0415
+# ruff: noqa: ARG001, ANN202, FBT003, PLC0415
 """HGA NEW music assistant: intent, search, playback, memory, safety (mock players)."""
 
 from __future__ import annotations
@@ -553,7 +553,7 @@ async def test_a_part_that_cannot_stop_is_paused_instead(hass, ma) -> None:
     odd = STREAMER_PARTS[1]
     st = hass.states.get(odd)
     attrs = dict(st.attributes)
-    attrs["supported_features"] = 512 | 4 | 16384  # no STOP
+    attrs["supported_features"] = 512 | 4 | 16384 | 1  # pause, no STOP
     hass.states.async_set(odd, "playing", attrs)
     agent, *_ = build(hass)
     r = await agent.handle("ugasi strimer")
@@ -1415,7 +1415,7 @@ def test_tv_volume_request() -> None:
 
 
 def test_tv_sound_request() -> None:
-    """ "Pusti televizor" hands the sound to the television; music asks do not."""
+    """A request for "Pusti televizor" hands the sound over; music asks do not."""
     from custom_components.home_generative_agent.hga_new.music.agent import (
         tv_sound_request,
     )
@@ -1689,7 +1689,7 @@ def test_plex_beats_deezer_and_youtube_is_only_the_last_resort() -> None:
         MusicItem("deezer--x://track/2", "Both", "track", ["A"]),
         MusicItem("plex--y://track/3", "Both", "track", ["A"]),
     ]
-    got = QueueKeeper._album_by_rule(items)  # noqa: SLF001
+    got = QueueKeeper._album_by_rule(items)
     assert [g.uri for g in got] == ["ytmusic_x://track/1", "plex--y://track/3"]
 
 

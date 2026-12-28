@@ -1,4 +1,4 @@
-# ruff: noqa: S101, PLR0913
+# ruff: noqa: PLR0913
 """Tests for the ha_native network adapter (docs/network-security-plan.md)."""
 
 from __future__ import annotations

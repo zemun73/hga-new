@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 A PIN confirms only the request its speaker was told about (#1001).
 

@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 A remote Home Assistant's tools reach the agent under their server's name (#843).
 

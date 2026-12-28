@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 One table of inactivity examples for the server and the proposals card.
 

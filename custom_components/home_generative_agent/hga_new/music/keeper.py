@@ -238,7 +238,10 @@ class QueueKeeper:
     def async_start(self) -> None:
         """Start the minute check."""
         self._cancel = async_track_time_interval(
-            self._hass, self._tick, timedelta(seconds=INTERVAL_S)
+            self._hass,
+            self._tick,
+            timedelta(seconds=INTERVAL_S),
+            cancel_on_shutdown=True,
         )
 
     def async_stop(self) -> None:

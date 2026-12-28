@@ -31,7 +31,10 @@ allowed-confusables = ["，", "：", "；", "（", "）", "？"]
     "E501",   # Allow long assertion/import lines in tests
     "PLR2004", # Magic values in assertions are acceptable in tests
     "SLF001", # Tests can access private members for white-box behavior checks
+    "S101",   # pytest is built on assert
 ]
+# Command line tools for training and measuring Nano: not part of the integration.
+"scripts/**/*.py" = ["ALL"]
 
 [lint.flake8-pytest-style]
 fixture-parentheses = false

@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 A Sentinel model on Ollama that reasons with reasoning off says so (#1065).
 

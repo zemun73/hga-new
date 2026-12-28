@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """A PIN confirmation is accepted only from the user's current message."""
 
 from __future__ import annotations

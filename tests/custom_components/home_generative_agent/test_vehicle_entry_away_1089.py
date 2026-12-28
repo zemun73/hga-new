@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """A car's doors, windows and locks away from home are not house entries (#1089)."""
 
 from __future__ import annotations

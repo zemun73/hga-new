@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for the UPnP/IGD adapter (docs/network-security-plan.md, step 7)."""
 
 from __future__ import annotations

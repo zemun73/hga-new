@@ -7,6 +7,18 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### HGA NEW .227
+
+- A failed message (a blocked Telegram bot) no longer stops the spoken warning
+  that follows it, and `sensor.hga_new_health` reports it until one gets through.
+- The music and weather scripts and automations are no longer rewritten at every
+  start. Call `home_generative_agent.install_packs` to install or update them.
+- The weather automation sends to this house's Telegram entity instead of one
+  written into the integration.
+- The weather services are removed when the integration unloads.
+- Czech and Chinese have every key again (in English until translated).
+- The test suite and Ruff are clean, and both now run on GitHub for every push.
+
 ### HGA NEW - no humidifier start before the water sensor answers; Nano's input is kept
 
 - Right after a restart the humidifier waits until its water sensors report.

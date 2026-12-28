@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """What was learned reaches the model as notes; decisions feed the tracker."""
 
 from __future__ import annotations

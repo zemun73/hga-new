@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 A cancelled turn's tool calls get a result in what the model is sent (#947).
 

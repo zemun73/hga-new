@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """The network_client_usage_anomaly rule."""
 
 from __future__ import annotations

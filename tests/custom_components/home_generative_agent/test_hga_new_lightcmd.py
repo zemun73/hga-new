@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for the spoken light commands (no model involved)."""
 
 from __future__ import annotations

@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for the localized Sentinel notification-chrome messages."""
 
 from string import Formatter

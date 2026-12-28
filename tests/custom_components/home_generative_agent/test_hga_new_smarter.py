@@ -1,6 +1,5 @@
 """Grounding in memory, learning from da/ne, intent guess, house summary."""
 
-# ruff: noqa: S101, ANN, D101, E501
 from __future__ import annotations
 
 from types import SimpleNamespace

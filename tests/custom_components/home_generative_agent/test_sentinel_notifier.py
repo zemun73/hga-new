@@ -1,4 +1,4 @@
-# ruff: noqa: S101, PLC0415
+# ruff: noqa: PLC0415
 """Tests for SentinelNotifier — sentinel/notifier.py (Issue #261)."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# ruff: noqa: S101, ANN202
+# ruff: noqa: ANN202
 """
 HGA NEW adapters over real HTTP, against local fake servers.
 

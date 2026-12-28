@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """HGA NEW memory: recall, replacement, validation, decay, bounds, redaction."""
 
 from __future__ import annotations

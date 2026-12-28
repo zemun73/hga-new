@@ -1,4 +1,3 @@
-# ruff: noqa: S101, ANN, E501, D101
 """Two-way Telegram chat: only the one allowed chat, same agents, replies via the Gateway."""
 
 from __future__ import annotations

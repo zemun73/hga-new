@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for the text-to-speech platform (OpenAI and local OpenAI-compatible)."""
 
 from __future__ import annotations

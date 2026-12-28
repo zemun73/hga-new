@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Moods: the plan comes from what each lamp can do, not from names."""
 
 from __future__ import annotations

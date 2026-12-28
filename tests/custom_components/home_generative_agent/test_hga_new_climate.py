@@ -1,4 +1,4 @@
-# ruff: noqa: S101, ARG001, ANN, PLR2004
+# ruff: noqa: ARG001, ANN, PLR2004
 """HGA NEW: LG climate regulation as deterministic logic, in shadow only."""
 
 from __future__ import annotations

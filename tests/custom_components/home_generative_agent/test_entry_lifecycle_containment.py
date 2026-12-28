@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Regression tests for the config-entry lifecycle P2 batch.
 
@@ -41,6 +40,7 @@ import custom_components.home_generative_agent as hga_component
 from custom_components.home_generative_agent import image as image_platform
 from custom_components.home_generative_agent import sensor as sensor_platform
 from custom_components.home_generative_agent.const import DOMAIN
+from custom_components.home_generative_agent.iceman_music import async_register_ma_api
 
 from .test_deferred_start_listener import (
     REMOVE_LISTENER_ERROR,
@@ -746,6 +746,7 @@ async def test_services_yaml_lists_exactly_the_registered_services(
     register_services = cast("Any", hga_component)._register_services
     entry, *_ = await _setup_with_deferred_sentinel_start(hass, monkeypatch)
     register_services(hass, entry)
+    async_register_ma_api(hass)  # per run, from async_setup
     registered = set(hass.services.async_services().get(DOMAIN, {}))
 
     advertised = set(yaml.safe_load((_COMPONENT_DIR / "services.yaml").read_text()))

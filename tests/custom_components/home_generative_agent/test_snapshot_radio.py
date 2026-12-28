@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for the radio adapters (docs/network-security-radio-plan.md)."""
 
 from __future__ import annotations

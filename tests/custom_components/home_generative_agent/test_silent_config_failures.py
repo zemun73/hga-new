@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Regression tests for three settings that failed with nothing in the logs.
 

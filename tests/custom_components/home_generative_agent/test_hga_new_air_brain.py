@@ -14,9 +14,21 @@ from custom_components.home_generative_agent.hga_new.air_brain import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _checker_agrees(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Agree: these tests are about the brain, the checker has its own."""
+
+    async def agree(*_args: object, **_kw: object) -> tuple[bool, str]:
+        return True, ""
+
+    monkeypatch.setattr(
+        "custom_components.home_generative_agent.hga_new.critic.critique", agree
+    )
+
+
 def _facts(pm: float = 120.0) -> AirFacts:
     return AirFacts(
-        pm, 150.0, 38.0, 23.0, 75, (0, 33, 50, 75), True,
+        pm, 150.0, 38.0, 23.0, 75, (0, 33, 50, 75), True,  # noqa: FBT003
         ("Level1", "Level2", "Level3"), "Level2", 12,
     )  # fmt: skip
 
@@ -26,7 +38,7 @@ class _Router:
         self.answers = list(answers)
         self.seen: list[str] = []
 
-    async def complete(self, profile, messages, **kw):  # noqa: ANN001, ANN003, ANN202, ARG002
+    async def complete(self, profile, messages, **kw):  # noqa: ANN003, ANN202
         self.seen.append(messages[1]["content"])
         return SimpleNamespace(
             result=SimpleNamespace(text=self.answers.pop(0)), model_key="fake"

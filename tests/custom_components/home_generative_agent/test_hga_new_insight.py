@@ -1,6 +1,5 @@
 """The brain notices presence, habits and energy; it only tells, never switches."""
 
-# ruff: noqa: S101, ANN, D101, E501
 from __future__ import annotations
 
 from datetime import datetime

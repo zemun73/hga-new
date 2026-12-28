@@ -1,4 +1,4 @@
-# ruff: noqa: S101, TC002
+# ruff: noqa: TC002
 """ICEMAN end to end: router -> JSON plan -> gateway -> verification."""
 
 from __future__ import annotations

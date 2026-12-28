@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Speech that is not for the house, and the sentences a clock answers."""
 
 from __future__ import annotations

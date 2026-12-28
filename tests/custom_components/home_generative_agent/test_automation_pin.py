@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Unit tests for critical-action screening of LLM-authored automations."""
 
 from __future__ import annotations

@@ -1,6 +1,5 @@
 """Broken references: automations/scripts that point at an entity that is gone."""
 
-# ruff: noqa: S101
 from __future__ import annotations
 
 from datetime import UTC, datetime

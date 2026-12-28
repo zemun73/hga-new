@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Pure helpers that clean up model output and repair guessed entity ids."""
 
 from __future__ import annotations

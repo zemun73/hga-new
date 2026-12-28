@@ -1,6 +1,5 @@
 """Habits are found only when they repeat on different days, and only as knowledge."""
 
-# ruff: noqa: S101
 from __future__ import annotations
 
 from custom_components.home_generative_agent.hga_new.memory import (

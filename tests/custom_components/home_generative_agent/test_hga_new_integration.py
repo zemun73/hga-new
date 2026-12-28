@@ -1,4 +1,4 @@
-# ruff: noqa: S101, S105, ANN202, ARG001
+# ruff: noqa: S105, ANN202, ARG001
 """
 HGA NEW wired into Home Assistant: subentry flow, services, status sensor.
 
@@ -722,10 +722,17 @@ async def test_brain_service_routes_and_lists_agents(
     )
     assert got["handled"] is False
     assert [a["name"] for a in got["agents"]] == [
+        "smalltalk",
+        "night-rule",
         "night",
+        "moods",
+        "tv_scene",
+        "tv_app",
         "music",
         "environment",
+        "light_command",
         "arrival",
+        "catalog_command",
         "tv",
         "overview",
         "spots",
@@ -1029,7 +1036,10 @@ async def test_lg_climate_shadow_starts_only_with_the_ac_and_sends_nothing(
 
 
 async def test_daily_report_is_scheduled_for_20_and_sent_once(
-    hass: HomeAssistant, opencode, freezer
+    hass: HomeAssistant,
+    opencode,
+    freezer,
+    monkeypatch,
 ) -> None:
     from datetime import timedelta  # noqa: PLC0415
 
@@ -1039,6 +1049,13 @@ async def test_daily_report_is_scheduled_for_20_and_sent_once(
         async_mock_service,
     )
 
+    async def no_conclusion(*_: object) -> None:
+        """Leave the model out: it takes real time the frozen clock never gives."""
+
+    monkeypatch.setattr(
+        "custom_components.home_generative_agent.hga_new.report.ai_conclusion",
+        no_conclusion,
+    )
     await hass.config.async_set_time_zone("Europe/Belgrade")
     tg = MockConfigEntry(domain="telegram_bot")
     tg.add_to_hass(hass)

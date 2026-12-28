@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Undo, and the check that an automatic action shows (#789, step 4).
 

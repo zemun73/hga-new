@@ -1,6 +1,6 @@
 """Archive notes reach the chat model only when asked for, and only safe ones."""
 
-# ruff: noqa: S101, ANN002
+# ruff: noqa: ANN002
 from __future__ import annotations
 
 from datetime import datetime

@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Embeddings keep-alive setting and the cold-load room in the call limit (#1151)."""
 
 from __future__ import annotations

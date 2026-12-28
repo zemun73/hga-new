@@ -1,4 +1,4 @@
-# ruff: noqa: S101, ANN202
+# ruff: noqa: ANN202
 """HGA NEW "gledam televizor": music off, lamps low, said from the real results."""
 
 from __future__ import annotations

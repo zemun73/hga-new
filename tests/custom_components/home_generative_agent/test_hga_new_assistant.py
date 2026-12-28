@@ -1,6 +1,6 @@
 """The assistant understands free sentences; it only talks, reads and proposes."""
 
-# ruff: noqa: S101, ANN002, ANN003, ANN202, PLC0415
+# ruff: noqa: ANN002, ANN003, ANN202, PLC0415
 from __future__ import annotations
 
 import json

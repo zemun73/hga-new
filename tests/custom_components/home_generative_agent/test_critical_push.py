@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for the critical push rewrite on safety automations (#869)."""
 
 from __future__ import annotations

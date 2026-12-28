@@ -1,6 +1,5 @@
 """A sentence about you becomes a conclusion; nothing is ever switched."""
 
-# ruff: noqa: S101
 from __future__ import annotations
 
 from types import SimpleNamespace

@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 The deterministic line that names the action a PIN confirms.
 

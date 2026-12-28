@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """get_entity_history resolves only entities exposed to Assist (issue #716)."""
 
 from __future__ import annotations

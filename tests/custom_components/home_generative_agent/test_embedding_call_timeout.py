@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 An embedding provider that never answers gives up, and the next one is tried (#969).
 

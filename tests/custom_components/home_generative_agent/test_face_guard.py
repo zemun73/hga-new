@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Tests for the inert-unknown-person-rules repair issue (core/face_guard.py).
 

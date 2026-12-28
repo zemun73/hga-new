@@ -1,6 +1,5 @@
 """Self-monitoring: repeated agent failures, MCP errors, the Gateway canary."""
 
-# ruff: noqa: S101
 from __future__ import annotations
 
 from types import SimpleNamespace

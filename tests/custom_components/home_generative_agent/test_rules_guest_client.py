@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """The network_guest_client_present rule."""
 
 from __future__ import annotations

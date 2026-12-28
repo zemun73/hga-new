@@ -1,6 +1,5 @@
 """The lights agent answers questions about the lamps and never takes commands."""
 
-# ruff: noqa: S101
 from __future__ import annotations
 
 import pytest

@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 A person in a zone inside the home zone is home (#1140).
 

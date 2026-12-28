@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for the network-identifier gate in front of every model call."""
 
 from __future__ import annotations

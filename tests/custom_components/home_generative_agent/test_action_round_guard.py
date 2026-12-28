@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for correction rounds: a refused automation must not eat its retry."""
 
 from __future__ import annotations

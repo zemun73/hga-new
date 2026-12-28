@@ -1,4 +1,3 @@
-# ruff: noqa: S101, ANN, E501
 """HGA NEW hallway light: on with presence, off two minutes after it."""
 
 from __future__ import annotations

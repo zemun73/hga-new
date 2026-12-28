@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Checks for the in-card translation table of ``www/hga-proposals-card.js``.
 

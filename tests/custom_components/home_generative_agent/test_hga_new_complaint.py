@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """HGA NEW: a bare complaint is answered with a question, never acted on."""
 
 from __future__ import annotations

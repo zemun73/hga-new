@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 A Sentinel run that outlives its bounded stop writes and acts no more.
 

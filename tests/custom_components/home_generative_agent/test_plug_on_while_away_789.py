@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 A listed plug still on after everyone left (#789).
 

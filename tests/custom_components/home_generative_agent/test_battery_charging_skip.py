@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """A phone on the charger raises no low-battery alert from its last level."""
 
 from __future__ import annotations

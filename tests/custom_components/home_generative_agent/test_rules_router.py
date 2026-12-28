@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """The network_unknown_device_joined rule."""
 
 from __future__ import annotations

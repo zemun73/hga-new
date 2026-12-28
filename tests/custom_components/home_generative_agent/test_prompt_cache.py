@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Tests for core/prompt_cache.py — issue #617.
 

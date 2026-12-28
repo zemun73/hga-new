@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Regression tests for #762: a level-increase PIN set in Basic setup was ignored.
 

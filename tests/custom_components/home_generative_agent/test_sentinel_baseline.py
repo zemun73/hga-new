@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for SentinelBaselineUpdater — sentinel/baseline.py (Issue #265)."""
 
 from __future__ import annotations

@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Regression tests for the CONF_LLM_HASS_API default.
 

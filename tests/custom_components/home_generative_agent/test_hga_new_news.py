@@ -1,6 +1,6 @@
 """The news agent writes Latin letters, joins the same story and puts it first."""
 
-# ruff: noqa: S101, RUF001, D101
+# ruff: noqa: RUF001, D101
 from __future__ import annotations
 
 from typing import Any

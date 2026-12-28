@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Re-checking providers that failed their setup health check (issue #711).
 

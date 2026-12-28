@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 The Sentinel Model feature: a model tier of its own for Sentinel (#866).
 

@@ -6,7 +6,7 @@ import math
 from typing import Any
 
 import pytest
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant  # noqa: TC002
 
 from custom_components.home_generative_agent.hga_new.environment.engine import (
     WATER_SENSORS,
@@ -82,7 +82,7 @@ def _says(by_kind: dict[str, str]) -> Any:
     return ask
 
 
-async def test_nano_outranks_the_rules(hass: HomeAssistant, devices) -> None:
+async def test_nano_outranks_the_rules(hass: HomeAssistant, devices) -> None:  # noqa: ARG001
     """The rules want the humidifier on and 75 %; Nano says otherwise."""
     _lead(hass, AIR_SWITCH)
     hass.states.async_set("input_boolean.owner", "on")
@@ -104,7 +104,10 @@ async def test_nano_outranks_the_rules(hass: HomeAssistant, devices) -> None:
 
 @pytest.mark.parametrize(("pm", "speed"), [("40", 33), ("167", 75)])
 async def test_nano_cannot_weaken_the_purifier_in_bad_air(
-    hass: HomeAssistant, house, pm: str, speed: int
+    hass: HomeAssistant,
+    house,  # noqa: ARG001
+    pm: str,
+    speed: int,
 ) -> None:
     """Above the alert level it keeps running; from 50 it follows the rule."""
     _lead(hass, AIR_SWITCH)
@@ -116,7 +119,7 @@ async def test_nano_cannot_weaken_the_purifier_in_bad_air(
     assert d.purifier_target == speed
 
 
-async def test_silent_nano_leaves_the_rules(hass: HomeAssistant, devices) -> None:
+async def test_silent_nano_leaves_the_rules(hass: HomeAssistant, devices) -> None:  # noqa: ARG001
     """No server, no change in behaviour."""
     _lead(hass, AIR_SWITCH)
 
@@ -162,7 +165,8 @@ def test_a_step_is_requested_as_that_step(pct: int, sent: int) -> None:
 
 
 async def test_an_empty_humidifier_is_not_switched_on(
-    hass: HomeAssistant, devices
+    hass: HomeAssistant,
+    devices,  # noqa: ARG001
 ) -> None:
     """Neither the rules nor Nano start it while its water sensor is on."""
     _lead(hass, AIR_SWITCH)
@@ -175,7 +179,7 @@ async def test_an_empty_humidifier_is_not_switched_on(
     assert "humidifier_no_water" in d.advice
 
 
-async def test_an_unknown_water_state_waits(hass: HomeAssistant, devices) -> None:
+async def test_an_unknown_water_state_waits(hass: HomeAssistant, devices) -> None:  # noqa: ARG001
     """Right after a restart the water sensor has not answered yet."""
     _lead(hass, AIR_SWITCH)
     hass.states.async_set(WATER_SENSORS[0], "unavailable")

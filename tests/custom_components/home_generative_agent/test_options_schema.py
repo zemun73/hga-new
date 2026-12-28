@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for the global options schema layout."""
 
 from __future__ import annotations

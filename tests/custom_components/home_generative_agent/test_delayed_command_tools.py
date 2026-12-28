@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 A delayed command reaches the timer tool once, with the delay given once.
 

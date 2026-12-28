@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for the OpenAI speech-to-text platform."""
 
 from __future__ import annotations

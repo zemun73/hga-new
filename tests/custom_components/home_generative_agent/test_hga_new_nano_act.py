@@ -34,7 +34,7 @@ def test_what_the_device_cannot_do_is_rejected() -> None:
 
 
 def test_every_policy_answer_is_valid_for_its_device() -> None:
-    rng = random.Random(5)
+    rng = random.Random(5)  # noqa: S311
     for _ in range(20000):
         device = act_data.one(rng, act)
         answer = act_data.label(device)
@@ -49,7 +49,7 @@ def test_a_plug_moves_only_when_the_habit_says_so() -> None:
     assert not act.allowed(plug, "off")
     assert act.allowed({**plug, "habit": "off"}, "off")
     assert not act.allowed({"kind": "light", "hold": 1}, "off")
-    rng = random.Random(9)
+    rng = random.Random(9)  # noqa: S311
     for _ in range(5000):
         device = act_data.one(rng, act)
         assert act.allowed(device, act_data.label(device).split()[0]), device

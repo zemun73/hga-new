@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 The audit flags an exposed group holding a sensitive cover or lock (#793).
 

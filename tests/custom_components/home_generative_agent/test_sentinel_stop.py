@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Sentinel stop paths (#985).
 

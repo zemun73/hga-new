@@ -1,6 +1,5 @@
 """A request with several parts runs as an ordered, checked plan."""
 
-# ruff: noqa: S101
 from __future__ import annotations
 
 from typing import Any

@@ -1,7 +1,5 @@
 """The user changing what the brain just changed is recorded as a correction."""
 
-# ruff: noqa: S101
-
 from __future__ import annotations
 
 from custom_components.home_generative_agent.hga_new.gateway.audit import AuditLog

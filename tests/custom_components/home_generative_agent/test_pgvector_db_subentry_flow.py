@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Saving the Database settings reloads an entry that is not running (#748)."""
 
 from __future__ import annotations

@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 How a garage relay's PIN hold reads a call's targets (#804).
 

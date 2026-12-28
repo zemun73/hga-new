@@ -1,6 +1,6 @@
 """The planner looks ahead from trends and only ever advises."""
 
-# ruff: noqa: S101, D101, FBT001, FBT002
+# ruff: noqa: D101, FBT001, FBT002
 from __future__ import annotations
 
 from custom_components.home_generative_agent.hga_new.planning import (

@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for the entity/service existence check on LLM-authored automations."""
 
 from __future__ import annotations

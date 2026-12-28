@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 A device is a lock, or an alarm, by what Home Assistant matches (#782).
 

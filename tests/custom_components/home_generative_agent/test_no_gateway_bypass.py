@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Nothing makes a Home Assistant call outside the Tool Gateway without being listed.
 
@@ -39,6 +38,8 @@ LEGACY = {
     "agent/tools.py:_execute_pending_action:async_call_tool": 1,
     "agent/tools.py:_perform_alarm_control:async_call": 1,
     "agent/tools.py:_async_write_automation:async_call": 1,
+    # phase 3 - reload after the administrator asked for the shipped YAML
+    "packs.py:async_install_packs:async_call": 1,
     # phase 3 - camera snapshots
     "__init__.py:_handle_save_and_analyze_snapshot:async_call": 1,
     "core/video_analyzer.py:_capture_snapshot:async_call": 1,

@@ -1,6 +1,5 @@
 """Guard: the new brain acts on the house only through the Tool Gateway."""
 
-# ruff: noqa: S101
 from __future__ import annotations
 
 import re

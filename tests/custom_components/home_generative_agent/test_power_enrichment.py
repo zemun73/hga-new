@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for sentinel power sensor history enrichment."""
 
 from __future__ import annotations

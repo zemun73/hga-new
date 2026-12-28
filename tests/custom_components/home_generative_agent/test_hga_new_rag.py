@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 HGA NEW retrieval: routing, context limit, and a real PostgreSQL + pgvector.
 

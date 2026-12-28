@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Regression tests for the deferred background-engine start listeners.
 

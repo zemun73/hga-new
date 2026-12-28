@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Sensors named in the home's language, told apart by device class (#961, #962)."""
 
 from __future__ import annotations

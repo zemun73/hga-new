@@ -1,4 +1,4 @@
-# ruff: noqa: S101, E402
+# ruff: noqa: E402
 """Unit tests for _stream_langgraph_to_ha generator in conversation.py."""
 
 from __future__ import annotations

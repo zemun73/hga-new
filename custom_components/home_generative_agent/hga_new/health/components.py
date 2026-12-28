@@ -30,6 +30,8 @@ def build_checks(
         Check("models", lambda: _models_probe(rt), recover=lambda: _models_fix(rt)),
         Check("semantic_memory", _semantic_memory_probe),
     ]
+    if getattr(rt, "gateway", None) is not None:
+        checks.append(Check("notifications", lambda: _notifications_probe(rt)))
     engine = rt.tasks
     if engine is not None:
         checks.append(
@@ -98,6 +100,15 @@ def _semantic_memory_probe() -> CheckResult:
             "keywords (embedding provider unavailable or its quota is used up)",
         )
     return CheckResult()
+
+
+def _notifications_probe(rt: HgaNewRuntime) -> CheckResult:
+    """Say so when a message could not be delivered and none went through since."""
+    failed = getattr(rt.gateway, "undelivered", None)
+    if not failed:
+        return CheckResult()
+    what = "; ".join(f"{k}: {v}" for k, v in list(failed.items())[:3])
+    return CheckResult(Level.DEGRADED, f"messages are not delivered ({what})"[:300])
 
 
 def _models_probe(rt: HgaNewRuntime) -> CheckResult:

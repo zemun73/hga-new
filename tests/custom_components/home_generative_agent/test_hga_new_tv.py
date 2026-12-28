@@ -1,4 +1,4 @@
-# ruff: noqa: S101, ANN202, PLC0415
+# ruff: noqa: ANN202, PLC0415
 """HGA NEW television: state, a Da/Ne proposal to switch it off, nothing else."""
 
 from __future__ import annotations

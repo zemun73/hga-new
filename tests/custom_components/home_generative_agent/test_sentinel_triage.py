@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for SentinelTriageService — sentinel/triage.py (Issue #262)."""
 
 from __future__ import annotations

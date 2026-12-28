@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """OpenAI models on the Responses API: routing, effort, the request and the reply."""
 
 from __future__ import annotations

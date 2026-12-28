@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Sentinel's autonomy level and override duration are settings (#783).
 

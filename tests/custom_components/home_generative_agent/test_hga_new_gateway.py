@@ -1,4 +1,4 @@
-# ruff: noqa: S101, ARG001, S105, S106, ANN202, TC002
+# ruff: noqa: ARG001, S105, S106, ANN202, TC002
 """HGA NEW Tool Gateway against a real Home Assistant core (test instance)."""
 
 from __future__ import annotations
@@ -329,3 +329,33 @@ async def test_wiz_lights_are_not_protected_by_default(hass, calls) -> None:
         ADMIN, ToolCall("light", "turn_off", ["light.wiz_rgbw_tunable_fa41fc"])
     )
     assert res.outcome is not ExecutionOutcome.DENIED
+
+
+async def test_a_blocked_bot_is_a_failed_call_and_is_remembered(hass) -> None:
+    """A library's own error must not escape, and health has to hear of it."""
+
+    class ForbiddenError(Exception):
+        pass
+
+    blocked = True
+
+    async def send(_call: ServiceCall) -> None:
+        if blocked:
+            msg = "bot was blocked by the user"
+            raise ForbiddenError(msg)
+
+    hass.services.async_register("notify", "send_message", send)
+    hass.states.async_set("notify.me", "unknown")
+    gateway, _ = make_gateway(hass)
+    call = ToolCall("notify", "send_message", ["notify.me"], {"message": "x"})
+
+    result = await gateway.async_execute(CONTROL, call)
+
+    assert not result.ok
+    assert "Forbidden" in result.detail
+    assert list(gateway.undelivered) == ["notify.send_message notify.me"]
+
+    blocked = False
+    again = ToolCall("notify", "send_message", ["notify.me"], {"message": "x"})
+    assert (await gateway.async_execute(CONTROL, again)).ok
+    assert not gateway.undelivered

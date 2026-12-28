@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Tests for the PIN / local-intents pipeline conflict repair issue.
 

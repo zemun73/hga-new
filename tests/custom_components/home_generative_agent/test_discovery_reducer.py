@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for discovery snapshot reducer."""
 
 from __future__ import annotations

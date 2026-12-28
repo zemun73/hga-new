@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Discovery over the network section: reducer, templates, evaluators, keys."""
 
 from __future__ import annotations

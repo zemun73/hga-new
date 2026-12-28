@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for the per-tool exclusion list (issue #570)."""
 
 from __future__ import annotations

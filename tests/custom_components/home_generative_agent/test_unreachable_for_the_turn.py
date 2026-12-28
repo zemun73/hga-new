@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 A provider a turn cannot connect to is tried once in that turn (#1027).
 

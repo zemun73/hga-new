@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Unit tests for tool retrieval logic (RAG, safety net, fallbacks)."""
 
 from __future__ import annotations

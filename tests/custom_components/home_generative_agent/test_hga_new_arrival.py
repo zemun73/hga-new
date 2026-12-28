@@ -1,6 +1,5 @@
 """The arrival sentence arms the away-off for today; the Gateway rule is narrow."""
 
-# ruff: noqa: S101, ANN
 from __future__ import annotations
 
 from types import SimpleNamespace

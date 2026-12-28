@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for user-configurable VLM prompt overrides (issue #497)."""
 
 from __future__ import annotations

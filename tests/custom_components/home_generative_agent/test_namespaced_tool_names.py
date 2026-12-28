@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Unit tests for Home Assistant's namespaced LLM tool names.
 

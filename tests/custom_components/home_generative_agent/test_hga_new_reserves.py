@@ -1,4 +1,4 @@
-# ruff: noqa: S101, D101
+# ruff: noqa: D101
 """HGA NEW free-tier reserves: keys, routing order and model discovery."""
 
 from __future__ import annotations

@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for stalled model providers: fail over, fail fast, recover (#828)."""
 
 from __future__ import annotations

@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Sentinel LLM layers must survive provider errors (issue #465).
 

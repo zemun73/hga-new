@@ -1,4 +1,4 @@
-# ruff: noqa: S101, TC002, ARG001, ANN
+# ruff: noqa: TC002, ARG001, ANN
 """HGA NEW lights: the brain decides about room lamps from entities and memory."""
 
 from __future__ import annotations

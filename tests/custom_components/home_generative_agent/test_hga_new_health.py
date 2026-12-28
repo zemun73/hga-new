@@ -1,9 +1,10 @@
-# ruff: noqa: S101, D101, PLW0108, RUF059
+# ruff: noqa: D101, PLW0108, RUF059
 """HGA NEW self-diagnosis and self-healing: the Health Supervisor."""
 
 from __future__ import annotations
 
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -16,6 +17,7 @@ from custom_components.home_generative_agent.hga_new.health import (
 )
 from custom_components.home_generative_agent.hga_new.health.components import (
     HEARTBEAT_S,
+    _notifications_probe,
     build_checks,
 )
 from custom_components.home_generative_agent.hga_new.tasks import IncidentManager
@@ -302,3 +304,13 @@ async def test_a_loop_that_goes_silent_is_noticed_through_its_heartbeat() -> Non
     rep = await sup.run_once()
     assert rep["components"]["task_engine"]["level"] == "degraded"
     assert "no heartbeat" in rep["components"]["task_engine"]["detail"]
+
+
+def test_an_undelivered_message_shows_until_one_gets_through() -> None:
+    rt = MagicMock()
+    rt.gateway.undelivered = {}
+    assert _notifications_probe(rt).level is Level.OK
+    rt.gateway.undelivered = {"notify.send_message notify.me": "Forbidden: blocked"}
+    got = _notifications_probe(rt)
+    assert got.level is Level.DEGRADED
+    assert "Forbidden" in got.detail

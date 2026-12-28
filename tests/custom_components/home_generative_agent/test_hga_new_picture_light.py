@@ -1,4 +1,4 @@
-# ruff: noqa: S101, ARG001, ARG005, ANN, E501
+# ruff: noqa: ARG001, ARG005, ANN, E501
 """HGA NEW picture light: on at dusk, off at midnight, run by the brain."""
 
 from __future__ import annotations

@@ -1,6 +1,5 @@
 """The scorecard only reads, counts honestly and says what it cannot measure."""
 
-# ruff: noqa: S101
 from __future__ import annotations
 
 from types import SimpleNamespace

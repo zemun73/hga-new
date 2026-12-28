@@ -1,4 +1,4 @@
-# ruff: noqa: S101, ARG001, ARG005, D101, ANN003, RET504
+# ruff: noqa: ARG001, ARG005, D101, ANN003, RET504
 """HGA NEW planning and autonomy: queue, workers, leases, watchdog, incidents."""
 
 from __future__ import annotations

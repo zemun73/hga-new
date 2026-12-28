@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Model probe: each model is tried alone and one failure never stops the rest."""
 
 from __future__ import annotations

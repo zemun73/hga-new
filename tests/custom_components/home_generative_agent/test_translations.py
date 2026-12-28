@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Parity checks for strings.json and the translation files (Issue #494).
 

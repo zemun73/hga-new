@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """A Sentinel model on servers of its own is not held back by chat (#877)."""
 
 from __future__ import annotations

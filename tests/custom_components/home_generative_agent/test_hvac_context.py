@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Heating and cooling explain power findings, never hide them (#922)."""
 
 from __future__ import annotations

@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 A remote Home Assistant's intent and script tools are held for the PIN (#840).
 

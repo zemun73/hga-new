@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Camera captions not written for 30 days are deleted, a batch at a time (#709).
 

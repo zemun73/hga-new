@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """get_entity_history reads its times as the home's local wall clock."""
 
 from __future__ import annotations

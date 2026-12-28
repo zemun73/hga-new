@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Summarizing a conversation that used tools sends no tool calls (#1045).
 

@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 The PIN gate reads the tools of Home Assistant's admin-only API (#918).
 

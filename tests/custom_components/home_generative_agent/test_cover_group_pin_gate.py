@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Garage covers are held by device class and through groups (#773).
 

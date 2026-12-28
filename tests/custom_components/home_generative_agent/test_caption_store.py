@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Camera captions name their camera; older ones get it in the background (#706)."""
 
 from __future__ import annotations

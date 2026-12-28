@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Issue #618: the Anthropic SDK client is built once, off the event loop.
 

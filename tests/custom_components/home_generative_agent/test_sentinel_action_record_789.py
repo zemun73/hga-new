@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 The record and the notice of an automatic action (#789, step 4).
 

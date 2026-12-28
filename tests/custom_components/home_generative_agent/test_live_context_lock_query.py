@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """GetLiveContext lock-state queries must reach HA with arguments it accepts."""
 
 from __future__ import annotations

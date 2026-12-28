@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for SentinelExecutionService guardrails — Issue #259."""
 
 from __future__ import annotations

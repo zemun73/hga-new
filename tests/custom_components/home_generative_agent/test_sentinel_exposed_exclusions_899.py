@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Exclusions on the sensitive-exposure aggregate apply per entity (#899).
 

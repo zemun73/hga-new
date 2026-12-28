@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Intent scripts are PIN-gated by what their action does (#779).
 

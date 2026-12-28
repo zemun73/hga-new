@@ -2180,8 +2180,42 @@ def _register_entry_service(  # noqa: PLR0913
     entry.async_on_unload(partial(hass.services.async_remove, DOMAIN, service))
 
 
+def _register_pack_services(hass: HomeAssistant, entry: HGAConfigEntry) -> None:
+    """Register the weather services and the on-request pack installer."""
+    from . import weather_intel  # noqa: PLC0415
+    from .packs import async_install_packs  # noqa: PLC0415
+
+    async def _refresh(_: ServiceCall) -> dict[str, Any]:
+        return await weather_intel.async_refresh_warnings(hass)
+
+    _register_entry_service(
+        hass,
+        entry,
+        "weather_warnings_refresh",
+        _refresh,
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+    _register_entry_service(
+        hass,
+        entry,
+        "weather_warnings_simulate",
+        weather_intel.async_simulate_warnings,
+        schema=weather_intel.SIMULATE_SCHEMA,
+        supports_response=SupportsResponse.ONLY,
+    )
+    _register_entry_service(
+        hass,
+        entry,
+        "install_packs",
+        partial(async_install_packs, hass),
+        schema=vol.Schema({}),
+        supports_response=SupportsResponse.OPTIONAL,
+    )
+
+
 def _register_services(hass: HomeAssistant, entry: HGAConfigEntry) -> None:  # noqa: PLR0915
     """Register integration services."""
+    _register_pack_services(hass, entry)
 
     async def _handle_save_and_analyze_snapshot(call: ServiceCall) -> None:
         """Capture a snapshot, analyze it, and publish 'latest' for targeted cameras."""
@@ -5088,12 +5122,6 @@ async def async_setup_entry(hass: HomeAssistant, entry: HGAConfigEntry) -> bool:
     # so the view resolves the currently loaded entry per request instead of
     # pinning the one that happened to register it (see EnrollPersonView).
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
-
-    from .iceman_music import async_install as _iceman_install  # noqa: PLC0415
-
-    entry.async_create_background_task(
-        hass, _iceman_install(hass), "hga_iceman_music_install"
-    )
 
     from .weather_intel import async_start_weather  # noqa: PLC0415
 

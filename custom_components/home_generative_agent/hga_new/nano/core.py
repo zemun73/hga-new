@@ -80,7 +80,7 @@ class Decision:
     source: str = "rules"
 
 
-def rules(event: dict[str, Any]) -> Decision:
+def rules(event: dict[str, Any]) -> Decision:  # noqa: PLR0911
     """Decide without a model; also the baseline the model has to beat."""
     kind = str(event.get("event", ""))
     topic = str(event.get("topic", ""))
@@ -91,20 +91,20 @@ def rules(event: dict[str, Any]) -> Decision:
     if event.get("conflict"):
         return Decision("escalate")
     if kind == "unavailable":
-        if minutes >= 60:
+        if minutes >= 60:  # noqa: PLR2004
             return Decision("task", "device_health")
         return Decision("ignore")
     if kind == "action_failed":
-        if times >= 3:
+        if times >= 3:  # noqa: PLR2004
             return Decision("task", "device_health")
         return Decision("note")
     if kind == "user_override":
-        if times >= 3:
+        if times >= 3:  # noqa: PLR2004
             return Decision("task", "habits")
         return Decision("note")
     if kind in ("above_limit", "below_limit"):
         return Decision("task", _TASK_OF.get(topic, "device_health"))
-    if kind == "left_on" and minutes >= 60 and event.get("anyone_home") is False:
+    if kind == "left_on" and minutes >= 60 and event.get("anyone_home") is False:  # noqa: PLR2004
         return Decision("task", _TASK_OF.get(topic, "energy"))
     return Decision("ignore")
 
@@ -176,7 +176,7 @@ class NanoBrain:
                 answer = rules(event)
             self._seen[key] = now
             if answer.action == "escalate":
-                self._escalated = [t for t in self._escalated if now - t < 86400]
+                self._escalated = [t for t in self._escalated if now - t < 86400]  # noqa: PLR2004
                 if len(self._escalated) >= self._daily:
                     return Decision("note", source="limit")
                 self._escalated.append(now)

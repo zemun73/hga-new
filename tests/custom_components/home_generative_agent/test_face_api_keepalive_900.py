@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 A dead keep-alive connection must not drop a frame's face results (issue #900).
 

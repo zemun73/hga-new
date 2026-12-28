@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Tests for the memory store's embedding model record (#855).
 

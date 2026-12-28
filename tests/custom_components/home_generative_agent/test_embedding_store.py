@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Tests for the memory store's tables and vector size (#760).
 

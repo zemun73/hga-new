@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Sentinel auto-execution follows what an action starts (#831).
 

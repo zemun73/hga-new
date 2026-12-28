@@ -1,4 +1,3 @@
-# ruff: noqa: S101, ANN, E501, ARG001
 """The brain's own away mode: it switches off, remembers and brings things back."""
 
 from __future__ import annotations

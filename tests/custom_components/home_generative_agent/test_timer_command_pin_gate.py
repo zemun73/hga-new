@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 A command left for Home Assistant to run later needs the PIN now.
 

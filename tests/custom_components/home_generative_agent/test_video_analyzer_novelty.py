@@ -1,4 +1,4 @@
-# ruff: noqa: S101, ERA001
+# ruff: noqa: ERA001
 """
 Regression tests for VideoAnalyzer caption novelty / deduplication logic.
 

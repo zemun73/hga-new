@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """The device inventory's router source, and the engine's client commit."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# ruff: noqa: S101, TC002, ARG001, ARG005, ANN, SLF001, PLR2004, PLR0913
+# ruff: noqa: TC002, ARG001, ARG005, ANN, SLF001, PLR2004, PLR0913
 # ruff: noqa: PLW0108, TRY003, EM101
 """HGA NEW Logic Engine: deterministic rules, no model, through the Gateway."""
 

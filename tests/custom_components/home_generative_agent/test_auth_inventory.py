@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for the persistent, non-secret auth inventory."""
 
 from __future__ import annotations

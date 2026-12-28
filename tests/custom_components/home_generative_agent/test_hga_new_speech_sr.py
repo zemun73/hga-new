@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Numbers as Serbian words and the spoken air answer."""
 
 from __future__ import annotations

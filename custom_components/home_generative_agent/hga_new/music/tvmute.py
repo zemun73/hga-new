@@ -104,7 +104,7 @@ class TvMuter:
         """Listen to the players, and look every few seconds."""
         self._unsub = self._hass.bus.async_listen("state_changed", self._changed)
         self._tick_unsub = async_track_time_interval(
-            self._hass, self._tick, CHECK_EVERY
+            self._hass, self._tick, CHECK_EVERY, cancel_on_shutdown=True
         )
         self._hass.async_create_task(self._load())
 

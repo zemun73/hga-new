@@ -1,4 +1,4 @@
-# ruff: noqa: S101, PT018, ANN202, PLR0913, PLC0415, RUF059
+# ruff: noqa: PT018, ANN202, PLR0913, PLC0415, RUF059
 """Tests for the MeteoAlarm parser and decision engine (sample data only)."""
 
 from __future__ import annotations

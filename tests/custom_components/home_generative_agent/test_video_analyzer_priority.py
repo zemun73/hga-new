@@ -1,4 +1,4 @@
-# ruff: noqa: S101, S108, PYI034
+# ruff: noqa: S108, PYI034
 """
 Tests for video analyzer priority management.
 

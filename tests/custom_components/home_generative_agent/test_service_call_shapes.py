@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 The PIN gate reads the service a tool calls from every shape it can take (#837).
 

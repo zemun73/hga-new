@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Phase 1: old paths ask the gateway what it would do and nothing is blocked."""
 
 from __future__ import annotations

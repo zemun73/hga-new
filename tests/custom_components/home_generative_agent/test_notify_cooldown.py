@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for the pure notification cooldown policy (issues #672 and #721)."""
 
 from __future__ import annotations

@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for canonical derived.* evidence-path handling (issue #524)."""
 
 from __future__ import annotations

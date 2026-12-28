@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Template entities and input buttons are PIN-gated by what they run (#780).
 

@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 An API key echoed by h11 never reaches a log line, an error or a traceback.
 

@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for keeping the previous turn's tools bound on a short follow-up (#920)."""
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# ruff: noqa: S101, ARG001, ANN
+# ruff: noqa: ARG001, ANN
 """HGA NEW kitchen: four WiZ bulbs run by the brain as one light."""
 
 from __future__ import annotations
@@ -191,7 +191,9 @@ def kitchen(hass: HomeAssistant):
 
 def make(hass, memory=None, *, exempt=True, protect=True):
     audit = AuditLog(None)
-    policy = ToolPolicy() if protect else ToolPolicy(protected=())
+    # The house no longer protects the WiZ bulbs by default; the mechanism of
+    # protection and exemption is still tested against a policy that does.
+    policy = ToolPolicy(protected=("light.wiz_*",) if protect else ())
     gw = ToolGateway(hass, policy, audit, execute=True, verify_timeout_s=0.5)
     if exempt:
         gw.exempt_protected("lights", list(DEFAULT_BULBS))

@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """HGA NEW FreeLLMAPI router and scene helpers (pure logic)."""
 
 from __future__ import annotations

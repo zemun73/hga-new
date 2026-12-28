@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Unit tests for conversation.py helpers (MultiLLMAPI, _run_tool_index_background).
 
@@ -2801,7 +2800,8 @@ def test_render_system_prompt_moves_date_time_out_of_the_stable_prefix(
         MagicMock(), "lindo", llm_api, has_tools=True
     )
 
-    assert volatile == ha_llm.DATE_TIME_PROMPT.strip()
+    assert volatile.startswith(ha_llm.DATE_TIME_PROMPT.strip())
+    assert "Day of week: " in volatile
     assert "Current time is" not in stable
     assert stable.startswith(ha_llm.DEFAULT_INSTRUCTIONS_PROMPT)
     assert "You are in the America/Los_Angeles timezone." in stable
@@ -2823,7 +2823,8 @@ def test_render_system_prompt_without_tools_keeps_instructions(
 
     assert stable.startswith(ha_llm.DEFAULT_INSTRUCTIONS_PROMPT)
     assert "Always call tools again" not in stable
-    assert volatile == ha_llm.DATE_TIME_PROMPT.strip()
+    assert volatile.startswith(ha_llm.DATE_TIME_PROMPT.strip())
+    assert "Day of week: " in volatile
 
 
 def test_render_system_prompt_without_llm_api_has_no_trailing_context(
@@ -3877,7 +3878,7 @@ def _schema_first_turn(
     entity._async_turn_thread = AsyncMock(return_value=(thread_id, None))
     entity._async_init_llm_apis = AsyncMock(return_value=types.SimpleNamespace(apis=[]))
     entity._async_index_tools = AsyncMock()
-    entity._async_get_all_tools = MagicMock(return_value=([], []))
+    entity._async_get_all_tools = MagicMock(return_value=([], {}))
     entity._async_render_system_prompt = MagicMock(return_value=("prompt", ""))
     entity._async_run_ainvoke = AsyncMock(side_effect=run)
     chat_log = types.SimpleNamespace(conversation_id="conv1", content=[])

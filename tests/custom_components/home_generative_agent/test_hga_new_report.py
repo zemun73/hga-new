@@ -1,6 +1,6 @@
 """The daily report: counted facts only, one send per day, no false confirmation."""
 
-# ruff: noqa: S101, D101, ANN003
+# ruff: noqa: D101, ANN003
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta

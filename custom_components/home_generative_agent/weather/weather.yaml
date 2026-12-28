@@ -83,7 +83,7 @@ automation:
       lokalno: Napolju {{ states('sensor.t_h_sensor_temperature') }} °C, vlažnost {{ states('sensor.t_h_sensor_humidity') }} %. U sobi PM2.5 {{ states('sensor.zhimi_mb5_e4cb_pm25_density') }}.
   - action: notify.send_message
     target:
-      entity_id: notify.dusan_bodiroga
+      entity_id: __NOTIFY__
     data:
       message: '{{ oznaka }} {{ vrsta }}{{ '' (postojeće)'' if d.baseline else '''' }}
 

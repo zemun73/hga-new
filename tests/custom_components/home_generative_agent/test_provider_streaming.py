@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Verify that OpenAI and Anthropic providers are constructed with streaming enabled."""
 
 from __future__ import annotations

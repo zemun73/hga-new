@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Tests for the repair issues on a feature that runs a retired OpenAI model.
 

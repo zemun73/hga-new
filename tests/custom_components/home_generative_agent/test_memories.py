@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for long-term memory limits, voice tools and admin services."""
 
 from __future__ import annotations

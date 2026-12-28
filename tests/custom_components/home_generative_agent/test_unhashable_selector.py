@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for handling unhashable selectors and extracting enums."""
 
 from __future__ import annotations

@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 A change that starts an automation is PIN-gated by what the automation does (#814).
 

@@ -1,4 +1,5 @@
-"""ICEMAN music: installs its scripts and automations and exposes ma_api.
+"""
+ICEMAN music: installs its scripts and automations and exposes ma_api.
 
 Everything ships inside the integration. At startup the scripts and
 automations in ``iceman/music.yaml`` are written to scripts.yaml and
@@ -60,9 +61,15 @@ def async_register_ma_api(hass: HomeAssistant) -> None:
     )
 
 
-def _merge(hass: HomeAssistant, ma_id: str, source: Path = _DATA) -> tuple[bool, bool]:
+def _merge(
+    hass: HomeAssistant,
+    ma_id: str,
+    source: Path = _DATA,
+    notify: str = "",
+) -> tuple[bool, bool]:
     """Blocking: write changed scripts/automations. Returns (scripts, autos)."""
     text = source.read_text(encoding="utf-8").replace("__MA_ENTRY__", ma_id)
+    text = text.replace("__NOTIFY__", notify)
     data = yaml_util.parse_yaml(text)
 
     spath = Path(hass.config.path("scripts.yaml"))
@@ -92,26 +99,3 @@ def _merge(hass: HomeAssistant, ma_id: str, source: Path = _DATA) -> tuple[bool,
     if a_changed:
         yaml_util.save_yaml(str(apath), autos)
     return s_changed, a_changed
-
-
-async def async_install(hass: HomeAssistant) -> None:
-    """Install or refresh the ICEMAN music scripts and automations."""
-    entry = _ma_entry(hass)
-    if entry is None:
-        LOGGER.info("ICEMAN music: Music Assistant not loaded, install skipped")
-        return
-    try:
-        s_changed, a_changed = await hass.async_add_executor_job(
-            _merge, hass, entry.entry_id
-        )
-        if s_changed:
-            await hass.services.async_call("script", "reload", blocking=True)
-        if a_changed:
-            await hass.services.async_call("automation", "reload", blocking=True)
-        LOGGER.info(
-            "ICEMAN music installed (scripts changed=%s, automations changed=%s)",
-            s_changed,
-            a_changed,
-        )
-    except Exception:
-        LOGGER.exception("ICEMAN music install failed")

@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """HGA NEW memory archive: nothing is lost, search, restore, duplicates, recovery."""
 
 from __future__ import annotations

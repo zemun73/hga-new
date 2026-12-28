@@ -1119,3 +1119,10 @@ hga_scene:
       selector:
         select:
           options: [sr, en]
+
+install_packs:
+  name: Install the shipped scripts and automations
+  description: >-
+    Writes the music and weather scripts and automations into scripts.yaml and
+    automations.yaml, replacing earlier versions of them. Nothing does this on
+    its own. Needs an administrator.

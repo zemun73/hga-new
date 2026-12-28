@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Tests for the video-priority admission extensions in core/utils.py.
 

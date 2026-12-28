@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for resolving the OpenAI SDK's lazy resources off the event loop."""
 
 from __future__ import annotations

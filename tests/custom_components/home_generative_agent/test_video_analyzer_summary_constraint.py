@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Tests for the single-person summary constraint (issue #543, caption-side).
 

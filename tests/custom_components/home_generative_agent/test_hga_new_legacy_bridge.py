@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """The old chat chain ends in OpenCode's free models through the router."""
 
 from __future__ import annotations

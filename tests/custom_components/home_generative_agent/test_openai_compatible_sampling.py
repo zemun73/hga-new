@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """An OpenAI-compatible server keeps the model's own top_p unless one is set."""
 
 from __future__ import annotations

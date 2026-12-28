@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Only Home Assistant's intents are reduced to an intent payload (#836).
 

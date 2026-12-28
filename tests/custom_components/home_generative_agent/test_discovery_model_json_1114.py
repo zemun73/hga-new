@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Discovery accepts fenced JSON from Claude and Gemini, and nothing looser (#1114)."""
 
 from __future__ import annotations

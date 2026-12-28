@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Tests for the un-pulled Ollama embedding model guard (#757).
 

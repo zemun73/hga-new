@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Engine capability gating, health-sensor reporting, and the auth-inventory commit."""
 
 from __future__ import annotations

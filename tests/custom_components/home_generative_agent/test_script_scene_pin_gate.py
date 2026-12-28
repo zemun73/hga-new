@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Scripts and scenes are PIN-gated by what they do (#775).
 

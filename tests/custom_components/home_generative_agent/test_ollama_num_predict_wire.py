@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Pin the library behaviour the ``None`` num_predict constants rely on.
 

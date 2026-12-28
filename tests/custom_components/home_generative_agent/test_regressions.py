@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Regression tests for previously fixed issues."""
 
 from __future__ import annotations
@@ -756,7 +755,7 @@ async def test_search_memories_falls_back_to_recency_on_attribute_error(
     with caplog.at_level(logging.WARNING):
         result = await _search_memories(store, "user-1", "some query")
 
-    assert result is fallback
+    assert result == fallback  # ranked by keywords, so a new list
     assert "incompatible response" in caplog.text
     # Second call must omit query= (recency-only)
     _, recency_kwargs = store.asearch.call_args_list[1]
@@ -783,7 +782,7 @@ async def test_search_memories_falls_back_quietly_while_breakers_are_open(
     with caplog.at_level(logging.DEBUG):
         result = await _search_memories(store, "user-1", "some query")
 
-    assert result is fallback
+    assert result == fallback  # ranked by keywords, so a new list
     assert all(r.levelno == logging.DEBUG for r in caplog.records)
     assert "circuit breaker is open" in caplog.text
     _, recency_kwargs = store.asearch.call_args_list[1]
@@ -823,7 +822,7 @@ async def test_search_memories_falls_back_to_recency_on_vector_dimension_mismatc
     with caplog.at_level(logging.WARNING):
         result = await _search_memories(store, "user-1", "some query")
 
-    assert result is fallback
+    assert result == fallback  # ranked by keywords, so a new list
     assert "vector store data mismatch" in caplog.text
     assert "Unexpected memory store search failure" not in caplog.text
     _, recency_kwargs = store.asearch.call_args_list[1]

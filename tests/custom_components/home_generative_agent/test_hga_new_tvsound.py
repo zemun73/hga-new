@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Muting the television by voice, and the music following the set's sound."""
 
 from __future__ import annotations

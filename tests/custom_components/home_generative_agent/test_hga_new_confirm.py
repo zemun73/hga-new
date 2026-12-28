@@ -1,6 +1,6 @@
 """A proposal waits for da/ne; only da runs it, through the Gateway."""
 
-# ruff: noqa: S101, PLC0415
+# ruff: noqa: PLC0415
 from __future__ import annotations
 
 from types import SimpleNamespace

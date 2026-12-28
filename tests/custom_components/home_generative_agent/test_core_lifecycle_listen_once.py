@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """A one-shot listener's remover is harmless after the event has fired."""
 
 from __future__ import annotations

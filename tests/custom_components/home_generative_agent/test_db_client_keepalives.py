@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for the database connections' client-side keepalive settings (#937)."""
 
 from __future__ import annotations

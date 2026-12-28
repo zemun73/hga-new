@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Discrete histories keep every state and give exact counts (#715, #1103)."""
 
 from __future__ import annotations

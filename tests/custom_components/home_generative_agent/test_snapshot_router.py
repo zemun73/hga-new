@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Router adapters: generic device_tracker clients and eero posture."""
 
 from __future__ import annotations

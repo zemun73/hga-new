@@ -1,4 +1,4 @@
-# ruff: noqa: S101, ARG001
+# ruff: noqa: ARG001
 """Autonomy suite: the brain works with every language model switched off."""
 
 from __future__ import annotations

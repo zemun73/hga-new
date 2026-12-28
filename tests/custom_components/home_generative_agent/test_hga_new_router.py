@@ -1,4 +1,4 @@
-# ruff: noqa: S101, FBT003, ANN202, ANN003, D101
+# ruff: noqa: FBT003, ANN202, ANN003, D101
 """HGA NEW Model Router: selection, quotas, cooldowns and bounded fallback."""
 
 from __future__ import annotations

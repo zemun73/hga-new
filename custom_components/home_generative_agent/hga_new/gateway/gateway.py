@@ -31,8 +31,6 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from homeassistant.exceptions import HomeAssistantError
-
 from ..types import (  # noqa: TID252
     AgentIdentity,
     ExecutionOutcome,
@@ -58,6 +56,14 @@ _CROSS_DOMAIN_OK = {"homeassistant", "notify", "persistent_notification"}
 # Services of an integration that act on entities of one other domain only.
 _TARGET_DOMAIN = {"music_assistant": "media_player"}
 _ON_OFF_DOMAINS = {"light", "switch", "fan", "humidifier", "media_player"}
+
+
+MESSAGE_DOMAINS = frozenset({"notify", "telegram_bot"})
+
+
+def _channel(call: ToolCall) -> str:
+    """Name the channel a message went to: the tool and who it was for."""
+    return f"{call.tool_id} {', '.join(call.entity_ids)}".strip()
 
 
 def _swallow(task: asyncio.Future[Any]) -> None:
@@ -180,6 +186,8 @@ class ToolGateway:
         self._pool_executed: dict[str, deque[float]] = {}
         self._locks: dict[str, asyncio.Lock] = {}
         self._pending: dict[str, tuple[AgentIdentity, ToolCall]] = {}
+        # message channels whose last send failed: channel -> error
+        self.undelivered: dict[str, str] = {}
         self._observers: list[
             Callable[[AgentIdentity, ToolCall, GatewayResult], None]
         ] = []
@@ -591,8 +599,13 @@ class ToolGateway:
                         task.add_done_callback(_swallow)
                         raise TimeoutError  # noqa: TRY301
                     value = task.result()
-            except (HomeAssistantError, TimeoutError, ValueError) as err:
+            # Every failure of the service is a failed call, not a crash of the
+            # caller: a blocked Telegram bot raises its library's own error, and
+            # that once stopped the spoken warning that came after it.
+            except Exception as err:  # noqa: BLE001
                 detail = f"{type(err).__name__}: {err}"[:300]
+                if call.domain in MESSAGE_DOMAINS:
+                    self.undelivered[_channel(call)] = detail
                 self._audit.record(
                     "failed",
                     task_id=call.task_id,
@@ -606,6 +619,8 @@ class ToolGateway:
                 return GatewayResult(ExecutionOutcome.FAILED, detail)
             result = await self._verify(call)
             result.value = value
+            if call.domain in MESSAGE_DOMAINS:
+                self.undelivered.pop(_channel(call), None)
         finally:
             for lock in reversed(locks):
                 lock.release()

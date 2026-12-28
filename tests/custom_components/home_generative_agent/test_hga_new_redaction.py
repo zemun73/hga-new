@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """PINs and alarm codes never reach the audit log, memory or Home Assistant's logs."""
 
 from __future__ import annotations

@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 HassTurnOn / HassTurnOff go the way the user asked (#797).
 

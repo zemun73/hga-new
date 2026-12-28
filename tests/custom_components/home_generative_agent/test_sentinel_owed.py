@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Change alerts owed from autonomy level 0 (#799): what is kept and how it is told."""
 
 from __future__ import annotations

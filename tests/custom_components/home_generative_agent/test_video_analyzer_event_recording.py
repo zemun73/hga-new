@@ -1,4 +1,4 @@
-# ruff: noqa: S101, EM101, TRY003
+# ruff: noqa: EM101, TRY003
 """
 Tests for the ring-mqtt event-recording frame ingest (issue #491).
 

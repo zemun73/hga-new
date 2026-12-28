@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """A satellite conversation holds one PIN prompt across its voices (#974)."""
 
 from __future__ import annotations

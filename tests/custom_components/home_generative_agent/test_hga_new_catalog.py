@@ -1,4 +1,4 @@
-# ruff: noqa: S101, ANN202, PLC0415, D210, ANN
+# ruff: noqa: ANN202, PLC0415, D210, ANN
 """House catalog: rooms, names, colours and the commands built on them."""
 
 from __future__ import annotations

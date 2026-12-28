@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 A later summary keeps what the earlier summary held (#1048).
 

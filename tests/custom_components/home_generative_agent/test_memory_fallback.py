@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for the keyword ranking used when semantic memory search is down."""
 
 from __future__ import annotations

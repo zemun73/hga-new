@@ -1,4 +1,4 @@
-# ruff: noqa: S101, RUF001
+# ruff: noqa: RUF001
 """Tests for the lights a person asked to keep on at "Laku noć"."""
 
 from __future__ import annotations

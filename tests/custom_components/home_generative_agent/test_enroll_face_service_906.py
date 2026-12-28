@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Enrollment names the face service when it fails (issue #906).
 

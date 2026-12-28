@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """HGA NEW relations, decision brief and repeated failures: read-only and safe."""
 
 from __future__ import annotations

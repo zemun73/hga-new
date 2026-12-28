@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 A motion push names its sensor in the subtitle (issue #897).
 

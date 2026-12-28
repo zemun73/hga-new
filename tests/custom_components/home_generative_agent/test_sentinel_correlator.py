@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for the SentinelCorrelator and CompoundFinding."""
 
 from __future__ import annotations

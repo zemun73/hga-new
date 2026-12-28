@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 An embedding fallback never mixes models in the memory store (#751).
 

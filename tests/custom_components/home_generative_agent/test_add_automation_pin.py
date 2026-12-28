@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for the critical-action PIN gate on `add_automation`."""
 
 from __future__ import annotations

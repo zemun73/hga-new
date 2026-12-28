@@ -72,7 +72,7 @@ def test_a_pair_is_learned_after_enough_successes() -> None:
 
 def test_a_transcript_that_is_the_prompt_is_not_speech() -> None:
     """A silent clip comes back as the STT prompt; it must never be a command."""
-    from custom_components.home_generative_agent.stt import _echoes_prompt
+    from custom_components.home_generative_agent.stt import _echoes_prompt  # noqa: PLC0415
 
     prompt = (
         "Korisnik pametne kuće govori srpskim jezikom i izdaje kratke komande. "

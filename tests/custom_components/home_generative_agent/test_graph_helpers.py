@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Unit tests for graph.py helper functions — Anthropic provider branches."""
 
 from __future__ import annotations

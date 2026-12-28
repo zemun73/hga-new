@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 README community-dashboard recipes must reference real sensor attributes.
 

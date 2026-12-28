@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 The switch under a switch_as_x garage cover or lock is held too (#794).
 

@@ -17,6 +17,18 @@ from custom_components.home_generative_agent.hga_new.model_router import (
 )
 
 
+@pytest.fixture(autouse=True)
+def _checker_agrees(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Agree: these tests are about the brain, the checker has its own."""
+
+    async def agree(*_args: object, **_kw: object) -> tuple[bool, str]:
+        return True, ""
+
+    monkeypatch.setattr(
+        "custom_components.home_generative_agent.hga_new.critic.critique", agree
+    )
+
+
 def _facts(indoor: float, outdoor: float, fan: str = "auto") -> Facts:
     return Facts(
         indoor, outdoor, "heat", 22.0, fan,
@@ -30,7 +42,7 @@ class _Router:
         self.answers = list(answers)
         self.seen: list[str] = []
 
-    async def complete(self, profile, messages, **kw):  # noqa: ANN001, ANN003, ARG002
+    async def complete(self, profile, messages, **kw):  # noqa: ANN003, ANN202
         self.seen.append(messages[1]["content"])
         a = self.answers.pop(0)
         if isinstance(a, Exception):
@@ -68,7 +80,7 @@ async def test_cold_outside_then_warming_returns_fan_to_auto() -> None:
 
 @pytest.mark.asyncio
 async def test_failure_hands_back_to_the_fixed_rules() -> None:
-    brain = ClimateBrain(_Router(ProviderError("x")))
+    brain = ClimateBrain(_Router(*[ProviderError("x")] * 3))  # one per profile
     turn = await brain.turn(_facts(19.0, -5.0), 0.0)
     assert turn.kind == "failed"
     assert not brain.owns(0.0)

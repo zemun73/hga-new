@@ -1,6 +1,5 @@
 """A room holds the entities placed in it and those of the devices placed in it."""
 
-# ruff: noqa: S101
 from __future__ import annotations
 
 from typing import TYPE_CHECKING

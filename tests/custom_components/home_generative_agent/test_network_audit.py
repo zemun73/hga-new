@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """On-demand network audit: engine method, report shape, agent tool, service."""
 
 from __future__ import annotations

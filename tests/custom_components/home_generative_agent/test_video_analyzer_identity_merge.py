@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Tests for batch-level identity consolidation (issue #543).
 

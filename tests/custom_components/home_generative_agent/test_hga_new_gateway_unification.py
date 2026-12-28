@@ -1,4 +1,4 @@
-# ruff: noqa: S101, ARG001
+# ruff: noqa: ARG001
 """Phase 0 of the unification: authorize, envelope, registry, idempotency, context."""
 
 from __future__ import annotations
@@ -328,7 +328,9 @@ async def test_a_group_with_a_protected_member_is_protected(
 async def test_a_snapshot_is_not_held_for_approval_but_other_camera_calls_are(
     hass: HomeAssistant, calls: list[ServiceCall]
 ) -> None:
-    gw = ToolGateway(hass, ToolPolicy(protected=("light.wiz_*",)), AuditLog(None), execute=True)
+    gw = ToolGateway(
+        hass, ToolPolicy(protected=("light.wiz_*",)), AuditLog(None), execute=True
+    )
     hass.states.async_set("camera.door", "idle")
     for svc in ("snapshot", "turn_on"):
         hass.services.async_register("camera", svc, lambda _c: None)

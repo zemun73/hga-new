@@ -1,6 +1,5 @@
 """Named lights are answered from their engines; the house summary hears more."""
 
-# ruff: noqa: S101, ANN
 from __future__ import annotations
 
 from types import SimpleNamespace

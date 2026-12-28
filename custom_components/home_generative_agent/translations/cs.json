@@ -474,7 +474,15 @@
             "env_climate_lease": "Přepínač ručního ovládání klimatizace",
             "env_outdoor_temperature": "Čidlo venkovní teploty",
             "env_humidifier_level": "Volba rychlosti zvlhčovače",
-            "env_away": "Přepínač režimu nepřítomnosti"
+            "env_away": "Přepínač režimu nepřítomnosti",
+            "reserve_gemini_key": "Reserve: Gemini API key (optional)",
+            "reserve_groq_key": "Reserve: Groq API key (optional)",
+            "reserve_openrouter_key": "Reserve: OpenRouter API key (optional)",
+            "freellmapi_url": "FreeLLMAPI address (optional)",
+            "freellmapi_key": "FreeLLMAPI key (optional)",
+            "freellmapi_plan_model": "FreeLLMAPI planning model",
+            "memory_archive_chat": "Use the archive in chat answers",
+            "nano_watch": "Nano watches the house"
           },
           "data_description": {
             "opencode_url": "URL serveru aplikace (její volba „OpenCode server URL“), bez cesty.",
@@ -488,7 +496,15 @@
             "env_purifier_owner": "input_boolean. HGA NEW ovládá čističku jen když je zapnutý; vypnutý = jen doporučení. Prázdné: jen doporučení.",
             "env_purifier_lease": "input_boolean zapnutý, když čističku ovládáte ručně; HGA NEW ji pak nechá být.",
             "env_humidifier": "HGA NEW jej ovládá jen když je přepínač převzetí zapnutý (vypne od 45 %; pod 42 % běží, čím sušší, tím rychleji: Level1 až Level4); jinak jen doporučuje.",
-            "env_climate": "HGA NEW ji ovládá jen když je přepínač převzetí zapnutý a je známa vnitřní i venkovní teplota (topí pod 22–23,5 °C podle venkovní teploty, přestane při 24 °C, 20 °C při nepřítomnosti); jinak jen doporučuje."
+            "env_climate": "HGA NEW ji ovládá jen když je přepínač převzetí zapnutý a je známa vnitřní i venkovní teplota (topí pod 22–23,5 °C podle venkovní teploty, přestane při 24 °C, 20 °C při nepřítomnosti); jinak jen doporučuje.",
+            "reserve_gemini_key": "Free-tier reserve used only when the OpenCode models fail. Empty keeps the stored key, \"-\" removes it. What ICEMAN sends then goes to that provider, whose free tier may keep it.",
+            "reserve_groq_key": "Same as above, for Groq.",
+            "reserve_openrouter_key": "Same as above, for OpenRouter; its free (:free) models are found automatically.",
+            "freellmapi_url": "Address of your FreeLLMAPI app, for example http://192.168.1.11:3001/v1. With address and key set, ICEMAN asks FreeLLMAPI first and OpenCode is the last resort. What ICEMAN sends goes through FreeLLMAPI to the free providers you enabled there.",
+            "freellmapi_key": "The unified FreeLLMAPI key (freellmapi-...), copied from its Keys page. Empty keeps the stored key, \"-\" removes it.",
+            "freellmapi_plan_model": "Model name used for planning (scenes, multi-step tasks): \"auto\" or a named chain such as auto:smart. Planning may take a long time, so it is meant for a strong model.",
+            "memory_archive_chat": "For questions about the past, give the chat model up to three old records from the archive. Replaced and forgotten records are never used. Needs the archive. Off by default.",
+            "nano_watch": "The HGA Nano app notes what leaves the normal range and keeps its own journal next to the rules' answer. It never acts and sends nothing. Needs the HGA Nano app running. Off by default."
           }
         },
         "reconfigure": {
@@ -517,7 +533,15 @@
             "env_climate_lease": "Přepínač ručního ovládání klimatizace",
             "env_outdoor_temperature": "Čidlo venkovní teploty",
             "env_humidifier_level": "Volba rychlosti zvlhčovače",
-            "env_away": "Přepínač režimu nepřítomnosti"
+            "env_away": "Přepínač režimu nepřítomnosti",
+            "reserve_gemini_key": "Reserve: Gemini API key (optional)",
+            "reserve_groq_key": "Reserve: Groq API key (optional)",
+            "reserve_openrouter_key": "Reserve: OpenRouter API key (optional)",
+            "freellmapi_url": "FreeLLMAPI address (optional)",
+            "freellmapi_key": "FreeLLMAPI key (optional)",
+            "freellmapi_plan_model": "FreeLLMAPI planning model",
+            "memory_archive_chat": "Use the archive in chat answers",
+            "nano_watch": "Nano watches the house"
           },
           "data_description": {
             "opencode_url": "URL serveru aplikace (její volba „OpenCode server URL“), bez cesty.",
@@ -531,7 +555,15 @@
             "env_purifier_owner": "input_boolean. HGA NEW ovládá čističku jen když je zapnutý; vypnutý = jen doporučení. Prázdné: jen doporučení.",
             "env_purifier_lease": "input_boolean zapnutý, když čističku ovládáte ručně; HGA NEW ji pak nechá být.",
             "env_humidifier": "HGA NEW jej ovládá jen když je přepínač převzetí zapnutý (vypne od 45 %; pod 42 % běží, čím sušší, tím rychleji: Level1 až Level4); jinak jen doporučuje.",
-            "env_climate": "HGA NEW ji ovládá jen když je přepínač převzetí zapnutý a je známa vnitřní i venkovní teplota (topí pod 22–23,5 °C podle venkovní teploty, přestane při 24 °C, 20 °C při nepřítomnosti); jinak jen doporučuje."
+            "env_climate": "HGA NEW ji ovládá jen když je přepínač převzetí zapnutý a je známa vnitřní i venkovní teplota (topí pod 22–23,5 °C podle venkovní teploty, přestane při 24 °C, 20 °C při nepřítomnosti); jinak jen doporučuje.",
+            "reserve_gemini_key": "Free-tier reserve used only when the OpenCode models fail. Empty keeps the stored key, \"-\" removes it. What ICEMAN sends then goes to that provider, whose free tier may keep it.",
+            "reserve_groq_key": "Same as above, for Groq.",
+            "reserve_openrouter_key": "Same as above, for OpenRouter; its free (:free) models are found automatically.",
+            "freellmapi_url": "Address of your FreeLLMAPI app, for example http://192.168.1.11:3001/v1. With address and key set, ICEMAN asks FreeLLMAPI first and OpenCode is the last resort. What ICEMAN sends goes through FreeLLMAPI to the free providers you enabled there.",
+            "freellmapi_key": "The unified FreeLLMAPI key (freellmapi-...), copied from its Keys page. Empty keeps the stored key, \"-\" removes it.",
+            "freellmapi_plan_model": "Model name used for planning (scenes, multi-step tasks): \"auto\" or a named chain such as auto:smart. Planning may take a long time, so it is meant for a strong model.",
+            "memory_archive_chat": "For questions about the past, give the chat model up to three old records from the archive. Replaced and forgotten records are never used. Needs the archive. Off by default.",
+            "nano_watch": "The HGA Nano app notes what leaves the normal range and keeps its own journal next to the rules' answer. It never acts and sends nothing. Needs the HGA Nano app running. Off by default."
           }
         }
       }

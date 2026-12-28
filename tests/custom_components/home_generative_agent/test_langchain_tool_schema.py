@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Regression tests for LangChain tool JSON-schema extraction."""
 
 from __future__ import annotations

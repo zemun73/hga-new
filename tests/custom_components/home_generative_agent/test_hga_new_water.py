@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """The humidifier that stops by itself while the air is dry is "no water"."""
 
 from __future__ import annotations

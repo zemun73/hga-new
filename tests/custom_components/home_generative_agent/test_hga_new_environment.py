@@ -1,4 +1,4 @@
-# ruff: noqa: S101, TC002, ARG001
+# ruff: noqa: TC002, ARG001
 """HGA NEW Environmental Intelligence: house rules and engine on a test HA."""
 
 from __future__ import annotations

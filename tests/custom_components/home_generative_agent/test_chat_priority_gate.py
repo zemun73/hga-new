@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Tests for deployment-aware admission control in core/utils.py.
 

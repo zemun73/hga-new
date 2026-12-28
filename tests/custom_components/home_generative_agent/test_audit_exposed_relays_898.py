@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 The audit flags an exposed relay that moves a sensitive cover or lock (#898).
 

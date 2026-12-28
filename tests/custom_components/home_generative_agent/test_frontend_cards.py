@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """Tests for loading the HGA dashboard cards automatically."""
 
 from __future__ import annotations

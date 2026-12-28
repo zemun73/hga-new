@@ -680,7 +680,7 @@ def _music_play_for_llm(text: str) -> bool:
         if any(w in folded for w in ("sledec", "prethodn", "ponovo", "opet")):
             return False
         action = parse(text, []).action
-        return action in {"play", "recommend"} or (
+        return action in {"play", "recommend"} or (  # noqa: TRY300
             action == "resume" and "pusti" in folded
         )
     except Exception:

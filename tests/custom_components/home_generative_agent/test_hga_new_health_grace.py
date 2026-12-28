@@ -1,4 +1,4 @@
-# ruff: noqa: S101, D101
+# ruff: noqa: D101
 """Health Supervisor start-up grace: causes told apart, shadow before enforce."""
 
 from __future__ import annotations

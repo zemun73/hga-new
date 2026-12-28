@@ -1,4 +1,3 @@
-# ruff: noqa: S101
 """
 Tests for the repair issue on an LLM API selection the agent cannot load.
 
