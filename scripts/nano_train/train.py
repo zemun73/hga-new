@@ -19,7 +19,7 @@ HERE = Path(__file__).resolve().parent
 BASE = "unsloth/gemma-3-270m-it"  # an open copy; no Hugging Face login needed
 OUT = Path("nano-model")
 # Small batches: the logits cover 262k tokens, so memory grows with line length.
-EPOCHS, BATCH, RATE = 4, 32, 5e-5
+EPOCHS, BATCH, RATE = 3, 32, 5e-5
 
 
 def read(name):
@@ -47,6 +47,23 @@ def batches(tok, data, device):
         }
 
 
+def answer_loss(model, batch):
+    """
+    Return the loss of the answer tokens only.
+
+    Scores over all 262k tokens for every position ran a T4 out of memory once
+    the lines grew; only the few positions of the answer are ever counted.
+    """
+    hidden = model.model(
+        input_ids=batch["input_ids"],
+        attention_mask=batch["attention_mask"],
+        use_cache=False,
+    ).last_hidden_state[:, :-1]
+    target = batch["labels"][:, 1:]
+    keep = target != -100
+    return torch.nn.functional.cross_entropy(model.lm_head(hidden[keep]), target[keep])
+
+
 @torch.no_grad()
 def score(model, tok, data, device):
     model.eval()
@@ -59,6 +76,8 @@ def score(model, tok, data, device):
         got = tok.decode(out[0][ids["input_ids"].shape[1] :], skip_special_tokens=True)
         got = " ".join(got.strip().split("\n")[0].split())
         right += got == row["out"]
+        if got != row["out"] and len(data) <= 100:  # show what a small set missed
+            print(f"  wrong: {row['in']} got {got!r}, wanted {row['out']!r}")
         missed += row["out"].startswith(acts) and not got.startswith(acts)
         false += got.startswith(acts) and not row["out"].startswith(acts)
         unwanted += row["out"] in still and got != row["out"]
@@ -83,13 +102,17 @@ def main():
         random.Random(epoch).shuffle(train)
         total = 0.0
         for n, batch in enumerate(batches(tok, train, device), 1):
-            loss = model(**batch).loss
+            loss = answer_loss(model, batch)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
             optim.step()
             sched.step()
             optim.zero_grad()
             total += loss.item()
+            if n % 250 == 0:  # a sign of life, and the pace to judge the end by
+                print(
+                    f"  epoch {epoch + 1}: batch {n}, loss {total / n:.4f}", flush=True
+                )
         print(f"epoch {epoch + 1}/{EPOCHS}: loss {total / n:.4f}")
     print("new events it has not seen:")
     score(model, tok, test, device)
@@ -97,6 +120,10 @@ def main():
     score(model, tok, hand, device)
     print("device decisions it has not seen:")
     score(model, tok, read("act_test"), device)
+    print("TV and music, checked by hand:")
+    score(model, tok, read("media_hand"), device)
+    print("house situations, checked by hand:")
+    score(model, tok, read("house_hand"), device)
     model.save_pretrained(OUT)
     tok.save_pretrained(OUT)
     (OUT / "tokenizer.model").write_bytes((Path(base) / "tokenizer.model").read_bytes())
