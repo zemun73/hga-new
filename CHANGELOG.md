@@ -7,6 +7,11 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### HGA NEW - "nisi" no longer switches anything off
+
+- A bare complaint ("nisi", "nije to", "pogrešno") is answered with a question; no device is touched.
+- "Isključi scenu" / "vrati scenu" now gives back the lights the television scene dimmed.
+
 ### HGA NEW - an empty humidifier is no longer switched on
 
 - While the humidifier's "no water" or "no tank" sensor is on, neither the rules nor Nano switch it on (it kept switching itself off every half hour).

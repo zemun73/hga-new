@@ -166,6 +166,8 @@ from .core.utils import (
     local_chat_session,
     verify_pin,
 )
+from .hga_new.complaint import REPLY as COMPLAINT_REPLY
+from .hga_new.complaint import is_bare_complaint
 from .hga_new.house import HOUSE_NOTES
 from .hga_new.noise import is_foreign_noise
 
@@ -2854,6 +2856,18 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
         pin_reply = start_pin_turn(
             runtime_data.pending_actions, thread_id, user_input.text, pin_turn_id
         )
+
+        # A PIN prompt waiting is left to its own rules.
+        if (
+            getattr(runtime_data, "hga_new", None) is not None
+            and not runtime_data.pending_actions
+            and is_bare_complaint(user_input.text)
+        ):
+            await self._async_add_spoken_reply(chat_log, COMPLAINT_REPLY)
+            intent_response.async_set_speech(COMPLAINT_REPLY)
+            return conversation.ConversationResult(
+                response=intent_response, conversation_id=conversation_id
+            )
 
         if not message_history and (
             declined := await self._async_answer_bare_decline(

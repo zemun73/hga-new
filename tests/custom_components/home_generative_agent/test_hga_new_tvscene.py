@@ -264,3 +264,23 @@ async def test_the_scene_admits_a_television_that_stays_silent(
         "gledam televizor"
     )
     assert "televizor nije dobio ton" in reply.data["failed"]
+
+
+async def test_ending_the_scene_gives_the_lights_back(hass: Any) -> None:
+    _lights(hass)
+    hass.states.async_set("light.lampa1", "on", {"brightness": 128})
+    gateway = _Gateway()
+
+    async def stop():
+        return None
+
+    agent = TvSceneAgent(hass, gateway, stop)
+    assert not agent.wants("iskljuci scenu")  # no TV scene on: not ours
+    await agent.run("gledam televizor")
+    hass.states.async_set("light.lampa1", "on", {"brightness": 38})
+    for text in ("iskljuci sceny", "Iskjordi scenu.", "vrati scenu"):
+        assert agent.wants(text), text
+    gateway.calls.clear()
+    reply = await agent.run("iskljuci scenu")
+    assert reply.text == "Vratio sam svetla."
+    assert ("turn_on", ["light.lampa1"], {"brightness": 128}) in gateway.calls

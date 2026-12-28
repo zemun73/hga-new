@@ -41,6 +41,8 @@ _WATCH = re.compile(
     r"hocu da gledam|hocemo da gledamo)\b"
 )
 _THING = re.compile(r"\b(televizor\w*|televizij\w*|tv|film\w*|serij\w*|utakmic\w*)\b")
+# "iskljuci scenu", "vrati scenu"; speech-to-text garbles the verb ("iskjordi")
+_END = re.compile(r"\b(?:isk\w*|ugasi\w*|zavrsi\w*|prekini\w*|vrati\w*)\b.*\bscen\w*\b")
 _PAUSE = re.compile(r"\b(pauza|pauziraj|pauziran\w*|zastani|stani|stop)\b")
 _RESUME = re.compile(
     r"\b(nastavi|nastavljam|nastavljamo|nastavite|pusti|pustam|play|plej|dalje)\b"
@@ -112,10 +114,19 @@ class TvSceneAgent:
             self._music_states() & {"playing", "paused"}
         )
 
+    def _ending(self, t: str) -> bool:
+        """Return whether the sentence ends the television scene that is on."""
+        return bool(_END.search(t)) and self._already_cinema()
+
     def wants(self, text: str) -> bool:
-        """Return whether the sentence is "gledam televizor", "pauza" or "nastavi"."""
+        """Return whether the sentence starts, pauses, resumes or ends the scene."""
         t = _plain(text)
-        return asks_for_tv_scene(text) or self._pausing(t) or self._resuming(t)
+        return (
+            asks_for_tv_scene(text)
+            or self._pausing(t)
+            or self._resuming(t)
+            or self._ending(t)
+        )
 
     def _snapshot(self) -> dict[str, tuple[str, dict[str, Any]]]:
         """Remember how the lamps and the spots are now, to give it back later."""
@@ -164,10 +175,8 @@ class TvSceneAgent:
         sent = res.outcome.value in ("executed", "verified", "verification_failed")
         return sent, str(res.detail or res.outcome.value)
 
-    async def _pause(self) -> BrainReply:
-        """Pause: the film stops and the lights are as before the television."""
-        failed: list[str] = []
-        key = self._hass.async_create_task(self._tv_key("media_pause"))
+    async def _give_back(self, failed: list[str]) -> None:
+        """Put the lights as they were before the television."""
         task_id = new_task_id()
         engine = self._kitchen()
         if engine is not None:
@@ -205,6 +214,29 @@ class TvSceneAgent:
                     )
         if engine is not None:
             engine.set_tv_mode(on=False)  # the kitchen goes back to its usual rules
+
+    async def _end(self) -> BrainReply:
+        """End the scene: the lights come back, the television plays on."""
+        failed: list[str] = []
+        await self._give_back(failed)
+        self._before = {}
+        self._paused_at = None
+        out = "Vratio sam svetla."
+        if failed:
+            out = "Nije sve vraćeno: " + "; ".join(failed) + "."
+        return BrainReply(
+            handled=True,
+            text=out,
+            agent="tv_scene",
+            ok=not failed,
+            data={"ended": True, "failed": failed},
+        )
+
+    async def _pause(self) -> BrainReply:
+        """Pause: the film stops and the lights are as before the television."""
+        failed: list[str] = []
+        key = self._hass.async_create_task(self._tv_key("media_pause"))
+        await self._give_back(failed)
         self._paused_at = time.monotonic()
         ok, msg = await key
         if not ok:
@@ -269,6 +301,8 @@ class TvSceneAgent:
     async def run(self, text: str) -> BrainReply:
         """Do the scene (or the pause) and report exactly what happened."""
         t = _plain(text)
+        if self._ending(t):
+            return await self._end()
         if self._pausing(t):
             return await self._pause()
         resume = self._resuming(t)
