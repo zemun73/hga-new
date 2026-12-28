@@ -849,7 +849,7 @@ class LightEngine:
             said = command if value is None else f"{command} {value}"
             if service is None:
                 if rule != "keep":
-                    self.nano_log.add(eid, said, f"ostaje (pravilo {rule})")
+                    self.nano_log.add(eid, said, f"ostaje (pravilo {rule})", device)
                 continue
             last = self._nano_at.get(eid)
             if last is not None and now - last < _NANO_GAP_S:
@@ -872,7 +872,9 @@ class LightEngine:
                 ),
             )
             led[eid] = res.outcome.value
-            self.nano_log.add(eid, said, f"{res.outcome.value} (pravilo {rule})")
+            self.nano_log.add(
+                eid, said, f"{res.outcome.value} (pravilo {rule})", device
+            )
         return led
 
     async def _ask_nano(

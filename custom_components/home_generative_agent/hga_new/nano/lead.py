@@ -62,8 +62,10 @@ class LeadLog:
         self.entries: deque[dict[str, Any]] = deque(maxlen=KEEP)
         self._last: dict[str, tuple[str, str]] = {}
 
-    def add(self, entity: str, nano: str, result: str) -> None:
-        """Add one entry, once per change for each device."""
+    def add(
+        self, entity: str, nano: str, result: str, device: dict[str, Any] | None = None
+    ) -> None:
+        """Add one entry, once per change for each device, with what Nano saw."""
         if self._last.get(entity) == (nano, result):
             return
         self._last[entity] = (nano, result)
@@ -73,5 +75,6 @@ class LeadLog:
                 "entity": entity,
                 "nano": nano,
                 "result": result,
+                "saw": encode(device) if device else None,
             }
         )

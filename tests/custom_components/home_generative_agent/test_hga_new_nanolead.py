@@ -12,7 +12,6 @@ from custom_components.home_generative_agent.hga_new.environment.engine import (
     WATER_SENSORS,
     _snap,
 )
-
 from custom_components.home_generative_agent.hga_new.nano.lead import (
     AIR_SWITCH,
     LIGHT_SWITCH,
@@ -174,3 +173,20 @@ async def test_an_empty_humidifier_is_not_switched_on(
     assert d.humidifier.control == "no_water"
     assert hass.states.get("humidifier.h").state == "off"
     assert "humidifier_no_water" in d.advice
+
+
+async def test_an_unknown_water_state_waits(hass: HomeAssistant, devices) -> None:
+    """Right after a restart the water sensor has not answered yet."""
+    _lead(hass, AIR_SWITCH)
+    hass.states.async_set(WATER_SENSORS[0], "unavailable")
+    engine, _ = make_devices(hass)
+    engine.nano = _says({"humidifier": "on"})
+    d = await engine.async_evaluate()
+    assert d.humidifier.control == "water_unknown"
+    assert hass.states.get("humidifier.h").state == "off"
+
+
+def test_the_lead_log_keeps_what_nano_saw() -> None:
+    log = LeadLog()
+    log.add("fan.x", "set 50", "ok", {"kind": "fan", "caps": ["onoff"], "state": "on"})
+    assert log.entries[-1]["saw"].startswith("act fan caps=onoff state=on")

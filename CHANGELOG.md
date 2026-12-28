@@ -7,6 +7,11 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### HGA NEW - no humidifier start before the water sensor answers; Nano's input is kept
+
+- Right after a restart the humidifier waits until its water sensors report.
+- Each entry of Nano's lead log now has the line Nano read (`saw`).
+
 ### HGA NEW - "nisi" no longer switches anything off
 
 - A bare complaint ("nisi", "nije to", "pogrešno") is answered with a question; no device is touched.

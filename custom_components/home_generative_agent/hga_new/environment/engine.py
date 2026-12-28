@@ -615,6 +615,20 @@ class EnvironmentEngine:
                 break
         return outcome.value
 
+    def _water_blocks(self, d: EnvDecision, out: DeviceDecision) -> bool:
+        """Leave the humidifier alone while it has no water, or may have none."""
+        water = [self._state(s) for s in WATER_SENSORS]
+        if any(w is not None and w.state == "on" for w in water):
+            # Without water it switches itself off again: ask for water instead.
+            out.control = "no_water"
+            d.advice.append("humidifier_no_water")
+        elif any(w is not None and w.state in _BAD for w in water):
+            # Just restarted: whether it has water is not known yet.
+            out.control = "water_unknown"
+        else:
+            return False
+        return True
+
     async def _humidifier(  # noqa: PLR0911
         self, d: EnvDecision, now: float
     ) -> DeviceDecision:
@@ -630,10 +644,7 @@ class EnvironmentEngine:
         if d.away:
             out.control = "away"
             return out
-        if any(self._is_on(s) for s in WATER_SENSORS):
-            # Without water it switches itself off again: ask for water instead.
-            out.control = "no_water"
-            d.advice.append("humidifier_no_water")
+        if self._water_blocks(d, out):
             return out
         run, level = humidifier_plan(d.humidity, is_on, self.policy)
         if run is None:
@@ -839,7 +850,7 @@ class EnvironmentEngine:
             want = current  # the same step of the device: nothing to send
         said = command if value is None else f"{command} {value}"
         if want != current or rule != current:
-            self.nano_log.add(eid, said, f"{current}->{want} (pravilo {rule})")
+            self.nano_log.add(eid, said, f"{current}->{want} (pravilo {rule})", device)
         return want
 
     async def _nano_humidifier(
@@ -866,7 +877,7 @@ class EnvironmentEngine:
         if want != is_on or run != is_on:
             rule = "on" if run else "off"
             self.nano_log.add(
-                eid, command, f"{'on' if want else 'off'} (pravilo {rule})"
+                eid, command, f"{'on' if want else 'off'} (pravilo {rule})", device
             )
         return want, level if want and command != "keep" else None
 
@@ -908,7 +919,7 @@ class EnvironmentEngine:
             return True
         out.action = "climate_nano"
         out.result = await self._run("climate", now, calls)
-        self.nano_log.add(cid, f"{command} {value or ''}".strip(), out.result)
+        self.nano_log.add(cid, f"{command} {value or ''}".strip(), out.result, device)
         return True
 
     async def _ai_air(self, d: EnvDecision, now: float) -> None:
