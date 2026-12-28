@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
+import threading
 import time
 from collections.abc import Callable, Iterable, Mapping, Sequence
+from concurrent.futures import Future
+from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any, Literal
 
@@ -168,14 +172,80 @@ def _pick_encoding_for_model(model: str) -> tiktoken.Encoding:
         return tiktoken.get_encoding("o200k_base")
 
 
+# How long one count waits for the encoding. tiktoken downloads it on first use
+# (megabytes, no time limit of its own), and the first question after a restart
+# waited for that: over a minute at worst.
+ENCODING_WAIT_S = 0.5
+ENCODING_RETRY_S = 300.0
+
+
+@dataclass
+class _EncodingLoad:
+    """One load of an encoding, shared by every count that needs it."""
+
+    future: Future[tiktoken.Encoding] = field(default_factory=Future)
+    started: float = field(default_factory=time.monotonic)
+    waited: bool = False  # one count waited in vain: the others do not wait
+
+
+_encoding_loads: dict[str, _EncodingLoad] = {}
+_encoding_lock = threading.Lock()
+
+
+def _load_encoding(model: str) -> _EncodingLoad:
+    """Return the load of the encoding of *model*, starting it if needed."""
+    with _encoding_lock:
+        known = _encoding_loads.get(model)
+        if known is not None and not (
+            known.future.done()
+            and known.future.exception() is not None
+            and time.monotonic() - known.started > ENCODING_RETRY_S
+        ):
+            return known
+        load = _encoding_loads[model] = _EncodingLoad()
+
+    def run() -> None:
+        try:
+            load.future.set_result(_pick_encoding_for_model(model))
+        except Exception as err:  # noqa: BLE001 - handed to who waits for it
+            load.future.set_exception(err)
+
+    # A daemon thread: a slow download must not hold up a shutdown.
+    threading.Thread(target=run, name="hga-tiktoken", daemon=True).start()
+    return load
+
+
+def _encoding_if_ready(model: str) -> tiktoken.Encoding | None:
+    """Return the encoding, or None while it is loading or could not load."""
+    load = _load_encoding(model)
+    try:
+        return load.future.result(0 if load.waited else ENCODING_WAIT_S)
+    except Exception as err:  # noqa: BLE001 - a count must not end the turn
+        if not load.waited:
+            load.waited = True  # a trim counts many times per turn
+            LOGGER.info(
+                "Token encoding not ready (%s); counts are approximate until it is",
+                type(err).__name__,
+            )
+        return None
+
+
+def prepare_encoding(cache_dir: str) -> None:
+    """Load the common encoding ahead of the first question, kept on disk."""
+    os.environ.setdefault("TIKTOKEN_CACHE_DIR", cache_dir)
+    _load_encoding("gpt-4o")
+
+
 def _count_tokens_tiktoken(
     messages: Iterable[MessageLike],
     model: str,
 ) -> int:
     """Count tokens using tiktoken with a simple role+content layout."""
-    enc = _pick_encoding_for_model(model)
+    messages = list(messages)
+    if (enc := _encoding_if_ready(model)) is None:
+        return count_tokens_approximately(_as_message_reprs(messages))
     total = 0
-    for role, content in _to_role_content_pairs(list(messages)):
+    for role, content in _to_role_content_pairs(messages):
         total += len(enc.encode(f"{role}:\n"))
         if content:
             total += len(enc.encode(content))

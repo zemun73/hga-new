@@ -57,6 +57,7 @@ from pydantic import SecretStr
 
 from custom_components.home_generative_agent.agent.pin_scrub import install_pin_scrub
 
+from .agent.token_counter import prepare_encoding
 from .audit.store import AuditStore
 from .const import (
     CAPTION_PRUNE_INTERVAL_SEC,
@@ -2613,6 +2614,8 @@ async def async_setup_entry(hass: HomeAssistant, entry: HGAConfigEntry) -> bool:
             setup_selected=True,
         )
 
+    # The first question must not wait for the token counter's download.
+    prepare_encoding(hass.config.path(".cache", "hga_tiktoken"))
     video_analyzer = VideoAnalyzer(hass, entry)
     suppression = SuppressionManager(hass)
     await suppression.async_load()

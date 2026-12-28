@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+import time
 from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
@@ -180,3 +182,41 @@ def test_redact_secrets_scrubs_keys_and_query_params() -> None:
     redacted = _redact_secrets(text)
     assert FAKE_KEY not in redacted
     assert "<redacted>" in redacted
+
+
+def test_a_slow_encoding_download_costs_one_short_wait() -> None:
+    release = threading.Event()
+    loads: list[str] = []
+
+    def slow(model: str) -> MagicMock:
+        loads.append(model)
+        release.wait(5)
+        return MagicMock(encode=list)
+
+    with (
+        patch.object(token_counter, "_pick_encoding_for_model", slow),
+        patch.object(token_counter, "ENCODING_WAIT_S", 0.05),
+    ):
+        started = time.monotonic()
+        first = [
+            token_counter._count_tokens_tiktoken(["hello"], "m") for _ in range(20)
+        ]
+        assert time.monotonic() - started < 1.0
+        assert all(count > 0 for count in first)
+        assert loads == ["m"]  # loaded once, however many asked
+        release.set()
+        token_counter._encoding_loads["m"].future.result(5)
+        assert token_counter._count_tokens_tiktoken(["hello"], "m") == len(
+            "user:\n"
+        ) + len("hello")
+
+
+def test_a_failed_encoding_download_is_tried_again_later() -> None:
+    pick = MagicMock(side_effect=OSError("no network"))
+    with patch.object(token_counter, "_pick_encoding_for_model", pick):
+        assert token_counter._count_tokens_tiktoken(["hello"], "m") > 0
+        assert token_counter._count_tokens_tiktoken(["hello"], "m") > 0
+        assert pick.call_count == 1
+        with patch.object(token_counter, "ENCODING_RETRY_S", -1.0):
+            assert token_counter._count_tokens_tiktoken(["hello"], "m") > 0
+        assert pick.call_count == 2

@@ -7,6 +7,12 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### HGA NEW .240
+
+- The first question after a restart no longer waits for the token counter to
+  download its data (30 seconds and more): it is loaded ahead and kept on disk,
+  and until it is there the count is approximate.
+
 ### HGA NEW .239
 
 - A cloud model that hangs gives way to the next provider after 20 seconds in a

@@ -12,6 +12,8 @@ os.environ.setdefault("LANGCHAIN_OPENAI_TCP_KEEPALIVE", "0")
 
 import pytest
 
+from custom_components.home_generative_agent.agent import token_counter
+
 
 @pytest.fixture(autouse=True)
 def _no_chat_grace_between_tests() -> None:
@@ -70,3 +72,12 @@ def default_database_reachable(monkeypatch: pytest.MonkeyPatch) -> list[str]:
 
     monkeypatch.setattr(utils, "_db_probe", _reachable)
     return probed
+
+
+@pytest.fixture(autouse=True)
+def _no_encoding_download(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep setup from loading the token encoding from the network."""
+    monkeypatch.setattr(
+        "custom_components.home_generative_agent.prepare_encoding", lambda _dir: None
+    )
+    token_counter._encoding_loads.clear()
