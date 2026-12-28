@@ -4,6 +4,9 @@ from __future__ import annotations
 
 from datetime import datetime, timedelta
 
+import pytest
+
+from custom_components.home_generative_agent.hga_new.night import is_goodnight
 from custom_components.home_generative_agent.hga_new.weather_talk import (
     find_reasons,
     judged,
@@ -47,3 +50,18 @@ def test_model_may_decline_but_not_invent() -> None:
     assert judged("Duva 60 km/h, zatvori prozor.", reason).startswith("Duva")
     assert judged("Duva 90 km/h.", reason) == reason.plain
     assert judged("", reason) == reason.plain
+
+
+@pytest.mark.parametrize(
+    ("heard", "expected"),
+    [
+        (" Lako noči.", True),
+        (" Lakunot.", True),
+        ("laku noć", True),
+        ("lako not", True),
+        ("lako noću radim", False),
+        ("pusti lako noči", False),
+    ],
+)
+def test_goodnight_as_it_was_really_heard(heard: str, expected: bool) -> None:  # noqa: FBT001
+    assert is_goodnight(heard) is expected
