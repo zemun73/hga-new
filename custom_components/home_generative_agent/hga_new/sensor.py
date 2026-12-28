@@ -8,6 +8,8 @@ from typing import TYPE_CHECKING, Any, ClassVar
 from homeassistant.components.sensor import SensorDeviceClass, SensorEntity
 from homeassistant.const import EntityCategory
 
+from .nano.lead import UNTIL
+
 if TYPE_CHECKING:
     from .runtime import HgaNewRuntime
 
@@ -160,6 +162,12 @@ class HgaNewNanoSensor(SensorEntity):
         extra = (
             {"lights": {**lamps.counts, "last": lamps.journal[-10:]}} if lamps else {}
         )
+        until = self.hass.states.get(UNTIL)
+        parts = {"air": self._rt.environment, "lamps": self._rt.lights}
+        extra["leads"] = {
+            "until": until.state if until else None,
+            **{k: list(v.nano_log.entries)[-10:] for k, v in parts.items() if v},
+        }
         return {**watch.counts, "last": watch.journal[-10:], **extra}
 
 

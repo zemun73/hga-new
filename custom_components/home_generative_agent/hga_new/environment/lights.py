@@ -43,6 +43,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
 from ..nano.act import capabilities  # noqa: TID252
+from ..nano.lead import LIGHT_SWITCH, LeadLog, answer, leads  # noqa: TID252
 from ..nano.shadow import judge, level, lux_word, rule_command, time_word  # noqa: TID252
 from ..types import (  # noqa: TID252
     AgentIdentity,
@@ -71,11 +72,12 @@ DEFAULT_AREA = "Dnevna soba"
 DEFAULT_SWITCH = "input_boolean.lampe_dnevna_soba_po_osvetljenosti"
 LAMP_WORD = "lamp"
 # While this is on, Nano decides on the lamp rules instead of the large model.
-NANO_SWITCH = "input_boolean.hga_nano_vodi_lampe"
+NANO_SWITCH = LIGHT_SWITCH
 SOURCE = "light engine"
 _BAD = {"unknown", "unavailable", "none", ""}
 _MIN_ACTION_GAP_S = 120.0
 _SELF_WINDOW_S = 15.0  # a change this soon after our own command is ours
+_NANO_GAP_S = 600.0  # Nano changes one lamp at most this often (no flip-flop)
 _LEASE_ECHO_S = 120.0  # a lease set this soon after our command is our echo
 _DAY_S = 86400.0
 _LEARN_DAYS = 14
@@ -343,6 +345,8 @@ class LightEngine:
         self._acted: dict[str, float] = {}  # lamp -> wall time of our command
         self.situation: list[tuple[str, dict[str, Any], str]] = []  # for Nano
         self.nano: Any = None  # asks the Nano server one line
+        self.nano_log = LeadLog()
+        self._nano_at: dict[str, float] = {}  # lamp -> when Nano last changed it
         self._manual_at: dict[str, float] = {}  # lamp -> wall time the user touched it
         self._brain_on_at: dict[str, float] = {}
         self._manual_off: list[float] = []  # wall times, this and earlier runs
@@ -718,7 +722,21 @@ class LightEngine:
             main_light_on=self._main_light_on(),
         )
         plan = decide(ctx, self.policy)
-        if plan.action != "none" and act:
+        led: dict[str, str] = {}  # lamp Nano decided for -> what came of it
+        if (
+            act
+            and self.nano is not None
+            and ctx.enabled
+            and ctx.lux is not None
+            and leads(self._hass, NANO_SWITCH, self._wall())
+        ):
+            led = await self._nano_lead(plan, ctx, dark, bright, now)
+            plan.targets = [e for e in plan.targets if e not in led]
+            if not plan.targets:
+                plan.action = "none"
+            if led:
+                plan.reasons.append("Nano vodi lampe")
+        if plan.action != "none" and act and not led:
             if self.nano is not None and self._is_on(NANO_SWITCH):
                 await self._ask_nano(plan, ctx, dark, bright)
             elif self.brain is not None:
@@ -745,6 +763,7 @@ class LightEngine:
             self._remember_threshold(dark, samples)
         if plan.action != "none" and act:
             await self._act(plan, ctx, d, now, lux)
+        d.results.update({e: r for e, r in led.items() if r != "keep"})
         self._remember(d)
         return d
 
@@ -777,6 +796,84 @@ class LightEngine:
             command = rule_command(plan.action, lamp.state)
             out.append((lamp.entity_id, device, command))
         return out
+
+    def _nano_may_light(self, ctx: LightContext) -> bool:
+        """Return whether a lamp may be switched on at all right now."""
+        since = ctx.since_manual_off_s
+        return (
+            ctx.home
+            and in_window(ctx.now, self.policy)
+            and not ctx.evening_hold
+            and (since is None or since >= self.policy.manual_off_hold_s)
+        )
+
+    async def _nano_lead(
+        self,
+        plan: LightPlan,
+        ctx: LightContext,
+        dark: float,
+        bright: float,
+        now: float,
+    ) -> dict[str, str]:
+        """Do what Nano says for each lamp, whatever the rule proposes."""
+        led: dict[str, str] = {}
+        control = {x.entity_id: x.control for x in ctx.lamps}
+        for eid, device, rule in self._situation(plan, ctx, dark, bright):
+            if control.get(eid) != "control":
+                continue
+            got = await answer(self.nano, device)
+            if got is None:
+                break  # no answer: the rules decide for the lamps left
+            command, value = got
+            is_on = device["state"] == "on"
+            data: dict[str, Any] = {}
+            service = None
+            if command == "off" and is_on:
+                service = "turn_off"
+            elif command in ("on", "set") and (is_on or self._nano_may_light(ctx)):
+                pct = value
+                if pct is None and not is_on:
+                    pct = target_brightness(
+                        ctx.now, self.policy, ctx.learned_brightness
+                    )
+                if not is_on or (pct is not None and level(pct) != device.get("lvl")):
+                    service = "turn_on"
+                    data = (
+                        {"brightness_pct": pct}
+                        if pct and "dim" in device["caps"]
+                        else {}
+                    )
+                    if is_on and not data:
+                        service = None
+            led[eid] = "keep"
+            said = command if value is None else f"{command} {value}"
+            if service is None:
+                if rule != "keep":
+                    self.nano_log.add(eid, said, f"ostaje (pravilo {rule})")
+                continue
+            last = self._nano_at.get(eid)
+            if last is not None and now - last < _NANO_GAP_S:
+                led[eid] = "waiting"
+                continue
+            self._nano_at[eid] = now
+            self._acted[eid] = self._wall()
+            if service == "turn_on":
+                self._brain_on_at[eid] = self._acted[eid]
+            res = await self._gw.async_execute(
+                AGENT,
+                ToolCall(
+                    "light",
+                    service,
+                    [eid],
+                    data=data,
+                    task_id=new_task_id(),
+                    reason=f"Nano: {said} (pravilo {rule})",
+                    budget_pool=BUDGET_POOL,
+                ),
+            )
+            led[eid] = res.outcome.value
+            self.nano_log.add(eid, said, f"{res.outcome.value} (pravilo {rule})")
+        return led
 
     async def _ask_nano(
         self, plan: LightPlan, ctx: LightContext, dark: float, bright: float

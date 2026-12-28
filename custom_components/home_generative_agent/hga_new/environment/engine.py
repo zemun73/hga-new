@@ -48,6 +48,10 @@ from ..climate_brain import (  # noqa: TID252
     ClimateBrain,
     Facts,
 )
+from ..nano import words  # noqa: TID252
+from ..nano.act import bucket, capabilities  # noqa: TID252
+from ..nano.lead import AIR_SWITCH, LeadLog, answer, leads  # noqa: TID252
+from ..nano.shadow import time_word  # noqa: TID252
 from ..types import (  # noqa: TID252
     AgentIdentity,
     ExecutionOutcome,
@@ -222,6 +226,9 @@ class EnvironmentEngine:
         self._alerted = False
         self.brain: ClimateBrain | None = None  # the AI that decides the climate
         self.air_brain: AirBrain | None = None  # the AI for purifier/humidifier
+        self.nano: Any = None  # asks the Nano server one line
+        self.nano_log = LeadLog()
+        self._lead = False  # Nano outranks the rules in this evaluation
         self._unsubs: list[Callable[[], None]] = []
         self.last: EnvDecision | None = None
         self.listeners: list[Callable[[], None]] = []
@@ -413,7 +420,15 @@ class EnvironmentEngine:
             if fresh:
                 self._history.add(now, d.pm25, self.policy)
         d.advice = self._advice(d)
-        if act:
+        self._lead = (
+            act
+            and self.nano is not None
+            and not d.away
+            and leads(self._hass, AIR_SWITCH, self._wall())
+        )
+        if self._lead:
+            d.advice.append("nano_leads")
+        elif act:
             await self._ai_air(d, now)
         await self._purifier(d, now, act=act, fresh=fresh)
         if act:
@@ -475,7 +490,7 @@ class EnvironmentEngine:
                 confidence=0.9 if ok else 0.5,
             )
 
-    async def _purifier(
+    async def _purifier(  # noqa: PLR0912
         self, d: EnvDecision, now: float, *, act: bool, fresh: bool
     ) -> None:
         e = self.entities
@@ -514,6 +529,8 @@ class EnvironmentEngine:
                 policy=self.policy,
             )
             d.purifier_target = self._ai_purifier(d, now, d.purifier_target)
+            if self._lead and d.control == "control":
+                d.purifier_target = await self._nano_purifier(d, now, d.purifier_target)
             if probing and d.purifier_target == 0:
                 d.purifier_target = d.purifier_pct  # wait for a fresh reading
             hour = dt_util.as_local(dt_util.utc_from_timestamp(self._wall())).hour
@@ -609,6 +626,8 @@ class EnvironmentEngine:
             return out
         lvl = self._state(e.humidifier_level)
         run, level = self._ai_humidifier(d, now, run, level, lvl)
+        if self._lead and out.control == "control":
+            run, level = await self._nano_humidifier(d, is_on, run, level)
         current_level = lvl.state if lvl is not None else None
         options = (lvl.attributes.get("options") or []) if lvl is not None else []
         change_level = (
@@ -675,6 +694,18 @@ class EnvironmentEngine:
             out.control = "no_data"
             return out
         if await self._hard_comfort_off(st, indoor, now, out):
+            return out
+        if (
+            self._lead
+            and out.control == "control"
+            # after an absence the rules first put the setpoint back
+            and not (
+                self._away_seen
+                and _num(st.attributes.get("temperature"))
+                == self.policy.away_temperature
+            )
+            and await self._climate_nano(d, st, indoor, now, out)
+        ):
             return out
         if self.brain is not None and not d.away and out.control == "control":
             handled = await self._climate_ai(d, st, indoor, now, out)
@@ -747,6 +778,121 @@ class EnvironmentEngine:
             )
             self._heat_sent = (now, indoor, times)
         return out
+
+    # -- Nano leads ------------------------------------------------------
+
+    def _nano_device(self, kind: str, st: Any) -> dict[str, Any]:
+        """Describe one device in the words the model was trained on."""
+        hour = dt_util.as_local(dt_util.utc_from_timestamp(self._wall())).hour
+        sun = self._hass.states.get("sun.sun")
+        return {
+            "kind": kind,
+            "caps": capabilities(kind, dict(st.attributes)),
+            "state": "off" if st.state == "off" else "on",
+            "home": True,
+            "time": time_word(hour, sun_up=sun is None or sun.state != "below_horizon"),
+        }
+
+    async def _nano_purifier(self, d: EnvDecision, now: float, rule: int) -> int:
+        """Return Nano's purifier speed; bad air never leaves it switched off."""
+        eid = self.entities.purifier
+        st = self._state(eid)
+        if eid is None or st is None or d.pm25 is None or d.purifier_pct is None:
+            return rule
+        device = self._nano_device("fan", st)
+        real = _num(st.attributes.get("percentage")) if d.purifier_pct else 0.0
+        words.purifier(device, d.pm25, real or 0.0, self._history.below_for(now))
+        got = await answer(self.nano, device)
+        if got is None:
+            return rule
+        command, value = got
+        lowest = self.policy.bands[-1][1]
+        current = d.purifier_pct
+        if command == "off":
+            want = 0
+        elif command in ("on", "set") and value is not None:
+            want = words.speed(value, d.pm25) or value
+        elif command == "on":
+            want = current or lowest
+        else:
+            want = current
+        if d.pm25 >= self.policy.pm_alert_above:
+            want = max(want, lowest)
+        if self._device_pct(want) == self._device_pct(current):
+            want = current  # the same step of the device: nothing to send
+        said = command if value is None else f"{command} {value}"
+        if want != current or rule != current:
+            self.nano_log.add(eid, said, f"{current}->{want} (pravilo {rule})")
+        return want
+
+    async def _nano_humidifier(
+        self,
+        d: EnvDecision,
+        is_on: bool,  # noqa: FBT001
+        run: bool,  # noqa: FBT001
+        level: str | None,
+    ) -> tuple[bool, str | None]:
+        """Return Nano's (run, level); a wet room always switches it off."""
+        eid = self.entities.humidifier
+        st = self._state(eid)
+        if eid is None or st is None or d.humidity is None:
+            return run, level
+        if d.humidity >= self.policy.humidity_off_at + 5:
+            return False, None
+        device = self._nano_device("humidifier", st)
+        device["hum"] = bucket("humidity", d.humidity)
+        got = await answer(self.nano, device)
+        if got is None:
+            return run, level
+        command = got[0]
+        want = {"on": True, "set": True, "off": False}.get(command, is_on)
+        if want != is_on or run != is_on:
+            rule = "on" if run else "off"
+            self.nano_log.add(
+                eid, command, f"{'on' if want else 'off'} (pravilo {rule})"
+            )
+        return want, level if want and command != "keep" else None
+
+    async def _climate_nano(
+        self, d: EnvDecision, st: Any, indoor: float, now: float, out: DeviceDecision
+    ) -> bool:
+        """Let Nano decide the climate; False means the rules do."""
+        cid = self.entities.climate
+        outdoor = d.outdoor_temperature
+        if cid is None or outdoor is None:
+            return False
+        device = self._nano_device("climate", st)
+        words.climate(device, st, indoor, outdoor)
+        got = await answer(self.nano, device)
+        if got is None:
+            return False
+        command, value = got
+        verb, fan = words.split(command)
+        task = new_task_id()
+        reason = f"Nano: {command} (unutra {indoor:g}, napolju {outdoor:g})"
+
+        def call(service: str, data: dict[str, Any]) -> ToolCall:
+            return ToolCall(
+                "climate", service, [cid], data, task_id=task, reason=reason
+            )
+
+        calls: list[ToolCall] = []
+        if verb == "off" and st.state != "off":
+            calls.append(call("set_hvac_mode", {"hvac_mode": "off"}))
+        elif verb == "heat" and (st.state == "heat" or indoor < words.HEAT_BELOW):
+            if st.state != "heat":
+                calls.append(call("set_hvac_mode", {"hvac_mode": "heat"}))
+            if value is not None and _num(st.attributes.get("temperature")) != value:
+                calls.append(call("set_temperature", {"temperature": value}))
+            fans = st.attributes.get("fan_modes") or ()
+            if fan in fans and fan != st.attributes.get("fan_mode"):
+                calls.append(call("set_fan_mode", {"fan_mode": fan}))
+        if not calls:
+            return True
+        out.action = "climate_nano"
+        out.result = await self._run("climate", now, calls)
+        self.nano_log.add(cid, f"{command} {value or ''}".strip(), out.result)
+        return True
 
     async def _ai_air(self, d: EnvDecision, now: float) -> None:
         """Ask the air brain (when it is time) and note its reason."""
