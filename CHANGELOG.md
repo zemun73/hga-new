@@ -7,6 +7,11 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### HGA NEW - an empty humidifier is no longer switched on
+
+- While the humidifier's "no water" or "no tank" sensor is on, neither the rules nor Nano switch it on (it kept switching itself off every half hour).
+- The "no water" message now also comes when the sensor is already on after a restart.
+
 ### HGA NEW - purifier night limit ran a three-step purifier at full speed
 
 - The second step was requested as 67 %, which Home Assistant rounds up to the third. It is now requested as 66 %.

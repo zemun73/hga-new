@@ -8,7 +8,10 @@ from typing import Any
 import pytest
 from homeassistant.core import HomeAssistant
 
-from custom_components.home_generative_agent.hga_new.environment.engine import _snap
+from custom_components.home_generative_agent.hga_new.environment.engine import (
+    WATER_SENSORS,
+    _snap,
+)
 
 from custom_components.home_generative_agent.hga_new.nano.lead import (
     AIR_SWITCH,
@@ -157,3 +160,17 @@ def test_a_step_is_requested_as_that_step(pct: int, sent: int) -> None:
     """Home Assistant rounds up, so the request must not exceed the step."""
     assert _snap(pct, 100 / 3) == sent
     assert math.ceil(sent / (100 / 3) - 1e-9) == math.ceil(pct / (100 / 3) - 0.01)
+
+
+async def test_an_empty_humidifier_is_not_switched_on(
+    hass: HomeAssistant, devices
+) -> None:
+    """Neither the rules nor Nano start it while its water sensor is on."""
+    _lead(hass, AIR_SWITCH)
+    hass.states.async_set(WATER_SENSORS[0], "on")
+    engine, _ = make_devices(hass)
+    engine.nano = _says({"humidifier": "on"})
+    d = await engine.async_evaluate()
+    assert d.humidifier.control == "no_water"
+    assert hass.states.get("humidifier.h").state == "off"
+    assert "humidifier_no_water" in d.advice

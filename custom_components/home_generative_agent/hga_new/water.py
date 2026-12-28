@@ -25,7 +25,7 @@ from homeassistant.helpers.event import (
 )
 from homeassistant.util import dt as dt_util
 
-from .environment.engine import AGENT
+from .environment.engine import AGENT, WATER_SENSORS
 from .report import telegram_notifier
 from .types import ToolCall, new_task_id
 
@@ -39,10 +39,6 @@ if TYPE_CHECKING:
 
 LOGGER = logging.getLogger(__name__)
 
-WATER_SENSORS = (
-    "binary_sensor.deerma_jsq2w_fd7c_water_shortage_fault",
-    "binary_sensor.deerma_jsq2w_fd7c_the_tank_filed",
-)
 SATELLITES = (
     "assist_satellite.waveshare_voice_assist_satellite",
     "assist_satellite.echo_show_5_2nd_gen_assist_satellite",
@@ -53,6 +49,7 @@ RUNNING_OK_S = 600.0  # running this long: there is water
 OWN_COMMAND_S = 90.0  # a switch-off this soon after our command is ours
 VOICE_FROM, VOICE_TO = 7, 22
 _BAD = {"unknown", "unavailable", "none", ""}
+SENSOR_WHY = "senzor uređaja javlja da nema vode"
 SAY = (
     "Upozorenje. Ovlaživač je stao, verovatno mu nedostaje voda. "
     "Molim te dopuni rezervoar."
@@ -94,6 +91,8 @@ class WaterWatch:
                 self._hass, [self.humidifier, *self.sensors], self._changed
             )
         )
+        if self._sensor_on():  # already empty: no change will come to tell us
+            self._suspect(SENSOR_WHY)
 
     def async_stop(self) -> None:
         """Stop listening and timers."""
@@ -129,16 +128,17 @@ class WaterWatch:
     def _changed(self, event: Event) -> None:
         eid = str(event.data.get("entity_id", ""))
         old, new = event.data.get("old_state"), event.data.get("new_state")
-        if new is None or new.state in _BAD or (old is not None and old.state in _BAD):
-            return  # coming back from "unavailable" tells nothing
+        if new is None or new.state in _BAD:
+            return
         if eid in self.sensors:
+            # A sensor that first appears (after a restart) as "on" counts too.
             if new.state == "on" and (old is None or old.state != "on"):
-                self._suspect("senzor uređaja javlja da nema vode")
+                self._suspect(SENSOR_WHY)
             elif new.state == "off" and self.low and not self._sensor_on():
                 self._ok()
             return
-        if old is None:
-            return
+        if old is None or old.state in _BAD:
+            return  # coming back from "unavailable" tells nothing
         if new.state == "on" and old.state != "on":
             self._cancel_clear()
             if self.low:

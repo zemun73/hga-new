@@ -74,3 +74,10 @@ def test_water_sensor_on_is_suspected() -> None:
     w, _ = _watch(dry=False)
     w._changed(_event(SENSORS[0], "off", "on"))
     assert w.low
+
+
+def test_sensor_already_on_after_a_restart_is_told() -> None:
+    """The sensor comes back from unavailable as "on"."""
+    w, _ = _watch()
+    w._changed(_event(SENSORS[0], "unavailable", "on"))
+    assert w.low
