@@ -7,6 +7,10 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### HGA NEW .231
+
+- Internal: database setup left `async_setup_entry`. No behaviour change.
+
 ### HGA NEW .230
 
 - Internal: model selection left `async_setup_entry` (`role_models.py`). No

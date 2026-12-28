@@ -939,6 +939,149 @@ def build_openai_chat(
     )
 
 
+async def _async_open_storage(  # noqa: PLR0913
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    db_uri: str | None,
+    index_config: Any,
+    fingerprint: Any,
+    *,
+    has_providers: bool,
+) -> tuple[Any, Any, Any, PersonGalleryDAO | None] | None:
+    """
+    Open the store, checkpointer and person gallery.
+
+    Returns ``(pool, store, checkpointer, person_gallery)``; in memory when no
+    database is configured, or None when setting up the database failed.
+    """
+    # Open Postgres
+    connection_kwargs: dict[str, Any] = {
+        "autocommit": True,
+        "prepare_threshold": 0,
+        "row_factory": dict_row,
+    }
+
+    if db_uri is not None:
+        connection_kwargs.update(db_client_keepalives(db_uri))
+        pool: AsyncConnectionPool[AsyncConnection[DictRow]] | None = (
+            AsyncConnectionPool(
+                conninfo=db_uri,
+                min_size=5,
+                max_size=20,
+                kwargs=connection_kwargs,
+                # Validate each connection on checkout and replace it if the
+                # server dropped it (e.g. Postgres restarted during an HA
+                # backup), instead of handing out a dead one. check_connection
+                # is a staticmethod typed for AsyncConnection[Any]; the cast
+                # only narrows it to this pool's DictRow connections.
+                check=cast(
+                    "Callable[[AsyncConnection[DictRow]], Awaitable[None]]",
+                    psycopg_pool.AsyncConnectionPool.check_connection,
+                ),
+                open=False,
+            )
+        )
+        # Does not wait for a connection (psycopg-pool's open defaults to
+        # wait=False), so it cannot fail on an unreachable server; the first
+        # use below does.
+        await pool.open()
+
+        try:
+            # Initialize database for long-term memory.
+            store = AsyncPostgresStore(
+                pool,
+                index=index_config or None,
+            )
+            # Initialize database for thread-based (short-term) memory.
+            checkpointer = AsyncPostgresSaver(pool)
+            # The schema needs pgvector in this database (#756).
+            await async_ensure_pgvector(pool)
+            # First-time setup (if needed)
+            install_pin_scrub(checkpointer)
+            await _bootstrap_db_once(hass, entry, store, checkpointer, pool)
+            await _bootstrap_vectors_once(hass, entry, store, pool, fingerprint)
+
+            # Migrate person gallery DB schema (if needed)
+            try:
+                await migrate_person_gallery(pool)
+            except Exception as err:
+                # A lost connection or a missing extension library is retried
+                # below; logging it here would read as a migration bug.
+                if not is_setup_retryable(err):
+                    LOGGER.exception("Error migrating person_gallery database schema.")
+                raise
+
+            person_gallery = PersonGalleryDAO(pool, hass)
+
+            async with (
+                pool.connection() as conn,
+                conn.cursor(row_factory=dict_row) as cur,
+            ):
+                await cur.execute("""
+                        SELECT current_database() AS db,
+                            current_user     AS usr,
+                            inet_server_addr()::text AS host,
+                            inet_server_port()       AS port,
+                            current_schemas(true)    AS schemas,
+                            current_setting('search_path', true) AS search_path
+                    """)
+                env = await cur.fetchone()
+                if env:
+                    LOGGER.info(
+                        """
+                        DB env: db=%s user=%s host=%s port=%s schemas=%s search_path=%s
+                        """,
+                        env["db"],
+                        env["usr"],
+                        env["host"],
+                        env["port"],
+                        env["schemas"],
+                        env["search_path"],
+                    )
+
+                await cur.execute("SELECT COUNT(*) AS total FROM public.person_gallery")
+                resp = await cur.fetchone()
+                if resp:
+                    LOGGER.info(
+                        "Gallery rows visible to this connection: %s", resp["total"]
+                    )
+        except Exception as err:
+            await pool.close()
+            # A ConfigEntryError already says what is wrong and how to fix
+            # it; HA shows it on the integration card and logs it.
+            if isinstance(err, ConfigEntryError):
+                raise
+            # The database went away after the preflight connect (a restart
+            # mid-setup), or the server cannot open an extension library
+            # (pgvector's library removed by an upgrade, #1071): retry, as
+            # for a database that was down from the start.
+            if is_setup_retryable(err):
+                raise database_retry_error(err) from err
+            LOGGER.exception("Postgresql setup failed; pool closed.")
+            return None
+    else:
+        # Log loudly: nothing downstream fails without a database (chat
+        # included), so without this line and the repair issue raised at the
+        # end of setup the gap is invisible. A fresh entry with no Model
+        # Provider yet is mid-onboarding, not misconfigured: info only.
+        LOGGER.log(
+            logging.WARNING if has_providers else logging.INFO,
+            "No database is configured for this entry; running with in-memory "
+            "storage only. Conversation history is lost on every reload or "
+            "restart, long-term memory (conversation summaries, camera "
+            "activity recall, alarm-arming consent) is unavailable, the person "
+            "gallery (face recognition) is unavailable, and the Sentinel "
+            "baseline anomaly detector is off. %s",
+            NO_DATABASE_REMEDIATION,
+        )
+        person_gallery = None
+        checkpointer = MemorySaver()
+        install_pin_scrub(checkpointer)
+        pool = None
+        store = NullStore()
+    return pool, store, checkpointer, person_gallery
+
+
 async def async_setup_entry(hass: HomeAssistant, entry: HGAConfigEntry) -> bool:  # noqa: C901, PLR0912, PLR0915
     """Set up Home Generative Agent from a config entry."""
     hass.data.setdefault(DOMAIN, {})
@@ -2267,133 +2410,17 @@ async def async_setup_entry(hass: HomeAssistant, entry: HGAConfigEntry) -> bool:
             fields=["content"],
         )
 
-    # Open Postgres
-    connection_kwargs: dict[str, Any] = {
-        "autocommit": True,
-        "prepare_threshold": 0,
-        "row_factory": dict_row,
-    }
-
-    if db_uri is not None:
-        connection_kwargs.update(db_client_keepalives(db_uri))
-        pool: AsyncConnectionPool[AsyncConnection[DictRow]] | None = (
-            AsyncConnectionPool(
-                conninfo=db_uri,
-                min_size=5,
-                max_size=20,
-                kwargs=connection_kwargs,
-                # Validate each connection on checkout and replace it if the
-                # server dropped it (e.g. Postgres restarted during an HA
-                # backup), instead of handing out a dead one. check_connection
-                # is a staticmethod typed for AsyncConnection[Any]; the cast
-                # only narrows it to this pool's DictRow connections.
-                check=cast(
-                    "Callable[[AsyncConnection[DictRow]], Awaitable[None]]",
-                    psycopg_pool.AsyncConnectionPool.check_connection,
-                ),
-                open=False,
-            )
-        )
-        # Does not wait for a connection (psycopg-pool's open defaults to
-        # wait=False), so it cannot fail on an unreachable server; the first
-        # use below does.
-        await pool.open()
-
-        try:
-            # Initialize database for long-term memory.
-            store = AsyncPostgresStore(
-                pool,
-                index=index_config or None,
-            )
-            # Initialize database for thread-based (short-term) memory.
-            checkpointer = AsyncPostgresSaver(pool)
-            # The schema needs pgvector in this database (#756).
-            await async_ensure_pgvector(pool)
-            # First-time setup (if needed)
-            install_pin_scrub(checkpointer)
-            await _bootstrap_db_once(hass, entry, store, checkpointer, pool)
-            await _bootstrap_vectors_once(
-                hass, entry, store, pool, current_embedding_fingerprint
-            )
-
-            # Migrate person gallery DB schema (if needed)
-            try:
-                await migrate_person_gallery(pool)
-            except Exception as err:
-                # A lost connection or a missing extension library is retried
-                # below; logging it here would read as a migration bug.
-                if not is_setup_retryable(err):
-                    LOGGER.exception("Error migrating person_gallery database schema.")
-                raise
-
-            person_gallery = PersonGalleryDAO(pool, hass)
-
-            async with (
-                pool.connection() as conn,
-                conn.cursor(row_factory=dict_row) as cur,
-            ):
-                await cur.execute("""
-                        SELECT current_database() AS db,
-                            current_user     AS usr,
-                            inet_server_addr()::text AS host,
-                            inet_server_port()       AS port,
-                            current_schemas(true)    AS schemas,
-                            current_setting('search_path', true) AS search_path
-                    """)
-                env = await cur.fetchone()
-                if env:
-                    LOGGER.info(
-                        """
-                        DB env: db=%s user=%s host=%s port=%s schemas=%s search_path=%s
-                        """,
-                        env["db"],
-                        env["usr"],
-                        env["host"],
-                        env["port"],
-                        env["schemas"],
-                        env["search_path"],
-                    )
-
-                await cur.execute("SELECT COUNT(*) AS total FROM public.person_gallery")
-                resp = await cur.fetchone()
-                if resp:
-                    LOGGER.info(
-                        "Gallery rows visible to this connection: %s", resp["total"]
-                    )
-        except Exception as err:
-            await pool.close()
-            # A ConfigEntryError already says what is wrong and how to fix
-            # it; HA shows it on the integration card and logs it.
-            if isinstance(err, ConfigEntryError):
-                raise
-            # The database went away after the preflight connect (a restart
-            # mid-setup), or the server cannot open an extension library
-            # (pgvector's library removed by an upgrade, #1071): retry, as
-            # for a database that was down from the start.
-            if is_setup_retryable(err):
-                raise database_retry_error(err) from err
-            LOGGER.exception("Postgresql setup failed; pool closed.")
-            return False
-    else:
-        # Log loudly: nothing downstream fails without a database (chat
-        # included), so without this line and the repair issue raised at the
-        # end of setup the gap is invisible. A fresh entry with no Model
-        # Provider yet is mid-onboarding, not misconfigured: info only.
-        LOGGER.log(
-            logging.WARNING if providers else logging.INFO,
-            "No database is configured for this entry; running with in-memory "
-            "storage only. Conversation history is lost on every reload or "
-            "restart, long-term memory (conversation summaries, camera "
-            "activity recall, alarm-arming consent) is unavailable, the person "
-            "gallery (face recognition) is unavailable, and the Sentinel "
-            "baseline anomaly detector is off. %s",
-            NO_DATABASE_REMEDIATION,
-        )
-        person_gallery = None
-        checkpointer = MemorySaver()
-        install_pin_scrub(checkpointer)
-        pool = None
-        store = NullStore()
+    storage = await _async_open_storage(
+        hass,
+        entry,
+        db_uri,
+        index_config,
+        current_embedding_fingerprint,
+        has_providers=bool(providers),
+    )
+    if storage is None:
+        return False
+    pool, store, checkpointer, person_gallery = storage
 
     roles = build_role_models(
         _head_model=_head_model,
