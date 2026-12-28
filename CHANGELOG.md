@@ -7,6 +7,10 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### HGA NEW - purifier night limit ran a three-step purifier at full speed
+
+- The second step was requested as 67 %, which Home Assistant rounds up to the third. It is now requested as 66 %.
+
 ### HGA NEW - Nano can outrank the rules for a limited time
 
 - While `input_datetime.hga_nano_jaci_do` lies in the future, Nano decides for the living-room lamps (`input_boolean.hga_nano_vodi_lampe`) and for the purifier, humidifier and climate (`input_boolean.hga_nano_vodi_klimu_i_vazduh`), also against the house rules. It ends by itself; if Nano does not answer, the rules apply.

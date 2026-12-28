@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
 
 import pytest
 from homeassistant.core import HomeAssistant
+
+from custom_components.home_generative_agent.hga_new.environment.engine import _snap
 
 from custom_components.home_generative_agent.hga_new.nano.lead import (
     AIR_SWITCH,
@@ -147,3 +150,10 @@ async def test_a_lamp_switched_off_by_hand_stays_off(hass: HomeAssistant, room) 
     engine.nano = _says({"light": "on"})
     await engine.async_evaluate()
     assert room["calls"] == []
+
+
+@pytest.mark.parametrize(("pct", "sent"), [(33, 33), (50, 66), (66, 66), (75, 100)])
+def test_a_step_is_requested_as_that_step(pct: int, sent: int) -> None:
+    """Home Assistant rounds up, so the request must not exceed the step."""
+    assert _snap(pct, 100 / 3) == sent
+    assert math.ceil(sent / (100 / 3) - 1e-9) == math.ceil(pct / (100 / 3) - 0.01)

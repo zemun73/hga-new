@@ -593,7 +593,7 @@ async def test_stepped_purifier_runs_at_its_real_levels(hass, house) -> None:
     assert d.purifier_pct == 75  # 100 % is the 75 % band on this device
     assert d.action == "purifier_50"
     assert d.result == "verified"
-    assert house[-1].data["percentage"] == 67
+    assert house[-1].data["percentage"] == 66  # 67 would run step three
     hass.states.async_set("sensor.pm25", "200")
     engine2, _ = make(hass)
     d = await engine2.async_evaluate()

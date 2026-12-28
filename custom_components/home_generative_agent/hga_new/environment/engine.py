@@ -181,8 +181,13 @@ def _num(value: Any) -> float | None:
 
 
 def _snap(pct: float, step: float) -> int:
-    """Round ``pct`` up to the device's next step, as Home Assistant does."""
-    return min(100, round(math.ceil(pct / step - 0.01) * step))
+    """
+    Round ``pct`` up to the device's next step, as Home Assistant does.
+
+    The result is rounded down to a whole percent: Home Assistant rounds a
+    request up, so 67 on a three-step fan would run the third step.
+    """
+    return min(100, int(math.ceil(pct / step - 0.01) * step + 0.001))
 
 
 class EnvironmentEngine:
