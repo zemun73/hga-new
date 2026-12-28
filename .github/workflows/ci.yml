@@ -22,7 +22,7 @@ jobs:
 
   tests:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -34,4 +34,4 @@ jobs:
             requirements_runtime_manifest.txt
       - run: sudo apt-get update && sudo apt-get install -y libturbojpeg0-dev ffmpeg
       - run: pip install -r requirements/test.txt -r requirements_runtime_manifest.txt
-      - run: PYTHONPATH=$PWD pytest -q -p no:cacheprovider
+      - run: PYTHONPATH=$PWD pytest -v -p no:cacheprovider --timeout=120 --durations=15
