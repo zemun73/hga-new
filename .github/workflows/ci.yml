@@ -33,5 +33,5 @@ jobs:
             requirements/test.txt
             requirements_runtime_manifest.txt
       - run: sudo apt-get update && sudo apt-get install -y libturbojpeg0-dev ffmpeg
-      - run: pip install -r requirements/test.txt -r requirements_runtime_manifest.txt
-      - run: PYTHONPATH=$PWD pytest -v -p no:cacheprovider --timeout=120 --durations=15
+      - run: pip install -r requirements/test.txt -r requirements_runtime_manifest.txt pytest-timeout==2.4.0
+      - run: PYTHONPATH=$PWD pytest -v -p no:cacheprovider --timeout=120 --maxfail=3 --durations=15
