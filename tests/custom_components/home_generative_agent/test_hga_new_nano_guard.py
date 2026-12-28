@@ -66,7 +66,7 @@ async def test_dust_stops_a_running_humidifier(
     assert "humidifier_waits_for_clean_air" in d.advice
 
 
-async def test_danger_goes_out_once_after_ten_minutes(
+async def test_danger_goes_out_once_after_three_hours(
     hass: HomeAssistant, house
 ) -> None:
     clock = Clock()
@@ -79,13 +79,13 @@ async def test_danger_goes_out_once_after_ten_minutes(
 
     await engine.async_evaluate()
     assert told() == 0
-    clock.t += 600
+    clock.t += 10800
     await engine.async_evaluate()
     assert told() == 1
     clock.t += 3600
     await engine.async_evaluate()
     assert told() == 1
-    clock.t += 21600
+    clock.t += 43200
     await engine.async_evaluate()
     assert told() == 2
 

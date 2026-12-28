@@ -7,6 +7,19 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### HGA NEW .235
+
+- Smoke is recognised by a sudden rise of PM2.5: the purifier runs hard for 45
+  minutes at once instead of waiting for a high reading (quiet nights stay
+  quiet), and Nano is not judged by it.
+- A message suggests a short airing when the air outside is less than half as
+  dusty, and says when to close the window; at most every three hours, not at
+  night and not while away.
+- The bad-air message comes after three hours above 150, not after ten minutes.
+  Above 500 it comes within two minutes.
+- The daily report compares the sudden rises and the hours of bad air with the
+  day before.
+
 ### HGA NEW .234
 
 - New sensor `HGA NEW house`: one shared picture of the home (what is going on

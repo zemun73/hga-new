@@ -10,12 +10,13 @@ from __future__ import annotations
 
 import logging
 import time
+from dataclasses import asdict
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.util import dt as dt_util
 
-from .causes import Finding, Spikes, Track, learn
+from .causes import Day, Finding, Spikes, Track, learn, summarize
 from .picture import DOOR, KITCHEN, PEOPLE, HousePicture, PictureMaker
 
 if TYPE_CHECKING:
@@ -50,6 +51,8 @@ class HouseModel:
         self.spikes: Spikes | None = None
         self.learned_at: str | None = None
         self.listeners: list[Callable[[], None]] = []
+        self.today: Day | None = None  # the last 24 hours
+        self.day_before: Day | None = None
         self._busy = False
 
     def refresh(self) -> HousePicture:
@@ -84,6 +87,26 @@ class HouseModel:
             ]
 
         return await get_instance(self._hass).async_add_executor_job(read)
+
+    async def async_compare_days(self) -> None:
+        """Count the last 24 hours and the 24 before them."""
+        if not self._env.pm25:
+            return
+        pm = Track(await self._history(self._env.pm25, 2))
+        now = time.time()
+        self.today = summarize(pm, now - 86400, now)
+        self.day_before = summarize(pm, now - 2 * 86400, now - 86400)
+
+    def _day_lines(self) -> list[str]:
+        if self.today is None:
+            return []
+        now, old = self.today, self.day_before
+        return [
+            f"poslednja 24 h: naglih skokova {now.rises}"
+            + (f" (dan ranije {old.rises})" if old else "")
+            + f", loš vazduh {now.bad_hours:.0f} h"
+            + (f" (dan ranije {old.bad_hours:.0f} h)" if old else "")
+        ]
 
     async def async_learn(self, days: float = DAYS) -> bool:
         """Read the last days and compare; return whether it could."""
@@ -130,11 +153,12 @@ class HouseModel:
 
     def lines(self) -> list[str]:
         """Say what was learned, in short sentences (Serbian)."""
-        out: list[str] = []
+        out = self._day_lines()
         s = self.spikes
         if s is not None and s.total:
             text = (
-                f"naglih skokova PM2.5: {s.total}, od toga dok je neko kod kuće: "
+                f"naglih skokova PM2.5 za {DAYS} dana: {s.total}, "
+                "od toga dok je neko kod kuće: "
                 f"{s.active}"
             )
             if s.traces:
@@ -142,7 +166,7 @@ class HouseModel:
             elif s.unexplained:
                 text += (
                     "; ne objašnjava ih nijedan poznat uređaj "
-                    "(moguće: kuvanje, dim, sveća)"
+                    "(obično: dim cigarete, kuvanje, sveća)"
                 )
             out.append(text)
         for f in self.findings:
@@ -163,6 +187,8 @@ class HouseModel:
             **self.picture.as_dict(),
             "learned_at": self.learned_at,
             "causes": [f.as_dict() for f in self.findings],
+            "last_24h": asdict(self.today) if self.today else None,
+            "day_before": asdict(self.day_before) if self.day_before else None,
             "spikes": self.spikes.as_dict() if self.spikes else None,
             "conclusions": self.lines(),
         }

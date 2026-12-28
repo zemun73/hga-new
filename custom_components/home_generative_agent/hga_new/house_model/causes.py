@@ -332,6 +332,25 @@ def _spikes(windows: list[_Window], factors: dict[str, Track]) -> Spikes:
     return out
 
 
+@dataclass(slots=True)
+class Day:
+    """How the air was in one span."""
+
+    rises: int
+    bad_hours: float
+
+
+def summarize(pm: Track, start: float, end: float, bad: float = 50.0) -> Day | None:
+    """Count the sudden rises and the hours of bad air; None with no readings."""
+    windows = _windows(pm, {}, [], None, (start, end))
+    if not windows:
+        return None
+    return Day(
+        rises=_spikes(windows, {}).total,
+        bad_hours=sum(w.pm >= bad for w in windows) * WINDOW_S / 3600,
+    )
+
+
 def learn(
     pm: Track,
     factors: dict[str, Track],
@@ -346,4 +365,4 @@ def learn(
     )
 
 
-__all__ = ["Finding", "History", "Spikes", "Track", "learn"]
+__all__ = ["Day", "Finding", "History", "Spikes", "Track", "learn", "summarize"]

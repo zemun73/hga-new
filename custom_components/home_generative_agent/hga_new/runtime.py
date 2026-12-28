@@ -400,6 +400,7 @@ class HgaNewRuntime:
 UPKEEP_INTERVAL_S = 3600
 HOUSE_MODEL_DELAY_S = 300
 HOUSE_MODEL_EVERY_S = 6 * 3600
+HOUSE_DAYS_EVERY_S = 1800
 ENV_GRACE_S = 900
 HEALTH_EVERY_S = 60.0
 HEALTH_STALE_S = 300.0
@@ -1037,11 +1038,14 @@ def _start_house_model(
     model.listeners.append(runtime.notify)
 
     # Not during start-up: the recorder is busy then.
-    due = {"at": time.monotonic() + HOUSE_MODEL_DELAY_S}
+    start = time.monotonic() + HOUSE_MODEL_DELAY_S
+    due = {"learn": start, "days": start}
 
-    async def study() -> None:
+    async def study(*, learn: bool) -> None:
         try:
-            await model.async_learn()
+            await model.async_compare_days()
+            if learn:
+                await model.async_learn()
         except Exception:
             LOGGER.exception("house model could not read the history")
 
@@ -1051,9 +1055,14 @@ def _start_house_model(
         except Exception:
             LOGGER.exception("house picture failed")
         now = time.monotonic()
-        if now >= due["at"]:
-            due["at"] = now + HOUSE_MODEL_EVERY_S
-            entry.async_create_background_task(hass, study(), "hga_house_model")
+        if now >= due["days"]:
+            due["days"] = now + HOUSE_DAYS_EVERY_S
+            learn = now >= due["learn"]
+            if learn:
+                due["learn"] = now + HOUSE_MODEL_EVERY_S
+            entry.async_create_background_task(
+                hass, study(learn=learn), "hga_house_model"
+            )
 
     # No timer of its own: it rides on the environment engine's rounds.
     env.listeners.append(look)

@@ -51,10 +51,21 @@ class AirPolicy:
     night_max_pct: int = 50
     pm_alert_above: float = 35.0
     pm_alert_rearm_below: float = 30.0
-    # Dust this high for ``pm_danger_after_s`` goes to the phone as well.
+    # Air this bad for longer than one smoke takes to clear goes to the phone...
     pm_danger_above: float = 150.0
-    pm_danger_after_s: float = 600.0
-    pm_danger_repeat_s: float = 21600.0
+    pm_danger_after_s: float = 10800.0
+    pm_danger_repeat_s: float = 43200.0
+    pm_danger_over_below: float = 100.0  # ...and it is over under this
+    # ...and air this bad at once: that is no cigarette.
+    pm_extreme_above: float = 500.0
+    pm_extreme_after_s: float = 120.0
+    # Smoke: a rise this big within the window; the purifier then runs hard.
+    smoke_rise: float = 25.0
+    smoke_window_s: float = 600.0
+    smoke_boost_s: float = 2700.0
+    # Suggest a short airing above this, at most this often.
+    airing_above: float = 100.0
+    airing_repeat_s: float = 10800.0
     # Humidifier. An ultrasonic one turns the minerals of tap water into dust:
     # it stops when the air is this bad and waits until the air is clean again.
     humidifier_pm_stop: float = 75.0

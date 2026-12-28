@@ -74,6 +74,7 @@ from .policy import (
     night_cap,
     target_speed,
 )
+from .smoke import SmokeWatch
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -246,6 +247,9 @@ class EnvironmentEngine:
         self._dust_block = False  # the air is too dusty for the humidifier
         self._danger_since: float | None = None
         self._danger_told: float | None = None
+        self._extreme_since: float | None = None
+        self._extreme_told: float | None = None
+        self.smoke = SmokeWatch()
         self._lead = False  # Nano outranks the rules in this evaluation
         self._unsubs: list[Callable[[], None]] = []
         self.last: EnvDecision | None = None
@@ -402,7 +406,15 @@ class EnvironmentEngine:
                 out.append("temperature_low")
             elif d.temperature > p.heat_off_at + 2:
                 out.append("temperature_high")
-        if d.outdoor_pm25 is not None and d.outdoor_pm25 > p.outdoor_ventilation_max:
+        cleaner_outside = (
+            d.pm25 is not None
+            and d.outdoor_pm25 is not None
+            and d.pm25 >= p.airing_above
+            and d.outdoor_pm25 <= d.pm25 / 2
+        )
+        if cleaner_outside:
+            out.append("air_the_room_briefly")
+        elif d.outdoor_pm25 is not None and d.outdoor_pm25 > p.outdoor_ventilation_max:
             out.append("keep_windows_closed")
         if (
             d.pm25 is not None
@@ -441,6 +453,10 @@ class EnvironmentEngine:
             d.air = category(d.pm25)
             if fresh:
                 self._history.add(now, d.pm25, self.policy)
+                if self.smoke.feed(now, d.pm25, self.policy):
+                    self._audit.record("smoke", agent=AGENT.agent_id, pm25=d.pm25)
+                    # The smoke is not Nano's doing: do not judge it by that.
+                    self.nano_guard.forget()
         d.advice = self._advice(d)
         self._lead = (
             act
@@ -461,6 +477,7 @@ class EnvironmentEngine:
             if fresh:
                 d.alert = await self._pm_alert(d)
                 await self._pm_danger(d, now)
+                await self._airing(d, now)
             d.humidifier = await self._humidifier(d, now)
             d.climate = await self._climate(d, now)
             fan = (
@@ -558,6 +575,9 @@ class EnvironmentEngine:
             d.purifier_target = self._ai_purifier(d, now, d.purifier_target)
             if self._lead and d.control == "control":
                 d.purifier_target = await self._nano_purifier(d, now, d.purifier_target)
+            if self.smoke.boosting(now, self.policy):
+                d.purifier_target = max(d.purifier_target, self.policy.bands[0][1])
+                d.advice.append("smoke_purifier_boost")
             if probing and d.purifier_target == 0:
                 d.purifier_target = d.purifier_pct  # wait for a fresh reading
             hour = dt_util.as_local(dt_util.utc_from_timestamp(self._wall())).hour
@@ -638,23 +658,69 @@ class EnvironmentEngine:
         p = self.policy
         if d.pm25 is None:
             return
-        if d.pm25 < p.pm_danger_above:
+        await self._pm_extreme(d, now)
+        if d.pm25 < p.pm_danger_over_below:
             self._danger_since = None
-            return
-        if self._danger_since is None:
+        elif self._danger_since is None and d.pm25 >= p.pm_danger_above:
             self._danger_since = now
+        if self._danger_since is None or d.pm25 < p.pm_danger_above:
+            return
         if now - self._danger_since < p.pm_danger_after_s or (
             self._danger_told is not None
             and now - self._danger_told < p.pm_danger_repeat_s
         ):
             return
         self._danger_told = now
-        text = f"Vazduh u stanu je opasan: PM2.5 je {d.pm25:g} µg/m³."
+        hours = (now - self._danger_since) / 3600
+        text = f"Vazduh u stanu je loš već {hours:.0f} h: PM2.5 je {d.pm25:g} µg/m³."
         if d.outdoor_pm25 is not None:
             text += f" Napolju je {d.outdoor_pm25:.0f}."
             if d.outdoor_pm25 < d.pm25 / 2:
-                text += " Izvor je verovatno u stanu (ovlaživač, kuvanje, dim)."
+                text += " Provetri kratko."
         await self._tell("hga_new_pm25_danger", "HGA NEW - opasan vazduh", text)
+
+    async def _pm_extreme(self, d: EnvDecision, now: float) -> None:
+        """Warn at once about air that no cigarette makes."""
+        p = self.policy
+        if d.pm25 is None or d.pm25 < p.pm_extreme_above:
+            self._extreme_since = None
+            return
+        if self._extreme_since is None:
+            self._extreme_since = now
+        if now - self._extreme_since < p.pm_extreme_after_s or (
+            self._extreme_told is not None and now - self._extreme_told < 3600  # noqa: PLR2004
+        ):
+            return
+        self._extreme_told = now
+        await self._tell(
+            "hga_new_pm25_extreme",
+            "HGA NEW - proveri stan",
+            f"PM2.5 je {d.pm25:g} µg/m³, mnogo više nego obično. "
+            "Proveri odmah da li nešto gori ili dimi.",
+        )
+
+    async def _airing(self, d: EnvDecision, now: float) -> None:
+        """Suggest opening the window for some minutes, and closing it again."""
+        if d.pm25 is None or d.away:
+            return
+        hour = dt_util.as_local(dt_util.utc_from_timestamp(self._wall())).hour
+        say = self.smoke.airing(
+            now,
+            d.pm25,
+            d.outdoor_pm25,
+            self.policy,
+            quiet=hour >= 23 or hour < 7,  # noqa: PLR2004
+        )
+        if say is None:
+            return
+        if say.open:
+            text = (
+                f"Otvori prozor na 10 minuta: PM2.5 je unutra {say.pm:g}, "
+                f"a napolju {say.outdoor:.0f}. Javiću kad da ga zatvoriš."
+            )
+        else:
+            text = f"Ako si otvorio prozor, zatvori ga. PM2.5 je sada {say.pm:g}."
+        await self._tell("hga_new_airing", "HGA NEW - provetravanje", text)
 
     async def _say_paused(self) -> None:
         self._audit.record("nano_paused", agent=AGENT.agent_id, area="air")

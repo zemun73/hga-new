@@ -55,6 +55,10 @@ class OutcomeGuard:
             return False
         return self._judge(good=False, now=now)
 
+    def forget(self) -> None:
+        """Drop the choices being watched: something else changed the air."""
+        self._trials.clear()
+
     def review(self, now: float, pm: float | None = None) -> bool:
         """Judge the choices that are old enough; return True if it paused Nano."""
         paused = False
