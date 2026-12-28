@@ -13,6 +13,7 @@ from homeassistant.helpers import issue_registry as ir
 from pytest_homeassistant.common import MockConfigEntry
 
 import custom_components.home_generative_agent as hga_component
+from custom_components.home_generative_agent import role_models
 from custom_components.home_generative_agent.const import (
     CONF_ANTHROPIC_API_KEY,
     CONF_CHAT_MODEL_PROVIDER,
@@ -2972,7 +2973,7 @@ async def test_setup_reads_ollama_thinking_before_configuring_models(
     async def _load(_hass: Any, urls: Any, **_kwargs: Any) -> None:
         events.append(("load", list(urls)))
 
-    real_reasoning_field = hga_component.reasoning_field
+    real_reasoning_field = role_models.reasoning_field
 
     def _reasoning_field(**kwargs: Any) -> Any:
         events.append(("reasoning_field", kwargs.get("base_url")))
@@ -2990,7 +2991,7 @@ async def test_setup_reads_ollama_thinking_before_configuring_models(
     )
     monkeypatch.setattr(hga_component, "ollama_healthy", _only_primary_up)
     monkeypatch.setattr(hga_component, "async_load_ollama_thinking", _load)
-    monkeypatch.setattr(hga_component, "reasoning_field", _reasoning_field)
+    monkeypatch.setattr(role_models, "reasoning_field", _reasoning_field)
 
     assert await cast("Any", hga_component).async_setup_entry(hass, entry)
 

@@ -7,6 +7,11 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### HGA NEW .230
+
+- Internal: model selection left `async_setup_entry` (`role_models.py`). No
+  behaviour change.
+
 ### HGA NEW .229
 
 - Entity ids used by HGA NEW can be replaced without editing code: list them in
