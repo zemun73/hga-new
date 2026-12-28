@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.helpers.storage import Store
 
+from .devices import dev
 from .environment.engine import AGENT as ENV_AGENT
 from .environment.kitchen import DEFAULT_BULBS
 from .environment.lights import AGENT as LIGHTS_AGENT
@@ -36,9 +37,13 @@ if TYPE_CHECKING:
 
 LOGGER = logging.getLogger(__name__)
 
-AWAY_SWITCH = "input_boolean.rezim_odsustva"
-LAMPS = ("light.lampa1", "light.lampa2", *DEFAULT_BULBS)  # run by their own engines
-KEEP_ON = ("light.svetlo_slika", "light.glavno_svetlo_kuhinja")
+AWAY_SWITCH = dev("input_boolean.rezim_odsustva")
+LAMPS = (
+    dev("light.lampa1"),
+    dev("light.lampa2"),
+    *DEFAULT_BULBS,
+)  # run by their own engines
+KEEP_ON = (dev("light.svetlo_slika"), dev("light.glavno_svetlo_kuhinja"))
 AIR_ALERT = 35.0  # µg/m³: above it the purifier keeps running while away
 DELAY_S = 0.0
 STORAGE_KEY = "home_generative_agent.hga_new_away"

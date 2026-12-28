@@ -14,6 +14,7 @@ import re
 import time
 from typing import TYPE_CHECKING, Any
 
+from .devices import dev
 from .lightcmd import AGENT, BUDGET_POOL, GROUPS
 from .orchestrator import BrainReply
 from .tv import find_tv
@@ -30,7 +31,7 @@ if TYPE_CHECKING:
 LAMP_PCT = 15
 KITCHEN_PCT = 10  # only the brightness: the colour the bulbs have stays
 PAUSE_PCT = 100  # the lamps while the film is paused
-MAIN_LIGHTS = ("light.glavno_svetlo_dnevna_soba",)
+MAIN_LIGHTS = (dev("light.glavno_svetlo_dnevna_soba"),)
 _BAD = {"unknown", "unavailable", "none", ""}
 _LIVING = next(g for g in GROUPS if g[0] == "living")
 _PICTURE = next(g for g in GROUPS if g[0] == "picture")

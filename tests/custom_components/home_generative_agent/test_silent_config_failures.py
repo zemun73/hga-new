@@ -29,7 +29,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from homeassistant.helpers import target as ha_target
 
-import custom_components.home_generative_agent as hga_component
+from custom_components.home_generative_agent import service_setup
 from custom_components.home_generative_agent.const import (
     CONF_CRITICAL_ACTION_PIN,
     CONF_NOTIFY_SERVICE,
@@ -78,13 +78,13 @@ if TYPE_CHECKING:
 
 def test_component_does_not_use_the_deprecated_target_selector() -> None:
     """The integration binds TargetSelection, not the deprecated alias."""
-    selection = hga_component.TargetSelection
+    selection = service_setup.TargetSelection
     assert selection is not getattr(ha_target, "TargetSelectorData", object()), (
         "TargetSelectorData is deprecated with removal in HA 2026.12.0"
     )
     assert selection is ha_target.TargetSelection
 
-    source = inspect.getsource(hga_component)
+    source = inspect.getsource(service_setup)
     assert "TargetSelectorData(" not in source, (
         "no call site may construct the deprecated class"
     )
@@ -92,13 +92,13 @@ def test_component_does_not_use_the_deprecated_target_selector() -> None:
 
 def test_target_selection_resolves_a_service_target() -> None:
     """The bound class still parses a raw service ``target:`` block."""
-    selection = hga_component.TargetSelection(
+    selection = service_setup.TargetSelection(
         {"entity_id": "camera.front", "area_id": ["garage"]}
     )
     assert selection.entity_ids == {"camera.front"}
     assert selection.area_ids == {"garage"}
     assert selection.has_any_target is True
-    assert hga_component.TargetSelection({}).has_any_target is False
+    assert service_setup.TargetSelection({}).has_any_target is False
 
 
 # ---------------------------------------------------------------------------

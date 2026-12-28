@@ -33,6 +33,7 @@ from homeassistant.helpers import sun as sun_helper
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
+from ..devices import dev  # noqa: TID252
 from ..light_brain import vet_plan  # noqa: TID252
 from ..nano.act import capabilities  # noqa: TID252
 from ..nano.shadow import lux_word, rule_command, time_word  # noqa: TID252
@@ -50,10 +51,10 @@ if TYPE_CHECKING:
 LOGGER = logging.getLogger(__name__)
 INTERVAL = timedelta(seconds=60)
 SOURCE = "picture light"
-DEFAULT_LIGHT = "light.svetlo_slika"
-DEFAULT_LUX = "sensor.echo_show_5_2nd_gen_lux"
-OWNER_FLAG = "input_boolean.hga_preuzima_light_svetlo_slika"
-LEASE_FLAG = "input_boolean.hga_manual_lease_svetlo_slika"
+DEFAULT_LIGHT = dev("light.svetlo_slika")
+DEFAULT_LUX = dev("sensor.echo_show_5_2nd_gen_lux")
+OWNER_FLAG = dev("input_boolean.hga_preuzima_light_svetlo_slika")
+LEASE_FLAG = dev("input_boolean.hga_manual_lease_svetlo_slika")
 _BAD = {"unknown", "unavailable", "none", ""}
 _SELF_WINDOW_S = 20.0
 _MIN_ACTION_GAP_S = 120.0

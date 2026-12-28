@@ -21,6 +21,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from .devices import dev
 from .gateway.policy import DEFAULT_PROTECTED
 from .lightcmd import AGENT, BUDGET_POOL, STEP, parse_percent
 from .memory.semantic import fold
@@ -37,7 +38,7 @@ if TYPE_CHECKING:
 DOMAINS = ("light", "switch", "fan", "climate", "humidifier", "media_player")
 CACHE_S = 60.0
 AMP_PLAYER = (
-    "media_player.cambrige_strimer"  # the amplifier is a plug: this is its volume
+    dev("media_player.cambrige_strimer")  # the amplifier is a plug: this is its volume
 )
 _BAD = {"unknown", "unavailable", "none", ""}
 _WORD = re.compile(r"[a-z0-9]+")

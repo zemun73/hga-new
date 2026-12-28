@@ -20,6 +20,7 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from .devices import dev
 from .types import (
     AgentIdentity,
     ExecutionOutcome,
@@ -48,16 +49,16 @@ _MAX_LAMPS = 12
 # exempted for ICEMAN in runtime.py). The picture light is part of the scene too:
 # its own engine treats a change from outside as a manual one and steps aside.
 DEFAULT_SCENE_LAMPS: tuple[str, ...] = (
-    "light.lampa1",
-    "light.lampa2",
-    "light.lampa_3",
-    "light.radno_svetlo_kuhinja",
-    "light.glavno_svetlo_kuhinja",
-    "light.svetlo_slika",
-    "light.wiz_rgbw_tunable_fa41fc",
-    "light.wiz_rgbw_tunable_fd57a4",
-    "light.wiz_rgbw_tunable_fa593e",
-    "light.wiz_rgbw_tunable_fd54fe",
+    dev("light.lampa1"),
+    dev("light.lampa2"),
+    dev("light.lampa_3"),
+    dev("light.radno_svetlo_kuhinja"),
+    dev("light.glavno_svetlo_kuhinja"),
+    dev("light.svetlo_slika"),
+    dev("light.wiz_rgbw_tunable_fa41fc"),
+    dev("light.wiz_rgbw_tunable_fd57a4"),
+    dev("light.wiz_rgbw_tunable_fa593e"),
+    dev("light.wiz_rgbw_tunable_fd54fe"),
 )
 _MAX_SNAPSHOT_AGE_S = 12 * 3600
 _COLOR_ATTRS = ("brightness", "color_temp_kelvin", "hs_color")

@@ -48,6 +48,7 @@ from ..climate_brain import (  # noqa: TID252
     ClimateBrain,
     Facts,
 )
+from ..devices import dev  # noqa: TID252
 from ..nano import words  # noqa: TID252
 from ..nano.act import bucket, capabilities  # noqa: TID252
 from ..nano.lead import AIR_SWITCH, LeadLog, answer, leads  # noqa: TID252
@@ -83,8 +84,8 @@ LOGGER = logging.getLogger(__name__)
 AGENT = AgentIdentity("environment", PermissionLevel.CONTROLLED_EXECUTION)
 # The humidifier's own "no water" and "no tank" sensors.
 WATER_SENSORS = (
-    "binary_sensor.deerma_jsq2w_fd7c_water_shortage_fault",
-    "binary_sensor.deerma_jsq2w_fd7c_the_tank_filed",
+    dev("binary_sensor.deerma_jsq2w_fd7c_water_shortage_fault"),
+    dev("binary_sensor.deerma_jsq2w_fd7c_the_tank_filed"),
 )
 INTERVAL = timedelta(seconds=60)
 COMFORT_OFF_RESEND_S = 900  # blind (IR) unit: say "off" again every 15 min at 24 °C+

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.util import dt as dt_util
 
+from ..devices import dev  # noqa: TID252
 from .act import allowed, decode, encode
 
 if TYPE_CHECKING:
@@ -23,9 +24,9 @@ if TYPE_CHECKING:
 
 LOGGER = logging.getLogger(__name__)
 
-UNTIL = "input_datetime.hga_nano_jaci_do"
-AIR_SWITCH = "input_boolean.hga_nano_vodi_klimu_i_vazduh"
-LIGHT_SWITCH = "input_boolean.hga_nano_vodi_lampe"
+UNTIL = dev("input_datetime.hga_nano_jaci_do")
+AIR_SWITCH = dev("input_boolean.hga_nano_vodi_klimu_i_vazduh")
+LIGHT_SWITCH = dev("input_boolean.hga_nano_vodi_lampe")
 KEEP = 30  # entries shown by the sensor; the recorder keeps the history
 
 

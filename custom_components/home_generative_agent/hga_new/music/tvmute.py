@@ -23,6 +23,7 @@ from homeassistant.core import Event, callback
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 
+from ..devices import dev  # noqa: TID252
 from ..tv import APPS_ONLY  # noqa: TID252
 from ..types import ExecutionOutcome, ToolCall, new_task_id  # noqa: TID252
 from .playback import AGENT
@@ -49,20 +50,22 @@ SOUND_MIN = 0.15  # "pusti televizor": never hand over a set that is still inaud
 _TV_ON = "on"  # the working set; the idle duplicates in Home Assistant are left alone
 # The set's DLNA entity reports the remote's volume and mute at once. Without it
 # the television entity itself is watched.
-TV_SOUND_ENTITY = "media_player.samsung_au7022_55_tv_2"
-_TV_OWN = "media_player.samsung_au7022_55_tv"  # music on the set itself is left alone
+TV_SOUND_ENTITY = dev("media_player.samsung_au7022_55_tv_2")
+_TV_OWN = dev(
+    "media_player.samsung_au7022_55_tv"
+)  # music on the set itself is left alone
 # The scripts that start music. The streamer needs about 40 seconds to wake up
 # and load the first song, so the television is muted when one of these starts,
 # not only when the player finally reports "playing".
 MUSIC_SCRIPTS = frozenset(
     {
-        "script.pusti_muziku",
-        "script.pusti_izvodjaca",
-        "script.pusti_album",
-        "script.pusti_slicno",
-        "script.pusti_iz_biblioteke",
-        "script.pusti_zanr",
-        "script.pusti_plejlistu",
+        dev("script.pusti_muziku"),
+        dev("script.pusti_izvodjaca"),
+        dev("script.pusti_album"),
+        dev("script.pusti_slicno"),
+        dev("script.pusti_iz_biblioteke"),
+        dev("script.pusti_zanr"),
+        dev("script.pusti_plejlistu"),
     }
 )
 START_GRACE_S = 90.0  # how long a started script may take to reach the first sound

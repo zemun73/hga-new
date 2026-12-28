@@ -15,6 +15,8 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from ..devices import dev  # noqa: TID252
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
@@ -139,7 +141,7 @@ class Planner:
             self._retire(pid, "prag je predaleko")
             return
         blocked: list[str] = []
-        if self._owns("input_boolean.hga_preuzima_klimu") is not True:
+        if self._owns(dev("input_boolean.hga_preuzima_klimu")) is not True:
             blocked.append("mozak ne upravlja klimom (samo savetuje)")
         self._put(
             PlanProposal(
@@ -176,7 +178,7 @@ class Planner:
             self._retire(pid, "prag je predaleko")
             return
         blocked: list[str] = []
-        if self._owns("input_boolean.hga_preuzima_preciscivac") is not True:
+        if self._owns(dev("input_boolean.hga_preuzima_preciscivac")) is not True:
             blocked.append("mozak ne upravlja prečišćivačem (samo savetuje)")
         self._put(
             PlanProposal(

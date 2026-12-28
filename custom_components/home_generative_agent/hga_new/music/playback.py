@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.core import Event, callback
 from homeassistant.helpers.event import async_track_state_change_event
 
+from ..devices import dev  # noqa: TID252
 from ..types import (  # noqa: TID252
     AgentIdentity,
     ExecutionOutcome,
@@ -46,15 +47,15 @@ if TYPE_CHECKING:
 LOGGER = logging.getLogger(__name__)
 AGENT = AgentIdentity("music", PermissionLevel.CONTROLLED_EXECUTION)
 VERIFY_WAIT = 12.0
-DEFAULT_PLAYER = "media_player.cambrige_strimer"  # the Cambridge streamer
+DEFAULT_PLAYER = dev("media_player.cambrige_strimer")  # the Cambridge streamer
 # One physical streamer that Home Assistant shows as three players. "Ugasi
 # strimer" has to reach all of them, so pause, resume and stop go to every
 # member (next / previous / volume only to the player that was chosen: they are
 # not safe to repeat and the members keep their own volume scales).
 STREAMER_PLAYERS = (
-    "media_player.cambrige_strimer",
-    "media_player.dnevna_soba_cambrige_strimer",
-    "media_player.dnevna_soba_kembridz_strimer",
+    dev("media_player.cambrige_strimer"),
+    dev("media_player.dnevna_soba_cambrige_strimer"),
+    dev("media_player.dnevna_soba_kembridz_strimer"),
 )
 _FAN_OUT = {"pause", "resume", "stop"}
 _STOP = 4096  # MediaPlayerEntityFeature.STOP

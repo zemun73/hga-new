@@ -42,6 +42,7 @@ from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
+from ..devices import dev  # noqa: TID252
 from ..nano.act import capabilities  # noqa: TID252
 from ..nano.lead import LIGHT_SWITCH, LeadLog, answer, leads  # noqa: TID252
 from ..nano.shadow import judge, level, lux_word, rule_command, time_word  # noqa: TID252
@@ -69,7 +70,7 @@ BUDGET_POOL = "light-engines"
 BUDGET_POOL_LIMIT = 120
 INTERVAL = timedelta(seconds=60)
 DEFAULT_AREA = "Dnevna soba"
-DEFAULT_SWITCH = "input_boolean.lampe_dnevna_soba_po_osvetljenosti"
+DEFAULT_SWITCH = dev("input_boolean.lampe_dnevna_soba_po_osvetljenosti")
 LAMP_WORD = "lamp"
 # While this is on, Nano decides on the lamp rules instead of the large model.
 NANO_SWITCH = LIGHT_SWITCH
@@ -90,9 +91,9 @@ _EVENT_GAP_S = 120.0  # manual changes this close together are one decision
 
 # The main light of the living room (the group, and both lights it is made of).
 MAIN_LIGHTS = (
-    "light.glavno_svetlo_dnevna_soba",
-    "light.dnevna_soba_glavno_svetlo_switch_1",
-    "light.dnevna_soba_glavno_svetlo_switch_2",
+    dev("light.glavno_svetlo_dnevna_soba"),
+    dev("light.dnevna_soba_glavno_svetlo_switch_1"),
+    dev("light.dnevna_soba_glavno_svetlo_switch_2"),
 )
 
 

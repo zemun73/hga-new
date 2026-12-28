@@ -43,6 +43,7 @@ from homeassistant.core import EVENT_STATE_CHANGED, callback
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
+from ..devices import dev  # noqa: TID252
 from ..light_brain import vet_plan  # noqa: TID252
 from ..tv import find_tv  # noqa: TID252
 from ..types import ExecutionOutcome, ToolCall, new_task_id  # noqa: TID252
@@ -60,18 +61,18 @@ LOGGER = logging.getLogger(__name__)
 INTERVAL = timedelta(seconds=30)
 SOURCE = "kitchen light"
 DEFAULT_BULBS = (
-    "light.wiz_rgbw_tunable_fa41fc",
-    "light.wiz_rgbw_tunable_fd57a4",
-    "light.wiz_rgbw_tunable_fa593e",
-    "light.wiz_rgbw_tunable_fd54fe",
+    dev("light.wiz_rgbw_tunable_fa41fc"),
+    dev("light.wiz_rgbw_tunable_fd57a4"),
+    dev("light.wiz_rgbw_tunable_fa593e"),
+    dev("light.wiz_rgbw_tunable_fd54fe"),
 )
-DEFAULT_PRESENCE = "binary_sensor.senzor_prisutnosti_kuhinja_occupancy"
-DEFAULT_LUX = "sensor.senzor_prisutnosti_kuhinja_illuminance"
+DEFAULT_PRESENCE = dev("binary_sensor.senzor_prisutnosti_kuhinja_occupancy")
+DEFAULT_LUX = dev("sensor.senzor_prisutnosti_kuhinja_illuminance")
 OWNER_PREFIX = "input_boolean.hga_preuzima_light_"
 DEFAULT_GUARDS = (
-    "input_boolean.rezim_odsustva",
-    "input_boolean.sleep_mode",
-    "input_boolean.input_boolean_bioskop_rezim",
+    dev("input_boolean.rezim_odsustva"),
+    dev("input_boolean.sleep_mode"),
+    dev("input_boolean.input_boolean_bioskop_rezim"),
 )
 _BAD = {"unknown", "unavailable", "none", ""}
 _SELF_WINDOW_S = 20.0  # a change this soon after our own command is ours

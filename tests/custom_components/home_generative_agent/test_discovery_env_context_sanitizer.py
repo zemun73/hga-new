@@ -732,7 +732,7 @@ def test_promote_time_sanitize_covers_stored_decorated_candidates() -> None:
     sanitized = sanitize_environmental_candidate(stored_prefix_candidate)
     assert sanitized is not None
     assert sanitized["candidate_id"] == "garage_temp_baseline_deviation"
-    promote_src = Path("custom_components/home_generative_agent/__init__.py")
+    promote_src = Path("custom_components/home_generative_agent/proposal_services.py")
     source = promote_src.read_text(encoding="utf-8")
     for boundary in (
         "async def _promote_discovery_candidate",

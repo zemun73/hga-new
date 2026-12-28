@@ -41,6 +41,7 @@ from homeassistant.helpers.event import (
     async_track_time_interval,
 )
 
+from ..devices import dev  # noqa: TID252
 from ..types import ToolCall, new_task_id  # noqa: TID252
 from .context import automations_for
 from .engine import AGENT
@@ -55,10 +56,10 @@ if TYPE_CHECKING:
     from ..memory import MemoryStore  # noqa: TID252
 
 LOGGER = logging.getLogger(__name__)
-CLIMATE = "climate.daljinac_lg"
-INDOOR = "sensor.smart_ir_with_t_h_sensor_temperature"
-OUTDOOR = "sensor.t_h_sensor_temperature"
-OWNER_FLAG = "input_boolean.hga_preuzima_klimu"
+CLIMATE = dev("climate.daljinac_lg")
+INDOOR = dev("sensor.smart_ir_with_t_h_sensor_temperature")
+OUTDOOR = dev("sensor.t_h_sensor_temperature")
+OWNER_FLAG = dev("input_boolean.hga_preuzima_klimu")
 SOURCE_SPEC = "korisnička specifikacija regulacije LG klime (2026-12-10)"
 SOURCE_CODE = "HGA Logic Engine (climate)"
 VERIFIED = "2026-12-10"

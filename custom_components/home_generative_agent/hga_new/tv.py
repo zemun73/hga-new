@@ -13,6 +13,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
+from .devices import dev
 from .memory.semantic import fold
 from .orchestrator import BrainReply
 
@@ -29,7 +30,7 @@ _ASK = re.compile(
 _SOUND = re.compile(r"\b(ton|tona|tonu|zvuk\w*|mute|mjut\w*)\b")
 _DOWN = {"unavailable", "unknown"}
 # A second view of the same set, there only to list and open its apps.
-APPS_ONLY = frozenset({"media_player.samsung_tv_smart"})
+APPS_ONLY = frozenset({dev("media_player.samsung_tv_smart")})
 
 
 def find_tv(hass: HomeAssistant) -> State | None:

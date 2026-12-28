@@ -26,6 +26,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.helpers.storage import Store
 from homeassistant.util.location import distance as _distance_m
 
+from .devices import dev
 from .grounding import Grounding
 from .report import MAX_CHARS, telegram_notifier
 from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id
@@ -43,7 +44,7 @@ STORAGE_KEY = "home_generative_agent.hga_new_insight"
 STORAGE_VERSION = 1
 IDENTITY = AgentIdentity("insight", PermissionLevel.RECOMMENDATION)
 ACT = AgentIdentity("insight", PermissionLevel.CONTROLLED_EXECUTION)
-AWAY_SWITCH = "input_boolean.rezim_odsustva"
+AWAY_SWITCH = dev("input_boolean.rezim_odsustva")
 EMPTY_S = 2700.0  # nobody home this long before the brain suggests away
 HOME_S = 600.0  # somebody home this long while away is on
 COOLDOWN_S = 6 * 3600.0
@@ -55,8 +56,8 @@ SKIP_LIGHTS = ("wiz_", "indicator")
 STANDBY_W = 20.0
 NEAR_KM = 10.0  # coming closer than this is told once
 MAX_LISTED = 3
-FILTER_LIFE = "sensor.zhimi_mb5_e4cb_filter_life_level"
-FILTER_DAYS = "sensor.zhimi_mb5_e4cb_filter_left_time"
+FILTER_LIFE = dev("sensor.zhimi_mb5_e4cb_filter_life_level")
+FILTER_DAYS = dev("sensor.zhimi_mb5_e4cb_filter_left_time")
 FILTER_WARN_PCT = 20.0  # "pri kraju"
 FILTER_URGENT_PCT = 10.0  # the maker's own "replace now" level
 FILTER_AGAIN_S = 7 * 86400.0

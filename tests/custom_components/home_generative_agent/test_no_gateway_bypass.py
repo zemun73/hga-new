@@ -41,7 +41,7 @@ LEGACY = {
     # phase 3 - reload after the administrator asked for the shipped YAML
     "packs.py:async_install_packs:async_call": 1,
     # phase 3 - camera snapshots
-    "__init__.py:_handle_save_and_analyze_snapshot:async_call": 1,
+    "service_setup.py:_handle_save_and_analyze_snapshot:async_call": 1,
     "core/video_analyzer.py:_capture_snapshot:async_call": 1,
     # phase 2 - Sentinel auto-execution and Undo
     "sentinel/engine.py:_run:async_call": 1,
@@ -50,7 +50,7 @@ LEGACY = {
     "notify/actions.py:_outcome_for_execute:async_call": 1,
     "notify/actions.py:_outcome_for_handoff:async_call": 1,
     # phase 4 - notifications and persistent notifications
-    "__init__.py:_promote_discovery_candidate:async_call": 1,
+    "proposal_services.py:_promote_discovery_candidate:async_call": 1,
     "__init__.py:_handle_sentinel_reset_baseline:async_call": 1,
     "__init__.py:_handle_sentinel_reset_auth_inventory:async_call": 1,
     "__init__.py:_async_notify_model_fallback:async_call": 2,
@@ -134,6 +134,6 @@ def test_every_old_path_with_a_gateway_question_asks_before_it_acts() -> None:
         ("agent/graph.py", '"llm-conversation"'),
         ("agent/tools.py", '"llm-pending-action"'),
         ("core/video_analyzer.py", '"camera"'),
-        ("__init__.py", '"camera"'),
+        ("service_setup.py", '"camera"'),
     ):
         assert needle in (PACKAGE / rel).read_text(encoding="utf-8"), (rel, needle)

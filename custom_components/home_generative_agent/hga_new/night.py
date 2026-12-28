@@ -30,6 +30,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .devices import dev
 from .environment.kitchen import DEFAULT_BULBS
 from .environment.lights import AGENT as LIGHTS_AGENT
 from .memory.semantic import fold
@@ -64,26 +65,26 @@ END_AT = time(7, 0)
 EARLIEST = time(22, 0)  # spoken "Laku noć" is ignored from 07:00 until here
 
 BEDSIDE_LAMP = (
-    "light.spavaca_soba_lampa_krevet_socket"  # "Lampa pored kreveta", Spavaća soba
+    dev("light.spavaca_soba_lampa_krevet_socket")  # "Lampa pored kreveta", Spavaća soba
 )
 LIVING_ROOM_LIGHTS = (
-    "light.lampa1",
-    "light.lampa2",
-    "light.lampa_3",
-    "light.dnevna_soba_glavno_svetlo_switch_1",
-    "light.dnevna_soba_glavno_svetlo_switch_2",
-    "light.svetlo_slika",
+    dev("light.lampa1"),
+    dev("light.lampa2"),
+    dev("light.lampa_3"),
+    dev("light.dnevna_soba_glavno_svetlo_switch_1"),
+    dev("light.dnevna_soba_glavno_svetlo_switch_2"),
+    dev("light.svetlo_slika"),
 )
-KITCHEN_LIGHTS = (*DEFAULT_BULBS, "light.radno_svetlo_kuhinja")
+KITCHEN_LIGHTS = (*DEFAULT_BULBS, dev("light.radno_svetlo_kuhinja"))
 # The streamer the amplifier automation watches: only when it goes to "off" does
 # that automation switch the amplifier off (pause and stop leave it on). The
 # amplifier itself is never switched here, only watched.
-STREAMER_MAIN = "media_player.dnevna_soba_kembridz_strimer"
+STREAMER_MAIN = dev("media_player.dnevna_soba_kembridz_strimer")
 STREAMER_OTHERS = (
-    "media_player.cambrige_strimer",
-    "media_player.dnevna_soba_cambrige_strimer",
+    dev("media_player.cambrige_strimer"),
+    dev("media_player.dnevna_soba_cambrige_strimer"),
 )
-AMPLIFIER = "switch.pojacalo"
+AMPLIFIER = dev("switch.pojacalo")
 AMP_WAIT_S = 6.0
 _PLAYING = {"playing", "buffering"}
 

@@ -21,7 +21,6 @@ import psycopg
 import psycopg_pool
 import voluptuous as vol
 from homeassistant.components import media_source
-from homeassistant.components.camera.const import DOMAIN as CAMERA_DOMAIN
 from homeassistant.components.frontend import add_extra_js_url
 from homeassistant.components.http.server import StaticPathConfig
 from homeassistant.config_entries import (
@@ -29,22 +28,11 @@ from homeassistant.config_entries import (
     ConfigEntry,
     ConfigEntryChange,
     ConfigEntryState,
-    ConfigSubentry,
 )
-from homeassistant.const import (
-    CONF_API_KEY,
-    CONF_HOST,
-    CONF_LLM_HASS_API,
-    CONF_PASSWORD,
-    CONF_PORT,
-    CONF_USERNAME,
-    EVENT_HOMEASSISTANT_STOP,
-    Platform,
-)
+from homeassistant.const import CONF_API_KEY, EVENT_HOMEASSISTANT_STOP, Platform
 from homeassistant.core import HomeAssistant, SupportsResponse, callback
 from homeassistant.exceptions import ConfigEntryError, HomeAssistantError
 from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers import llm
 from homeassistant.helpers.dispatcher import (
     async_dispatcher_connect,
     async_dispatcher_send,
@@ -52,10 +40,6 @@ from homeassistant.helpers.dispatcher import (
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.httpx_client import get_async_client
 from homeassistant.helpers.network import get_url
-from homeassistant.helpers.target import (
-    TargetSelection,
-    async_extract_referenced_entity_ids,
-)
 from homeassistant.loader import async_get_integration
 from homeassistant.util import dt as dt_util
 from homeassistant.util.ssl import SSL_ALPN_HTTP11, client_context
@@ -74,18 +58,12 @@ from langgraph.store.base import (
 )
 from langgraph.store.postgres import AsyncPostgresStore
 from langgraph.store.postgres.base import PostgresIndexConfig
-from ollama import ResponseError as OllamaResponseError
 from psycopg.rows import DictRow, dict_row
 from psycopg_pool import AsyncConnectionPool
 from pydantic import SecretStr
 
 from custom_components.home_generative_agent.agent.pin_scrub import install_pin_scrub
-from custom_components.home_generative_agent.hga_new.shadow import (
-    observe as shadow_observe,
-)
 
-from .agent.helpers import normalize_llm_api_value
-from .agent.tools import VLMPromptOverrides, analyze_image
 from .audit.store import AuditStore
 from .const import (
     CAPTION_PRUNE_INTERVAL_SEC,
@@ -105,9 +83,6 @@ from .const import (
     CONF_CHAT_REASONING_BUDGET,
     CONF_CHAT_REASONING_BY_MODEL,
     CONF_DB_BOOTSTRAPPED,
-    CONF_DB_NAME,
-    CONF_DB_PARAMS,
-    CONF_DB_URI,
     CONF_EMBEDDING_MODEL_PROVIDER,
     CONF_EXPLAIN_ENABLED,
     CONF_FACE_API_URL,
@@ -129,7 +104,6 @@ from .const import (
     CONF_OLLAMA_CHAT_CONTEXT_SIZE,
     CONF_OLLAMA_CHAT_KEEPALIVE,
     CONF_OLLAMA_CHAT_MODEL,
-    CONF_OLLAMA_CHAT_URL,
     CONF_OLLAMA_EMBEDDING_KEEPALIVE,
     CONF_OLLAMA_EMBEDDING_MODEL,
     CONF_OLLAMA_REASONING,
@@ -139,12 +113,10 @@ from .const import (
     CONF_OLLAMA_SUMMARIZATION_CONTEXT_SIZE,
     CONF_OLLAMA_SUMMARIZATION_KEEPALIVE,
     CONF_OLLAMA_SUMMARIZATION_MODEL,
-    CONF_OLLAMA_SUMMARIZATION_URL,
     CONF_OLLAMA_URL,
     CONF_OLLAMA_VLM,
     CONF_OLLAMA_VLM_CONTEXT_SIZE,
     CONF_OLLAMA_VLM_KEEPALIVE,
-    CONF_OLLAMA_VLM_URL,
     CONF_OPENAI_CHAT_MODEL,
     CONF_OPENAI_COMPATIBLE_API_KEY,
     CONF_OPENAI_COMPATIBLE_BASE_URL,
@@ -161,17 +133,12 @@ from .const import (
     CONF_OPENAI_SUMMARIZATION_MODEL,
     CONF_OPENAI_VLM,
     CONF_SENTINEL_BASELINE_ENABLED,
-    CONF_SENTINEL_COOLDOWN_MINUTES,
     CONF_SENTINEL_DISCOVERY_ENABLED,
-    CONF_SENTINEL_DISCOVERY_INTERVAL_SECONDS,
     CONF_SENTINEL_DISCOVERY_MAX_RECORDS,
     CONF_SENTINEL_ENABLED,
-    CONF_SENTINEL_ENTITY_COOLDOWN_MINUTES,
-    CONF_SENTINEL_INTERVAL_SECONDS,
     CONF_SENTINEL_MODEL_PROVIDER,
     CONF_SENTINEL_MODEL_TEMPERATURE,
     CONF_SENTINEL_MODEL_TOP_P,
-    CONF_SENTINEL_PENDING_PROMPT_TTL_MINUTES,
     CONF_SENTINEL_RESPONSE_LANGUAGE,
     CONF_SENTINEL_TRIAGE_ENABLED,
     CONF_SENTINEL_TRIAGE_MAX_PER_RUN,
@@ -181,14 +148,9 @@ from .const import (
     CONF_SUMMARIZATION_MODEL_TOP_P,
     CONF_VECTORS_BOOTSTRAPPED,
     CONF_VIDEO_ANALYZER_MODE,
-    CONF_VLM_PROMPT_EXTRA,
     CONF_VLM_PROVIDER,
-    CONF_VLM_RESPONSE_LANGUAGE,
     CONF_VLM_TEMPERATURE,
     CONF_VLM_TOP_P,
-    CONFIG_ENTRY_MINOR_VERSION,
-    CONFIG_ENTRY_VERSION,
-    DEFAULT_FEATURE_TYPES,
     DOMAIN,
     EMBEDDING_MODEL_CTX,
     EMBEDDING_MODEL_DIMS,
@@ -197,13 +159,11 @@ from .const import (
     FALLBACK_CIRCUIT_BREAKER_THRESHOLD,
     FALLBACK_CIRCUIT_BREAKER_WINDOW_SECONDS,
     FEATURE_CATEGORY_MAP,
-    FEATURE_NAMES,
     HGA_CARD_STATIC_PATH,
     HGA_CARD_STATIC_PATH_LEGACY,
     HGA_FRONTEND_CARDS,
     KEEPALIVE_MAX_SECONDS,
     KEEPALIVE_SENTINEL,
-    LOW_BATTERY_SENSORS_TEMPLATE,
     MODEL_CATEGORY_SPECS,
     NO_DATABASE_ENROLL_MESSAGE,
     NO_DATABASE_REMEDIATION,
@@ -215,12 +175,6 @@ from .const import (
     RECOMMENDED_AUDIT_HOT_MAX_RECORDS,
     RECOMMENDED_CHAT_MODEL_PROVIDER,
     RECOMMENDED_CHAT_MODEL_TEMPERATURE,
-    RECOMMENDED_DB_HOST,
-    RECOMMENDED_DB_NAME,
-    RECOMMENDED_DB_PARAMS,
-    RECOMMENDED_DB_PASSWORD,
-    RECOMMENDED_DB_PORT,
-    RECOMMENDED_DB_USERNAME,
     RECOMMENDED_EMBEDDING_MODEL_PROVIDER,
     RECOMMENDED_EXPLAIN_ENABLED,
     RECOMMENDED_FACE_API_URL,
@@ -255,34 +209,23 @@ from .const import (
     RECOMMENDED_OPENAI_SUMMARIZATION_MODEL,
     RECOMMENDED_OPENAI_VLM,
     RECOMMENDED_SENTINEL_BASELINE_ENABLED,
-    RECOMMENDED_SENTINEL_COOLDOWN_MINUTES,
     RECOMMENDED_SENTINEL_DISCOVERY_ENABLED,
-    RECOMMENDED_SENTINEL_DISCOVERY_INTERVAL_SECONDS,
     RECOMMENDED_SENTINEL_DISCOVERY_MAX_RECORDS,
     RECOMMENDED_SENTINEL_ENABLED,
-    RECOMMENDED_SENTINEL_ENTITY_COOLDOWN_MINUTES,
-    RECOMMENDED_SENTINEL_INTERVAL_SECONDS,
     RECOMMENDED_SENTINEL_MODEL_TEMPERATURE,
-    RECOMMENDED_SENTINEL_PENDING_PROMPT_TTL_MINUTES,
     RECOMMENDED_SENTINEL_TRIAGE_ENABLED,
     RECOMMENDED_SENTINEL_TRIAGE_MAX_PER_RUN,
     RECOMMENDED_SENTINEL_TRIAGE_TIMEOUT_SECONDS,
     RECOMMENDED_SUMMARIZATION_MODEL_PROVIDER,
     RECOMMENDED_SUMMARIZATION_MODEL_TEMPERATURE,
-    RECOMMENDED_VLM_PROMPT_EXTRA,
     RECOMMENDED_VLM_PROVIDER,
-    RECOMMENDED_VLM_RESPONSE_LANGUAGE,
     RECOMMENDED_VLM_TEMPERATURE,
-    SENTINEL_AUTONOMY_LEVELS,
     SENTINEL_MIRO_STAT,
     SENTINEL_MODEL_PREDICT,
     SENTINEL_MODEL_REPEAT_PENALTY,
     SENTINEL_MODEL_TOP_P,
-    SIGNAL_HGA_NEW_LATEST,
-    SIGNAL_HGA_RECOGNIZED,
     SIGNAL_SENTINEL_RUN_COMPLETE,
     SIGNAL_TOOL_INDEX_UPDATED,
-    SUBENTRY_TYPE_DATABASE,
     SUBENTRY_TYPE_FEATURE,
     SUBENTRY_TYPE_MODEL_PROVIDER,
     SUBENTRY_TYPE_SENTINEL,
@@ -290,7 +233,6 @@ from .const import (
     SUMMARIZATION_MODEL_PREDICT,
     SUMMARIZATION_MODEL_REPEAT_PENALTY,
     SUMMARIZATION_MODEL_TOP_P,
-    VIDEO_ANALYZER_SNAPSHOT_ROOT,
     VLM_MIRO_STAT,
     VLM_NUM_PREDICT,
     VLM_REPEAT_PENALTY,
@@ -306,7 +248,7 @@ from .core.database_guard import (
     database_retry_error,
     is_setup_retryable,
 )
-from .core.db_utils import db_client_keepalives, parse_postgres_uri
+from .core.db_utils import db_client_keepalives
 from .core.embedding_model_guard import (
     async_clear_ollama_embedding_model_issue,
     async_sync_ollama_embedding_model_issue,
@@ -356,7 +298,6 @@ from .core.fallback import (
     FallbackChatModel,
     FallbackEmbeddings,
     FallbackVLM,
-    ProviderRefusedError,
     _safe_err_summary,
 )
 from .core.lifecycle import (
@@ -390,8 +331,6 @@ from .core.subentry_resolver import (
     build_database_uri_from_entry,
     build_model_deployments,
     chosen_fallback_ids,
-    legacy_feature_configs,
-    legacy_model_provider_configs,
     provider_credential,
     resolve_fallback_chains,
     resolve_model_provider_configs,
@@ -407,7 +346,6 @@ from .core.utils import (
     builds_differ,
     cancel_and_wait,
     configured_ollama_urls,
-    dispatch_on_loop,
     ensure_http_url,
     gate_server_for_url,
     gemini_healthy,
@@ -439,7 +377,6 @@ from .core.utils import (
     validate_openai_key,
 )
 from .core.video_analyzer import VideoAnalyzer
-from .core.video_helpers import latest_target, publish_latest_atomic
 from .explain.llm_explain import LLMExplainer
 from .hga_new.model_router.legacy_bridge import (
     DEPLOYMENT as OPENCODE_DEPLOYMENT,
@@ -453,7 +390,14 @@ from .hga_new.model_router.legacy_bridge import (
 from .hga_new.runtime import async_setup_hga_new
 from .hga_new.runtime import find_subentry as find_hga_new_subentry
 from .http import EnrollPersonView
+from .migration import _ensure_default_feature_subentries
 from .notify.actions import ActionHandler
+from .proposal_services import (
+    _approve_rule_proposal,
+    _preview_rule_proposal,
+    _promote_discovery_candidate,
+    _trigger_sentinel_discovery,
+)
 from .sentinel.auth_inventory import AuthInventory
 from .sentinel.baseline import SentinelBaselineUpdater
 from .sentinel.discovery_engine import SentinelDiscoveryEngine
@@ -461,17 +405,9 @@ from .sentinel.discovery_semantic import (
     candidate_semantic_key,
     rule_key_covers_candidate_key,
     rule_semantic_key,
-    sanitize_environmental_candidate,
 )
 from .sentinel.discovery_store import DiscoveryStore
-from .sentinel.dynamic_rules import evaluate_dynamic_rule
 from .sentinel.engine import SentinelEngine, forget_entry, pending_prompt_ttl_from
-from .sentinel.evidence_paths import (
-    NETWORK_POSTURE_ALERT_VALUE,
-    NETWORK_POSTURE_STATIC_RULES,
-    network_posture_expected,
-    network_posture_keys,
-)
 from .sentinel.network_audit import empty_report as empty_network_audit_report
 from .sentinel.network_inventory import NetworkInventory
 from .sentinel.notifier import SentinelNotifier
@@ -484,12 +420,48 @@ from .sentinel.pseudonymizer import (
 from .sentinel.rule_registry import RuleRegistry
 from .sentinel.suppression import SuppressionManager
 from .sentinel.triage import SentinelTriageService
-from .snapshot.builder import async_build_full_state_snapshot
+from .service_setup import (
+    ENROLL_SCHEMA,
+    GET_AUDIT_SCHEMA,
+    GET_DISCOVERY_SCHEMA,
+    GET_DYNAMIC_RULES_SCHEMA,
+    GET_PROPOSAL_SCHEMA,
+    PATCH_DYNAMIC_RULE_SCHEMA,
+    PREVIEW_PROPOSAL_SCHEMA,
+    PROMOTE_DISCOVERY_SCHEMA,
+    REVIEW_PROPOSAL_SCHEMA,
+    SENTINEL_GET_BASELINES_SCHEMA,
+    SENTINEL_RESET_BASELINE_SCHEMA,
+    SERVICE_APPROVE_RULE_PROPOSAL,
+    SERVICE_DEACTIVATE_DYNAMIC_RULE,
+    SERVICE_ENROLL_PERSON,
+    SERVICE_GET_AUDIT_RECORDS,
+    SERVICE_GET_DISCOVERY_RECORDS,
+    SERVICE_GET_DYNAMIC_RULES,
+    SERVICE_GET_PROPOSAL_DRAFTS,
+    SERVICE_PATCH_DYNAMIC_RULE,
+    SERVICE_PREVIEW_RULE_PROPOSAL,
+    SERVICE_PROMOTE_DISCOVERY_CANDIDATE,
+    SERVICE_REACTIVATE_DYNAMIC_RULE,
+    SERVICE_REJECT_RULE_PROPOSAL,
+    SERVICE_RUN_NETWORK_AUDIT,
+    SERVICE_SENTINEL_GET_BASELINES,
+    SERVICE_SENTINEL_RESET_AUTH_INVENTORY,
+    SERVICE_SENTINEL_RESET_BASELINE,
+    SERVICE_SENTINEL_SET_AUTONOMY_LEVEL,
+    SERVICE_TRIGGER_SENTINEL_DISCOVERY,
+    SET_AUTONOMY_LEVEL_SCHEMA,
+    TOGGLE_DYNAMIC_RULE_SCHEMA,
+    TRIGGER_DISCOVERY_SCHEMA,
+    _async_require_admin,
+    _register_entry_service,
+    _register_network_inventory_services,
+    _register_services,
+)
 
 if TYPE_CHECKING:
     from collections.abc import AsyncGenerator
 
-    from homeassistant.auth.models import User
     from homeassistant.config_entries import ConfigEntry
     from homeassistant.core import HomeAssistant, ServiceCall
     from homeassistant.helpers.typing import ConfigType
@@ -498,6 +470,15 @@ if TYPE_CHECKING:
     from psycopg import AsyncConnection
 
     from .core.subentry_types import ModelProviderConfig
+from .migration import (  # noqa: F401 - part of the package's names
+    async_migrate_entry,
+)
+from .proposal_services import (  # noqa: F401 - part of the package's names
+    _covered_builtin_rule_for_candidate,
+)
+from .service_setup import (  # noqa: F401 - part of the package's names
+    SENTINEL_NETWORK_DEVICE_SCHEMA,
+)
 
 LOGGER = logging.getLogger(__name__)
 
@@ -526,952 +507,7 @@ async def async_setup(hass: HomeAssistant, _config: ConfigType) -> bool:
     return True
 
 
-SERVICE_ENROLL_PERSON = "enroll_person"
-SERVICE_GET_AUDIT_RECORDS = "get_audit_records"
-SERVICE_GET_DISCOVERY_RECORDS = "get_discovery_records"
-SERVICE_TRIGGER_SENTINEL_DISCOVERY = "trigger_sentinel_discovery"
-SERVICE_PROMOTE_DISCOVERY_CANDIDATE = "promote_discovery_candidate"
-SERVICE_GET_PROPOSAL_DRAFTS = "get_proposal_drafts"
-SERVICE_PREVIEW_RULE_PROPOSAL = "preview_rule_proposal"
-SERVICE_APPROVE_RULE_PROPOSAL = "approve_rule_proposal"
-SERVICE_REJECT_RULE_PROPOSAL = "reject_rule_proposal"
-SERVICE_GET_DYNAMIC_RULES = "get_dynamic_rules"
-SERVICE_DEACTIVATE_DYNAMIC_RULE = "deactivate_dynamic_rule"
-SERVICE_REACTIVATE_DYNAMIC_RULE = "reactivate_dynamic_rule"
-SERVICE_PATCH_DYNAMIC_RULE = "patch_dynamic_rule"
-SERVICE_SENTINEL_SET_AUTONOMY_LEVEL = "sentinel_set_autonomy_level"
-SERVICE_SENTINEL_GET_BASELINES = "sentinel_get_baselines"
-SERVICE_SENTINEL_RESET_BASELINE = "sentinel_reset_baseline"
-SERVICE_SENTINEL_RESET_AUTH_INVENTORY = "sentinel_reset_auth_inventory"
-SERVICE_RUN_NETWORK_AUDIT = "run_network_audit"
-SERVICE_SENTINEL_GET_NETWORK_INVENTORY = "sentinel_get_network_inventory"
-SERVICE_SENTINEL_TRUST_NETWORK_DEVICE = "sentinel_trust_network_device"
-SERVICE_SENTINEL_UNTRUST_NETWORK_DEVICE = "sentinel_untrust_network_device"
-SERVICE_SENTINEL_RESET_NETWORK_INVENTORY = "sentinel_reset_network_inventory"
-SENTINEL_NETWORK_DEVICE_SCHEMA = vol.Schema(
-    vol.All(
-        vol.Schema(
-            {
-                # Registry devices (radio devices, and router clients joined
-                # to one) or inventory keys (``router:<key>``) from
-                # ``sentinel_get_network_inventory``; at least one of the two.
-                vol.Optional("device_id"): vol.All(cv.ensure_list, [cv.string]),
-                vol.Optional("device_key"): vol.All(cv.ensure_list, [cv.string]),
-            }
-        ),
-        cv.has_at_least_one_key("device_id", "device_key"),
-    )
-)
-
-ENROLL_SCHEMA = vol.Schema(
-    {
-        vol.Required("name"): cv.string,
-        vol.Required("file_path"): cv.string,
-    }
-)
-
-GET_AUDIT_SCHEMA = vol.Schema(
-    {
-        vol.Optional("limit", default=20): vol.Coerce(int),
-    }
-)
-
-GET_DISCOVERY_SCHEMA = vol.Schema(
-    {
-        vol.Optional("limit", default=20): vol.Coerce(int),
-    }
-)
-
-TRIGGER_DISCOVERY_SCHEMA = vol.Schema({})
-
-PROMOTE_DISCOVERY_SCHEMA = vol.Schema(
-    {
-        vol.Required("candidate_id"): cv.string,
-        vol.Optional("notes"): cv.string,
-    }
-)
-
-GET_PROPOSAL_SCHEMA = vol.Schema(
-    {
-        vol.Optional("limit", default=50): vol.Coerce(int),
-    }
-)
-
-PREVIEW_PROPOSAL_SCHEMA = vol.Schema(
-    {
-        vol.Required("candidate_id"): cv.string,
-    }
-)
-
-REVIEW_PROPOSAL_SCHEMA = vol.Schema(
-    {
-        vol.Required("candidate_id"): cv.string,
-        vol.Optional("notes"): cv.string,
-    }
-)
-
-GET_DYNAMIC_RULES_SCHEMA = vol.Schema(
-    {
-        vol.Optional("limit", default=200): vol.Coerce(int),
-    }
-)
-
-TOGGLE_DYNAMIC_RULE_SCHEMA = vol.Schema(
-    {
-        vol.Required("rule_id"): cv.string,
-    }
-)
-
-PATCH_DYNAMIC_RULE_SCHEMA = vol.Schema(
-    {
-        vol.Required("rule_id"): cv.string,
-        vol.Required("params"): dict,
-    }
-)
-
-SET_AUTONOMY_LEVEL_SCHEMA = vol.Schema(
-    {
-        vol.Required("level"): vol.All(
-            vol.Coerce(int), vol.In(SENTINEL_AUTONOMY_LEVELS)
-        ),
-        vol.Optional("pin"): cv.string,
-    }
-)
-
-SENTINEL_GET_BASELINES_SCHEMA = vol.Schema({})
-
-# An entity id, or a network counter id (``network.client.<key>.<figure>``)
-# from the baseline step, which the reset must reach as well.
-_ENTITY_ID_RE = r"^(?:[a-z_]+\.[a-z0-9_-]+|network\.[a-z0-9_.-]+)$"
-
-SENTINEL_RESET_BASELINE_SCHEMA = vol.Schema(
-    {
-        vol.Optional("entity_id"): vol.All(
-            cv.string,
-            vol.Match(
-                _ENTITY_ID_RE,
-                msg="entity_id must match domain.object_id or a network.* counter",
-            ),
-        ),
-    }
-)
-
 Embedding = Sequence[float]
-
-
-def _rule_entity_ids(params: dict[str, Any]) -> list[str]:
-    entity_ids: list[str] = []
-    for key, value in params.items():
-        if key.endswith("_entity_id") and isinstance(value, str) and value:
-            entity_ids.append(value)
-        elif key.endswith("_entity_ids") and isinstance(value, list):
-            entity_ids.extend(item for item in value if isinstance(item, str) and item)
-    return sorted(set(entity_ids))
-
-
-def _rule_devices(params: dict[str, Any]) -> set[str]:
-    """Return every device a rule names, the plain ``entity_id`` included."""
-    devices = set(_rule_entity_ids(params))
-    # The statistical and duration templates name their one device this way.
-    plain_entity_id = params.get("entity_id")
-    if isinstance(plain_entity_id, str) and plain_entity_id:
-        devices.add(plain_entity_id)
-    return devices
-
-
-def _candidate_entity_ids(candidate: dict[str, Any]) -> list[str]:
-    explain = explain_normalize_candidate(candidate)
-    normalized = explain.normalized
-    if normalized is None:
-        return []
-    return _rule_entity_ids(normalized.params)
-
-
-def _covered_rule_for_candidate(
-    entry: HGAConfigEntry,
-    candidate: dict[str, Any],
-) -> tuple[str, list[str]] | None:
-    rule_registry = entry.runtime_data.rule_registry
-    candidate_key = candidate_semantic_key(candidate)
-    candidate_entities = _candidate_entity_ids(candidate)
-    if rule_registry is not None and candidate_key:
-        for rule in rule_registry.list_rules():
-            rkey = rule_semantic_key(rule)
-            if not rkey or not rule_key_covers_candidate_key(rkey, candidate_key):
-                continue
-            rule_id = str(rule.get("rule_id", ""))
-            if rule_id:
-                overlapping_entities = sorted(
-                    set(candidate_entities).intersection(
-                        _rule_entity_ids(rule.get("params") or {})
-                    )
-                )
-                return rule_id, overlapping_entities
-    return _covered_builtin_rule_for_candidate(candidate)
-
-
-def _camera_entity_from_paths(paths: list[str]) -> str | None:
-    """
-    Return the first camera.entity_id found in evidence paths.
-
-    Handles two formats:
-      camera_activity[camera_entity_id=camera.front_porch].snapshot_summary
-      camera_activity[camera_entity_id=front_porch].snapshot_summary  (no domain)
-    In the second case the "camera." domain prefix is prepended automatically.
-    """
-    _key = "camera_entity_id="
-    for path in paths:
-        # Format 1: full entity_id with "camera." domain prefix anywhere in path.
-        idx = path.find("camera.")
-        if idx >= 0:
-            end = path.find("]", idx)
-            return path[idx:end] if end >= 0 else path[idx:]
-        # Format 2: camera_entity_id=<object_id> without domain prefix.
-        kidx = path.find(_key)
-        if kidx >= 0:
-            start = kidx + len(_key)
-            end = path.find("]", start)
-            object_id = path[start:end] if end >= 0 else path[start:]
-            if object_id:
-                return object_id if "." in object_id else f"camera.{object_id}"
-    return None
-
-
-def _covered_builtin_rule_for_candidate(
-    candidate: dict[str, Any],
-) -> tuple[str, list[str]] | None:
-    text = " ".join(
-        [
-            str(candidate.get("title", "")),
-            str(candidate.get("summary", "")),
-            str(candidate.get("pattern", "")),
-            str(candidate.get("suggested_type", "")),
-        ]
-    ).lower()
-    evidence_paths = [
-        item for item in candidate.get("evidence_paths", []) if isinstance(item, str)
-    ]
-    camera_entity = _camera_entity_from_paths(evidence_paths)
-    for posture_key in network_posture_keys(evidence_paths):
-        expected = network_posture_expected(posture_key, text)
-        if expected is None:
-            expected = NETWORK_POSTURE_ALERT_VALUE[posture_key]
-        covered = NETWORK_POSTURE_STATIC_RULES.get((posture_key, expected))
-        if covered is not None:
-            return covered, []
-    if (
-        camera_entity is not None
-        and "vehicle" in text
-        and any(term in text for term in ("home", "resident", "occupant"))
-    ):
-        return "vehicle_detected_near_camera_home", [camera_entity]
-    if (
-        camera_entity is not None
-        and all(term in text for term in ("snapshot", "night"))
-        and any(term in text for term in ("missing", "no "))
-        and any(term in text for term in ("home", "present", "occupant", "resident"))
-    ):
-        return "camera_missing_snapshot_night_home", [camera_entity]
-    _phone_keywords = {
-        "phone",
-        "iphone",
-        "android",
-        "pixel",
-        "galaxy",
-        "mobile",
-        "smartphone",
-        "handset",
-    }
-    if (
-        "battery" in text
-        and "night" in text
-        and any(kw in text for kw in _phone_keywords)
-    ):
-        entity_id = next(
-            (
-                path
-                for path in evidence_paths
-                if "battery" in path and any(kw in path for kw in _phone_keywords)
-            ),
-            None,
-        )
-        return "phone_battery_low_at_night_home", ([entity_id] if entity_id else [])
-    return None
-
-
-def _covered_specific_rule_for_any_camera_normalized(
-    entry: HGAConfigEntry,
-    template_id: str,
-    params: dict[str, Any],
-) -> tuple[str, list[str]] | None:
-    rule_registry = entry.runtime_data.rule_registry
-    if rule_registry is None:
-        return None
-    if params.get("camera_selector") != "any":
-        return None
-    if template_id not in {
-        "unknown_person_camera_no_home",
-        "unknown_person_camera_when_home",
-    }:
-        return None
-    for rule in rule_registry.list_rules():
-        if str(rule.get("template_id", "")) != template_id:
-            continue
-        rule_params = rule.get("params") or {}
-        if not isinstance(rule_params, dict):
-            continue
-        camera_entity_id = str(rule_params.get("camera_entity_id", ""))
-        if not camera_entity_id:
-            continue
-        rule_id = str(rule.get("rule_id", ""))
-        if rule_id:
-            return rule_id, [camera_entity_id]
-    return None
-
-
-async def _trigger_sentinel_discovery(entry: HGAConfigEntry) -> dict[str, Any]:
-    discovery_engine = entry.runtime_data.discovery_engine
-    if discovery_engine is None:
-        return {"status": "unavailable"}
-    started = await discovery_engine.async_run_now()
-    if started:
-        return {"status": "ok"}
-    # A stopped engine (a reload or shutdown in progress) is not busy (#986).
-    return {"status": "unavailable" if discovery_engine.stopped else "busy"}
-
-
-async def _promote_discovery_candidate(  # noqa: PLR0911, PLR0912
-    hass: HomeAssistant,
-    entry: HGAConfigEntry,
-    *,
-    candidate_id: str,
-    notes: str = "",
-) -> dict[str, Any]:
-    discovery_store = entry.runtime_data.discovery_store
-    proposal_store = entry.runtime_data.proposal_store
-    rule_registry = entry.runtime_data.rule_registry
-    if discovery_store is None or proposal_store is None:
-        return {"status": "unavailable"}
-
-    candidate = discovery_store.find_candidate(candidate_id)
-    if candidate is None:
-        return {"status": "not_found"}
-
-    # Environmental candidates stored before the ingestion sanitizer shipped
-    # (or promoted straight from discovery history) still carry occupancy
-    # decoration — sanitize at promote time too, so a pre-fix stored
-    # candidate can never mint a new decorated draft (red-team review).
-    sanitized = sanitize_environmental_candidate(candidate)
-    if sanitized is not None:
-        candidate = sanitized
-
-    covered = _covered_rule_for_candidate(entry, candidate)
-    if covered is not None:
-        covered_rule_id, overlapping_entities = covered
-        return {
-            "status": "already_active",
-            "candidate_id": candidate_id,
-            "rule_id": covered_rule_id,
-            "overlapping_entity_ids": overlapping_entities,
-        }
-
-    normalization = explain_normalize_candidate(candidate)
-    normalized = normalization.normalized
-    if normalized is not None:
-        covered_specific = _covered_specific_rule_for_any_camera_normalized(
-            entry,
-            normalized.template_id,
-            normalized.params,
-        )
-        if covered_specific is not None:
-            covered_specific_rule_id, overlapping_entities = covered_specific
-            return {
-                "status": "already_active",
-                "candidate_id": candidate_id,
-                "rule_id": covered_specific_rule_id,
-                "overlapping_entity_ids": overlapping_entities,
-            }
-        existing_draft = proposal_store.find_by_rule_id(normalized.rule_id)
-        if existing_draft is not None:
-            return {
-                "status": "exists",
-                "candidate_id": candidate_id,
-                "rule_id": normalized.rule_id,
-            }
-        if rule_registry is not None and rule_registry.find_rule(normalized.rule_id):
-            overlapping_entities = _rule_entity_ids(normalized.params)
-            return {
-                "status": "already_active",
-                "candidate_id": candidate_id,
-                "rule_id": normalized.rule_id,
-                "overlapping_entity_ids": overlapping_entities,
-            }
-
-    draft = {
-        "candidate_id": candidate_id,
-        "candidate": candidate,
-        "notes": notes,
-        "status": "draft",
-        "created_at": dt_util.utcnow().isoformat(),
-    }
-    if normalized is not None:
-        draft["rule_id"] = normalized.rule_id
-        draft["template_id"] = normalized.template_id
-        draft["severity"] = normalized.severity
-        draft["confidence"] = normalized.confidence
-    await proposal_store.async_append(draft)
-    notify_service = entry.runtime_data.options.get(CONF_NOTIFY_SERVICE)
-    if notify_service and isinstance(notify_service, str):
-        domain, _, service = notify_service.partition(".")
-        if not service:
-            service = notify_service
-            domain = "notify"
-        if normalized is None:
-            message = f"New proposal draft created for candidate {candidate_id}."
-            data: dict[str, Any] = {"tag": f"hga_proposal_{candidate_id[:16]}"}
-        else:
-            confidence_pct = round(normalized.confidence * 100)
-            message = (
-                f"New {normalized.severity.upper()}-severity proposal: "
-                f"{normalized.template_id} ({confidence_pct}% confident) - "
-                "call approve_rule_proposal to activate."
-            )
-            data = {
-                "tag": f"hga_proposal_{candidate_id[:16]}",
-                "candidate_id": candidate_id,
-                "template_id": normalized.template_id,
-                "severity": normalized.severity,
-                "confidence": normalized.confidence,
-                "service_hint": "approve_rule_proposal",
-            }
-        await hass.services.async_call(
-            domain,
-            service,
-            {
-                "title": "HGA proposal draft",
-                "message": message,
-                "data": data,
-            },
-            blocking=False,
-        )
-    return {"status": "ok", "candidate_id": candidate_id}
-
-
-def _is_battery_like_state(entity_id: str, state: Any) -> bool:
-    """
-    Return True when a live state plausibly is a battery-percent reading.
-
-    The issue #522 locale fallback promotes sensor IDs its English-only
-    kind-token filter cannot classify, so approval must gate on the live
-    state (red-team review): a battery device_class or a percent unit
-    (excluding percent sensors of another declared class, e.g. humidity),
-    or a legacy English "battery" ID token. The state must also be numeric
-    or transiently unavailable — the low_battery_sensors evaluator skips
-    a state it cannot read as a number, so a sensor with a text state
-    would be listed in the rule and never checked.
-    """
-    attributes = getattr(state, "attributes", {}) or {}
-    device_class = attributes.get("device_class")
-    unit = attributes.get("unit_of_measurement")
-    if device_class == "battery":
-        plausible = True
-    elif device_class is None:
-        # The battery ID token only grandfathers sensors whose metadata does
-        # not contradict it: sensor.front_door_battery_voltage (unit V,
-        # state 3.1) must not pass and then permanently satisfy the percent
-        # evaluator (issue #522 Codex verification round).
-        plausible = unit == "%" or (unit is None and "battery" in entity_id.lower())
-    else:
-        plausible = False
-    if not plausible:
-        return False
-    value = getattr(state, "state", None)
-    if value in ("unavailable", "unknown"):
-        return True
-    try:
-        float(value)  # type: ignore[arg-type]
-    except (TypeError, ValueError):
-        return False
-    return True
-
-
-async def _validate_low_battery_params(
-    *,
-    hass: HomeAssistant | None,
-    proposal_store: Any,
-    candidate_id: str,
-    notes: str,
-    normalized: Any,
-) -> tuple[Any, dict[str, Any] | None]:
-    """
-    Live-validate low_battery_sensors params at approval (issue #522).
-
-    Battery sensor IDs can come from the locale fallback, which promotes an
-    unnamed sensor.* evidence ID on text signals alone — evidence paths are
-    LLM output, so a hallucinated or paraphrased ID would register a
-    low_battery_sensors rule that never fires (the evaluator needs a state
-    for every listed sensor) while its semantic key suppresses re-proposals (same
-    permanent-monitoring-gap class as the #518 motion validation). Resolves
-    against live states, drops unknown IDs, and returns an error response
-    (second element) when no usable battery sensor remains.
-    """
-    battery_sensor_ids = (
-        normalized.params.get("sensor_entity_ids")
-        if normalized.template_id == LOW_BATTERY_SENSORS_TEMPLATE
-        else None
-    )
-    if (
-        hass is None
-        or not isinstance(battery_sensor_ids, list)
-        or not battery_sensor_ids
-    ):
-        return normalized, None
-    resolved_battery_ids: list[str] = []
-    implausible_battery_ids: list[str] = []
-    unresolved_battery_ids: list[str] = []
-    for entity_id in battery_sensor_ids:
-        state = hass.states.get(entity_id) if isinstance(entity_id, str) else None
-        if state is None and isinstance(entity_id, str) and "." not in entity_id:
-            # Legacy drafts store domainless object IDs; the evaluator's
-            # _resolve_sensor_entity_id tries the sensor/binary_sensor
-            # domains, so approval must use the same resolution or it
-            # newly refuses previously-supported candidates (issue #522
-            # Codex verification round).
-            for qualified_id in (
-                f"sensor.{entity_id}",
-                f"binary_sensor.{entity_id}",
-            ):
-                state = hass.states.get(qualified_id)
-                if state is not None:
-                    break
-        if state is None:
-            unresolved_battery_ids.append(entity_id)
-        elif _is_battery_like_state(entity_id, state):
-            resolved_battery_ids.append(entity_id)
-        else:
-            # Exists but is not a battery-percent reading (issue #522
-            # red-team review): the English-only kind-token filter in
-            # the locale fallback cannot recognize e.g. a Czech
-            # voltage/temperature sensor, and registering one would
-            # false-fire the percent-threshold evaluator every cycle
-            # (3.1 V <= 40), or sit in it unread with a non-numeric state.
-            # This live-state gate is the authoritative filter.
-            implausible_battery_ids.append(entity_id)
-    if not resolved_battery_ids:
-        rejected_ids = unresolved_battery_ids + implausible_battery_ids
-        reason_code = (
-            "not_battery_sensor" if implausible_battery_ids else "entities_unresolved"
-        )
-        LOGGER.info(
-            "Proposal approval rejected for candidate %s: no usable "
-            "battery sensor entity (%s: %s)",
-            candidate_id,
-            reason_code,
-            rejected_ids,
-        )
-        await proposal_store.async_update_status(
-            candidate_id,
-            "unsupported",
-            notes,
-            extra={
-                "normalization_reason": reason_code,
-                "unresolved_entity_ids": rejected_ids,
-            },
-        )
-        return normalized, {
-            "status": "unsupported",
-            "candidate_id": candidate_id,
-            "reason_code": reason_code,
-            "details": {"unresolved_entity_ids": rejected_ids},
-        }
-    if unresolved_battery_ids or implausible_battery_ids:
-        normalized = replace(
-            normalized,
-            params={
-                **normalized.params,
-                "sensor_entity_ids": resolved_battery_ids,
-            },
-        )
-    return normalized, None
-
-
-async def _forget_snooze(entry: HGAConfigEntry, rule_id: str) -> None:
-    """
-    Drop a snooze held under *rule_id*, for a rule that was just replaced.
-
-    A snooze is kept by finding type, which for an approved rule is its id.
-    The user silenced the old rule; the one they just approved in its place
-    is another rule, and inheriting the snooze would keep it silent for good.
-    """
-    suppression = getattr(entry.runtime_data, "suppression", None)
-    if suppression is None:
-        return
-    if suppression.state.snoozed_until.pop(rule_id, None) is not None:
-        await suppression.async_save()
-        LOGGER.info("Snooze of replaced rule %s cleared.", rule_id)
-
-
-async def _approve_rule_proposal(  # noqa: PLR0911, PLR0912, PLR0915
-    entry: HGAConfigEntry,
-    *,
-    hass: HomeAssistant | None = None,
-    candidate_id: str,
-    notes: str = "",
-) -> dict[str, Any]:
-    proposal_store = entry.runtime_data.proposal_store
-    rule_registry = entry.runtime_data.rule_registry
-    if proposal_store is None or rule_registry is None:
-        return {"status": "unavailable"}
-    record = proposal_store.find_by_candidate_id(candidate_id)
-    candidate = record.get("candidate") if record else None
-    if not candidate:
-        return {"status": "not_found", "candidate_id": candidate_id}
-
-    # Drafts persisted before the environmental sanitizer shipped still
-    # carry occupancy decoration; sanitize at this boundary too so an old
-    # card cannot activate (or preview) a rule whose ID and prose advertise
-    # conditioning the rule never has (Codex structured review P1).
-    sanitized_candidate = sanitize_environmental_candidate(candidate)
-    if sanitized_candidate is not None:
-        candidate = sanitized_candidate
-
-    normalization = explain_normalize_candidate(candidate)
-    normalized = normalization.normalized
-
-    covered = _covered_rule_for_candidate(entry, candidate)
-    if covered is not None:
-        covered_rule_id, overlapping_entities = covered
-        # Key-based DYNAMIC-rule coverage is coarser than template
-        # semantics: an unknown-person camera candidate that also cites a
-        # motion sensor must not be swallowed as "already active" by a
-        # plain motion rule — the sensitive camera semantics would be
-        # silently lost — and an unsupported candidate (e.g. a stale-sensor
-        # request keying like an active motion rule) gets the honest
-        # "unsupported" response instead of a false cover (issue #518
-        # verification reviews). Built-in rule covers (not present in the
-        # dynamic registry) are matched by their own targeted semantics in
-        # _covered_builtin_rule_for_candidate and always stand.
-        covered_rule = rule_registry.find_rule(covered_rule_id)
-        covered_template = str((covered_rule or {}).get("template_id") or "")
-        if covered_rule is None or (
-            normalized is not None
-            and covered_template
-            and covered_template == normalized.template_id
-        ):
-            await proposal_store.async_update_status(
-                candidate_id,
-                "covered_by_existing_rule",
-                notes,
-                extra={
-                    "covered_rule_id": covered_rule_id,
-                    "overlapping_entity_ids": overlapping_entities,
-                },
-            )
-            return {
-                "status": "covered_by_existing_rule",
-                "candidate_id": candidate_id,
-                "rule_id": covered_rule_id,
-                "overlapping_entity_ids": overlapping_entities,
-            }
-
-    if normalized is None:
-        LOGGER.info(
-            "Proposal approval unsupported for candidate %s: reason=%s details=%s",
-            candidate_id,
-            normalization.reason_code,
-            normalization.details or {},
-        )
-        await proposal_store.async_update_status(
-            candidate_id,
-            "unsupported",
-            notes,
-            extra={
-                "normalization_reason": normalization.reason_code,
-                "normalization_details": normalization.details or {},
-            },
-        )
-        return {
-            "status": "unsupported",
-            "candidate_id": candidate_id,
-            "reason_code": normalization.reason_code,
-            "details": normalization.details or {},
-        }
-
-    # Motion entity IDs can come from candidate prose (index-based evidence
-    # paths, issue #518), and prose is LLM output: a hallucinated or
-    # paraphrased sensor name would register a rule whose evaluator fails
-    # closed forever while its semantic key suppresses re-proposals — a
-    # silent, permanent monitoring gap the user believes is active
-    # (issue #518 red-team + Codex reviews). Resolve against live states;
-    # drop unknown IDs, and refuse the approval when none remain.
-    motion_entity_ids = normalized.params.get("motion_entity_ids")
-    if hass is not None and isinstance(motion_entity_ids, list) and motion_entity_ids:
-        resolved_motion_ids = [
-            entity_id
-            for entity_id in motion_entity_ids
-            if isinstance(entity_id, str) and hass.states.get(entity_id) is not None
-        ]
-        unresolved_motion_ids = [
-            entity_id
-            for entity_id in motion_entity_ids
-            if entity_id not in resolved_motion_ids
-        ]
-        if not resolved_motion_ids:
-            LOGGER.info(
-                "Proposal approval rejected for candidate %s: no configured "
-                "motion entity exists (%s)",
-                candidate_id,
-                unresolved_motion_ids,
-            )
-            await proposal_store.async_update_status(
-                candidate_id,
-                "unsupported",
-                notes,
-                extra={
-                    "normalization_reason": "entities_unresolved",
-                    "unresolved_entity_ids": unresolved_motion_ids,
-                },
-            )
-            return {
-                "status": "unsupported",
-                "candidate_id": candidate_id,
-                "reason_code": "entities_unresolved",
-                "details": {"unresolved_entity_ids": unresolved_motion_ids},
-            }
-        if unresolved_motion_ids:
-            normalized = replace(
-                normalized,
-                params={
-                    **normalized.params,
-                    "motion_entity_ids": resolved_motion_ids,
-                },
-            )
-    # Battery sensor IDs can come from the locale fallback (issue #522) —
-    # live-validate them (see _validate_low_battery_params) and refuse the
-    # approval when no usable battery sensor remains.
-    normalized, battery_error = await _validate_low_battery_params(
-        hass=hass,
-        proposal_store=proposal_store,
-        candidate_id=candidate_id,
-        notes=notes,
-        normalized=normalized,
-    )
-    if battery_error is not None:
-        return battery_error
-    # Same-template any-of superset coverage: the key-based check above uses
-    # exact entity-set equality, so an existing [kitchen, hall] rule does not
-    # cover a kitchen-only candidate there — yet it already alerts on every
-    # sensor this candidate would, and registering a second rule guarantees
-    # duplicate findings on each event. Runs for fully resolved candidates
-    # and for sets reduced by the hallucination filter alike (issue #518
-    # verification rounds 3-4). Restricted to the two ANY-OF away-motion
-    # templates: motion_while_alarm_disarmed_and_home_present is all-of (a
-    # [kitchen, hall] rule fires only when BOTH are active, so it does NOT
-    # cover a kitchen-only candidate), and alarm-motion templates carry
-    # alarm params that must also match (verification round 5).
-    final_motion_ids = normalized.params.get("motion_entity_ids")
-    if (
-        normalized.template_id
-        in {"motion_detected_while_away", "motion_detected_at_night_while_away"}
-        and isinstance(final_motion_ids, list)
-        and final_motion_ids
-    ):
-        for existing_rule in rule_registry.list_rules():
-            if str(existing_rule.get("template_id") or "") != normalized.template_id:
-                continue
-            existing_motion = {
-                entity_id
-                for entity_id in (existing_rule.get("params") or {}).get(
-                    "motion_entity_ids", []
-                )
-                if isinstance(entity_id, str)
-            }
-            if not existing_motion or not existing_motion.issuperset(final_motion_ids):
-                continue
-            overlapping_entities = sorted(
-                existing_motion.intersection(final_motion_ids)
-            )
-            existing_rule_id = str(existing_rule.get("rule_id") or "")
-            await proposal_store.async_update_status(
-                candidate_id,
-                "covered_by_existing_rule",
-                notes,
-                extra={
-                    "covered_rule_id": existing_rule_id,
-                    "overlapping_entity_ids": overlapping_entities,
-                },
-            )
-            return {
-                "status": "covered_by_existing_rule",
-                "candidate_id": candidate_id,
-                "rule_id": existing_rule_id,
-                "overlapping_entity_ids": overlapping_entities,
-            }
-
-    covered_specific = _covered_specific_rule_for_any_camera_normalized(
-        entry,
-        normalized.template_id,
-        normalized.params,
-    )
-    if covered_specific is not None:
-        covered_specific_rule_id, overlapping_entities = covered_specific
-        await proposal_store.async_update_status(
-            candidate_id,
-            "covered_by_existing_rule",
-            notes,
-            extra={
-                "covered_rule_id": covered_specific_rule_id,
-                "overlapping_entity_ids": overlapping_entities,
-            },
-        )
-        return {
-            "status": "covered_by_existing_rule",
-            "candidate_id": candidate_id,
-            "rule_id": covered_specific_rule_id,
-            "overlapping_entity_ids": overlapping_entities,
-        }
-
-    existing_rule = rule_registry.find_rule(normalized.rule_id)
-    replaced_template = ""
-    if existing_rule is not None:
-        existing_template = str(existing_rule.get("template_id") or "")
-        overlapping_entities = sorted(
-            _rule_devices(existing_rule.get("params") or {}).intersection(
-                _rule_devices(normalized.params)
-            )
-        )
-        # Another kind of rule about the same device is the same idea read
-        # differently; with no device in common the shared id is a
-        # coincidence of two model-written slugs, and the old rule stands.
-        if existing_template == normalized.template_id or not overlapping_entities:
-            await proposal_store.async_update_status(
-                candidate_id,
-                "covered_by_existing_rule",
-                notes,
-                extra={
-                    "covered_rule_id": normalized.rule_id,
-                    "overlapping_entity_ids": overlapping_entities,
-                },
-            )
-            return {
-                "status": "covered_by_existing_rule",
-                "candidate_id": candidate_id,
-                "rule_id": normalized.rule_id,
-                "overlapping_entity_ids": overlapping_entities,
-            }
-        # The rule under this id is of another kind: the proposal reads
-        # differently now than when it was approved (a "drops below 3" rule
-        # registered as an unusual-value rule before #958). The user is
-        # approving the proposal as it reads today, so it takes the place of
-        # the old rule; calling the old one a cover would leave them with a
-        # rule that does something else.
-        replaced_template = existing_template
-        LOGGER.info(
-            "Approved proposal %s replaces rule %s: %s becomes %s.",
-            candidate_id,
-            normalized.rule_id,
-            existing_template or "unknown template",
-            normalized.template_id,
-        )
-
-    rule_spec = normalized.as_dict()
-    rule_spec["created_at"] = dt_util.utcnow().isoformat()
-    rule_spec["source_candidate_id"] = candidate_id
-    if replaced_template:
-        added = await rule_registry.async_replace_rule(rule_spec)
-        if added:
-            await _forget_snooze(entry, str(rule_spec["rule_id"]))
-    else:
-        added = await rule_registry.async_add_rule(rule_spec)
-    await proposal_store.async_update_status(
-        candidate_id,
-        "approved",
-        notes,
-        extra={"rule_id": rule_spec["rule_id"], "rule_spec": rule_spec},
-    )
-    if added:
-        sentinel = entry.runtime_data.sentinel
-        if sentinel is not None:
-            await sentinel.async_run_now()
-        result = {
-            "status": "ok",
-            "candidate_id": candidate_id,
-            "rule_id": rule_spec["rule_id"],
-        }
-        if replaced_template:
-            result["replaced_template_id"] = replaced_template
-        return result
-
-    await proposal_store.async_update_status(
-        candidate_id,
-        "covered_by_existing_rule",
-        notes,
-        extra={"covered_rule_id": rule_spec["rule_id"]},
-    )
-    return {
-        "status": "covered_by_existing_rule",
-        "candidate_id": candidate_id,
-        "rule_id": rule_spec["rule_id"],
-    }
-
-
-async def _preview_rule_proposal(
-    hass: HomeAssistant,
-    entry: HGAConfigEntry,
-    *,
-    candidate_id: str,
-) -> dict[str, Any]:
-    proposal_store = entry.runtime_data.proposal_store
-    if proposal_store is None:
-        return {"status": "unavailable"}
-
-    record = proposal_store.find_by_candidate_id(candidate_id)
-    candidate = record.get("candidate") if record else None
-    if not candidate:
-        return {"status": "not_found", "candidate_id": candidate_id}
-
-    # Drafts persisted before the environmental sanitizer shipped still
-    # carry occupancy decoration; sanitize at this boundary too so an old
-    # card cannot activate (or preview) a rule whose ID and prose advertise
-    # conditioning the rule never has (Codex structured review P1).
-    sanitized_candidate = sanitize_environmental_candidate(candidate)
-    if sanitized_candidate is not None:
-        candidate = sanitized_candidate
-
-    normalization = explain_normalize_candidate(candidate)
-    normalized = normalization.normalized
-    if normalized is None:
-        return {
-            "status": "unsupported",
-            "candidate_id": candidate_id,
-            "reason_code": normalization.reason_code,
-            "details": normalization.details or {},
-        }
-
-    snapshot = await async_build_full_state_snapshot(hass)
-    findings = evaluate_dynamic_rule(snapshot, normalized.as_dict())
-    matching_entity_ids = sorted(
-        {entity_id for finding in findings for entity_id in finding.triggering_entities}
-    )
-    return {
-        "status": "ok",
-        "candidate_id": candidate_id,
-        "rule_id": normalized.rule_id,
-        "template_id": normalized.template_id,
-        "would_trigger": bool(findings),
-        "matching_entity_ids": matching_entity_ids,
-        "findings": [finding.as_dict() for finding in findings],
-    }
-
-
-def _default_feature_payload(feature_type: str) -> dict[str, Any]:
-    return {
-        "feature_type": feature_type,
-        "name": FEATURE_NAMES.get(feature_type, feature_type),
-        "model_provider_id": None,
-        CONF_FEATURE_MODEL: {},
-        "config": {},
-    }
 
 
 def _provider_api_key(
@@ -1743,25 +779,6 @@ def _default_model_data(category: str, provider_type: str) -> dict[str, Any]:
     return model_data
 
 
-def _ensure_default_feature_subentries(hass: HomeAssistant, entry: ConfigEntry) -> None:
-    for feature_type in DEFAULT_FEATURE_TYPES:
-        exists = any(
-            s.subentry_type == SUBENTRY_TYPE_FEATURE
-            and s.data.get("feature_type") == feature_type
-            for s in entry.subentries.values()
-        )
-        if exists:
-            continue
-        payload = _default_feature_payload(feature_type)
-        subentry = ConfigSubentry(
-            subentry_type=SUBENTRY_TYPE_FEATURE,
-            title=FEATURE_NAMES.get(feature_type, feature_type),
-            unique_id=f"{entry.entry_id}_{feature_type}",
-            data=MappingProxyType(payload),
-        )
-        hass.config_entries.async_add_subentry(entry, subentry)
-
-
 def _assign_first_provider_if_needed(hass: HomeAssistant, entry: ConfigEntry) -> None:
     providers = [
         s
@@ -2022,324 +1039,6 @@ def _ollama_httpx_client_kwargs() -> dict[str, Any]:
         "verify": client_context(alpn_protocols=SSL_ALPN_HTTP11),
         "timeout": httpx.Timeout(None, connect=OLLAMA_CONNECT_TIMEOUT_S),
     }
-
-
-async def _async_require_admin(
-    hass: HomeAssistant, call: ServiceCall, service: str
-) -> User:
-    """
-    Return the calling admin user, or raise for anonymous and non-admin callers.
-
-    Shared by the services that can weaken Sentinel (raising the autonomy
-    level, resetting the auth inventory): both must refuse a stolen
-    low-privilege session or an automation running as a non-admin user.
-    """
-    if not call.context.user_id:
-        msg = f"{service} requires an authenticated user."
-        raise HomeAssistantError(msg)
-    user = await hass.auth.async_get_user(call.context.user_id)
-    if user is None or not user.is_admin:
-        msg = f"{service} is restricted to admin users."
-        raise HomeAssistantError(msg)
-    return user
-
-
-def _register_network_inventory_services(
-    hass: HomeAssistant, entry: HGAConfigEntry
-) -> None:
-    """Register the device-inventory services (read, trust, untrust, reset)."""
-
-    def _inventory() -> NetworkInventory | None:
-        return entry.runtime_data.network_inventory
-
-    async def _handle_get(call: ServiceCall) -> dict[str, Any]:
-        """Return every known radio device with its trust flag."""
-        _ = call
-        inventory = _inventory()
-        if inventory is None:
-            return {"status": "unavailable", "summary": None, "devices": []}
-        return {
-            "status": "ok",
-            "summary": inventory.summary(),
-            "devices": inventory.list_devices(),
-        }
-
-    def _make_trust_handler(
-        service: str, *, trusted: bool
-    ) -> Callable[[ServiceCall], Any]:
-        async def _handle(call: ServiceCall) -> dict[str, Any]:
-            """
-            Set the trust flag on known devices.
-
-            Admin-only: the flag records what the owner recognizes, and the
-            audit report counts untrusted devices.
-            """
-            user = await _async_require_admin(hass, call, service)
-            inventory = _inventory()
-            if inventory is None:
-                return {"status": "unavailable", "changed": []}
-            changed = await inventory.async_set_trusted(
-                [*call.data.get("device_id", []), *call.data.get("device_key", [])],
-                trusted=trusted,
-            )
-            LOGGER.info(
-                "Sentinel network inventory: user %s set trusted=%s on %d device(s).",
-                user.name,
-                trusted,
-                len(changed),
-            )
-            return {"status": "ok", "changed": changed}
-
-        return _handle
-
-    async def _handle_reset(call: ServiceCall) -> dict[str, Any]:
-        """
-        Clear the device inventory; the next run bootstraps every source.
-
-        Admin-only and logged, like the auth inventory reset: a reset makes
-        every paired device known without alerting.
-        """
-        user = await _async_require_admin(
-            hass, call, SERVICE_SENTINEL_RESET_NETWORK_INVENTORY
-        )
-        inventory = _inventory()
-        if inventory is None:
-            return {"status": "unavailable"}
-        before = inventory.summary()
-        LOGGER.warning(
-            "Sentinel network inventory reset by user %s (%s): %d device(s) "
-            "forgotten; the next run records paired devices without alerting.",
-            user.name,
-            user.id,
-            before["device_count"],
-        )
-        if not await inventory.async_reset():
-            msg = (
-                "The device inventory was cleared in memory but its file could "
-                "not be removed; it will come back after a restart."
-            )
-            raise HomeAssistantError(msg)
-        return {"status": "ok", "cleared": before}
-
-    _register_entry_service(
-        hass,
-        entry,
-        SERVICE_SENTINEL_GET_NETWORK_INVENTORY,
-        _handle_get,
-        schema=vol.Schema({}),
-        supports_response=SupportsResponse.ONLY,
-    )
-    for service, trusted in (
-        (SERVICE_SENTINEL_TRUST_NETWORK_DEVICE, True),
-        (SERVICE_SENTINEL_UNTRUST_NETWORK_DEVICE, False),
-    ):
-        _register_entry_service(
-            hass,
-            entry,
-            service,
-            _make_trust_handler(service, trusted=trusted),
-            schema=SENTINEL_NETWORK_DEVICE_SCHEMA,
-            supports_response=SupportsResponse.OPTIONAL,
-        )
-    _register_entry_service(
-        hass,
-        entry,
-        SERVICE_SENTINEL_RESET_NETWORK_INVENTORY,
-        _handle_reset,
-        schema=vol.Schema({}),
-        supports_response=SupportsResponse.ONLY,
-    )
-
-
-def _register_entry_service(  # noqa: PLR0913
-    hass: HomeAssistant,
-    entry: HGAConfigEntry,
-    service: str,
-    handler: Callable[[ServiceCall], Any],
-    *,
-    schema: vol.Schema | None = None,
-    supports_response: SupportsResponse = SupportsResponse.NONE,
-) -> None:
-    """
-    Register a domain service and remove it when this entry unloads.
-
-    Service handlers close over this entry's ``runtime_data``, so leaving them
-    registered after unload keeps a live API surface (`hga.*` service calls)
-    reaching closed pools and stopped engines. Home Assistant also runs
-    on-unload callbacks after a FAILED setup, so registering the removal here
-    — immediately after the registration itself — covers every abort path and
-    guarantees the remove always has a matching register.
-    """
-    hass.services.async_register(
-        DOMAIN,
-        service,
-        handler,
-        schema=schema,
-        supports_response=supports_response,
-    )
-    entry.async_on_unload(partial(hass.services.async_remove, DOMAIN, service))
-
-
-def _register_pack_services(hass: HomeAssistant, entry: HGAConfigEntry) -> None:
-    """Register the weather services and the on-request pack installer."""
-    from . import weather_intel  # noqa: PLC0415
-    from .packs import async_install_packs  # noqa: PLC0415
-
-    async def _refresh(_: ServiceCall) -> dict[str, Any]:
-        return await weather_intel.async_refresh_warnings(hass)
-
-    _register_entry_service(
-        hass,
-        entry,
-        "weather_warnings_refresh",
-        _refresh,
-        supports_response=SupportsResponse.OPTIONAL,
-    )
-    _register_entry_service(
-        hass,
-        entry,
-        "weather_warnings_simulate",
-        weather_intel.async_simulate_warnings,
-        schema=weather_intel.SIMULATE_SCHEMA,
-        supports_response=SupportsResponse.ONLY,
-    )
-    _register_entry_service(
-        hass,
-        entry,
-        "install_packs",
-        partial(async_install_packs, hass),
-        schema=vol.Schema({}),
-        supports_response=SupportsResponse.OPTIONAL,
-    )
-
-
-def _register_services(hass: HomeAssistant, entry: HGAConfigEntry) -> None:  # noqa: PLR0915
-    """Register integration services."""
-    _register_pack_services(hass, entry)
-
-    async def _handle_save_and_analyze_snapshot(call: ServiceCall) -> None:
-        """Capture a snapshot, analyze it, and publish 'latest' for targeted cameras."""
-        # 1) Resolve Target selector (entity/device/area/label[/floor])
-        # raw 'target:' from the service call (may be absent)
-        raw_target: ConfigType = cast("ConfigType", call.data.get("target", {}))
-        selector = TargetSelection(raw_target)
-        refs = async_extract_referenced_entity_ids(hass, selector, expand_group=True)
-        entity_ids = sorted(refs.referenced | refs.indirectly_referenced)
-
-        # Back-compat: honor legacy data.entity_id if someone passed it
-        legacy = call.data.get("entity_id")
-        if isinstance(legacy, str):
-            entity_ids.append(legacy)
-        elif isinstance(legacy, list):
-            entity_ids.extend(str(e) for e in legacy)
-
-        # Keep only cameras
-        entity_ids = [e for e in entity_ids if e.startswith("camera.")]
-        if not entity_ids:
-            msg = "Please target at least one camera entity."
-            raise HomeAssistantError(msg)
-
-        protect_minutes = int(call.data.get("protect_minutes", 30))
-
-        # Access models from config entry runtime
-        vision_model = entry.runtime_data.vision_model
-        video_analyzer = entry.runtime_data.video_analyzer
-
-        for camera_id in entity_ids:
-            # 2) Compute destination and ensure directory exists
-            dst = latest_target(Path(VIDEO_ANALYZER_SNAPSHOT_ROOT), camera_id)
-            await hass.async_add_executor_job(
-                partial(dst.parent.mkdir, parents=True, exist_ok=True)
-            )
-
-            # 3) Capture snapshot to a temp filename
-            tmp_name = f"snapshot_{dt_util.utcnow().strftime('%Y%m%d_%H%M%S')}.jpg"
-            tmp_path = dst.parent / tmp_name
-
-            await shadow_observe(hass, "camera", CAMERA_DOMAIN, "snapshot", camera_id)
-            await hass.services.async_call(
-                CAMERA_DOMAIN,
-                "snapshot",
-                {"entity_id": camera_id, "filename": str(tmp_path)},
-                blocking=True,
-            )
-
-            # 4) Read bytes for analysis
-            try:
-                async with aiofiles.open(tmp_path, "rb") as f:
-                    img_bytes = await f.read()
-            except OSError as err:
-                msg = f"Failed to read snapshot {tmp_path}: {err}"
-                raise HomeAssistantError(msg) from err
-
-            # 5) Run AI analysis (summary) and face recognition if available.
-            summary: str | None
-            try:
-                vlm_overrides = VLMPromptOverrides(
-                    response_language=entry.runtime_data.options.get(
-                        CONF_VLM_RESPONSE_LANGUAGE, RECOMMENDED_VLM_RESPONSE_LANGUAGE
-                    ),
-                    prompt_extra=entry.runtime_data.options.get(
-                        CONF_VLM_PROMPT_EXTRA, RECOMMENDED_VLM_PROMPT_EXTRA
-                    ),
-                )
-                summary = await analyze_image(
-                    vision_model,
-                    img_bytes,
-                    None,
-                    prev_text=None,
-                    overrides=vlm_overrides,
-                )
-            except OllamaResponseError as err:
-                msg = f"VLM analysis failed for {camera_id}: {err}"
-                raise HomeAssistantError(msg) from err
-            except ProviderRefusedError as err:
-                # No provider was called (stalled, or every breaker open):
-                # the snapshot is still published and announced, without a
-                # summary, and the other cameras are still taken (#890).
-                LOGGER.warning("VLM analysis skipped for %s: %s", camera_id, err)
-                summary = None
-
-            face_hits = await video_analyzer.recognize_faces(img_bytes, camera_id)
-            people: list[str] = [hit.name for hit in face_hits]
-
-            # 6) Publish to _latest atomically
-            await publish_latest_atomic(hass, tmp_path, dst)
-
-            # 7) Notify listeners (image entity + sensor + event)
-            iso = dt_util.utcnow().isoformat()
-
-            # Image entity (path update)
-            dispatch_on_loop(hass, SIGNAL_HGA_NEW_LATEST, camera_id, str(dst))
-
-            # Sensor + metadata (recognized + summary + timestamp + latest path)
-            dispatch_on_loop(
-                hass,
-                SIGNAL_HGA_RECOGNIZED,
-                camera_id,
-                people,
-                summary,
-                iso,
-                str(dst),
-            )
-
-            # Bus event for anything else listening, and a safety net for image entities
-            hass.bus.async_fire(
-                "hga_last_event_frame",
-                {
-                    "camera_id": camera_id,
-                    "summary": summary,
-                    "path": str(tmp_path),
-                    "latest": str(dst),
-                },
-            )
-
-            video_analyzer.protect_notify_image(dst, ttl_sec=protect_minutes * 60)
-
-    # Register the service
-    _register_entry_service(
-        hass, entry, "save_and_analyze_snapshot", _handle_save_and_analyze_snapshot
-    )
 
 
 async def _log_ollama_server_info(
@@ -6192,455 +4891,3 @@ async def async_remove_entry(hass: HomeAssistant, entry: HGAConfigEntry) -> None
     async_clear_embedding_model_changed_issue(hass, entry.entry_id)
     async_clear_pin_pipeline_issue(hass, entry.entry_id)
     async_clear_unknown_person_issue(hass, entry.entry_id)
-
-
-async def async_migrate_entry(hass: HomeAssistant, config_entry: ConfigEntry) -> bool:  # noqa: C901, PLR0912, PLR0915
-    """
-    Migrate config entry to the latest version.
-
-    - v1 -> v2: move CONF_DB_URI into a database subentry.
-    - v2 -> v3: create model provider + feature subentries from legacy options.
-    - v3 -> v4: move model settings into feature subentries and trim options.
-    - v4 -> v5: move sentinel settings into a sentinel subentry.
-    - v5 -> v6: store CONF_LLM_HASS_API as a list.
-    - v6.1 -> v6.2: make entry.options name the CONF_LLM_HASS_API selection
-      that runs: copy one held only in entry.data, restore one an older
-      v5 -> v6 step masked with [], and write the Assist default where none
-      is named, warning when it replaces a stored empty choice.
-    """
-    current_version = config_entry.version or 1
-    current_minor = config_entry.minor_version or 1
-    # A pre-v6 "none" seen by the v5 -> v6 step is a known No control choice;
-    # the v6.2 step must not restore a data selection over it.
-    explicit_no_control = False
-    new_data = dict(config_entry.data)
-    new_options = dict(config_entry.options)
-    merged_options = {**new_data, **new_options}
-
-    if current_version < 2:  # noqa: PLR2004
-        LOGGER.info(
-            "Migrating %s config entry %s -> v2",
-            config_entry.domain,
-            config_entry.entry_id,
-        )
-
-        db_uri = new_data.pop(CONF_DB_URI, None) or new_options.pop(CONF_DB_URI, None)
-
-        if db_uri:
-            parsed = parse_postgres_uri(db_uri)
-
-            db_subentry_data = {
-                CONF_USERNAME: parsed.get("username") or RECOMMENDED_DB_USERNAME,
-                CONF_PASSWORD: parsed.get("password") or RECOMMENDED_DB_PASSWORD,
-                CONF_HOST: parsed.get("host") or RECOMMENDED_DB_HOST,
-                CONF_PORT: parsed.get("port") or RECOMMENDED_DB_PORT,
-                CONF_DB_NAME: parsed.get("dbname") or RECOMMENDED_DB_NAME,
-                CONF_DB_PARAMS: parsed.get("params") or RECOMMENDED_DB_PARAMS,
-            }
-
-            if any(
-                s.subentry_type == SUBENTRY_TYPE_DATABASE
-                for s in config_entry.subentries.values()
-            ):
-                LOGGER.debug(
-                    "Database subentry already exists for entry %s, skipping creation",
-                    config_entry.entry_id,
-                )
-            else:
-                try:
-                    subentry = ConfigSubentry(
-                        subentry_type=SUBENTRY_TYPE_DATABASE,
-                        title="Database",
-                        unique_id=f"{config_entry.entry_id}_database",
-                        data=MappingProxyType(db_subentry_data),
-                    )
-                    hass.config_entries.async_add_subentry(config_entry, subentry)
-                    LOGGER.info(
-                        "Created database subentry for entry %s",
-                        config_entry.entry_id,
-                    )
-                except Exception:
-                    LOGGER.exception(
-                        "Migration failed for entry %s during database creation",
-                        config_entry.entry_id,
-                    )
-                    return False
-        current_version = 2
-        merged_options = {**new_data, **new_options}
-
-    if current_version < 3:  # noqa: PLR2004
-        LOGGER.info(
-            "Migrating %s config entry %s -> v%s",
-            config_entry.domain,
-            config_entry.entry_id,
-            3,
-        )
-
-        existing_provider_subentries = [
-            s
-            for s in config_entry.subentries.values()
-            if s.subentry_type == SUBENTRY_TYPE_MODEL_PROVIDER
-        ]
-        providers = legacy_model_provider_configs(config_entry, merged_options)
-        if not existing_provider_subentries:
-            for provider in providers.values():
-                try:
-                    hass.config_entries.async_add_subentry(
-                        config_entry,
-                        ConfigSubentry(
-                            subentry_type=SUBENTRY_TYPE_MODEL_PROVIDER,
-                            title=provider.name,
-                            unique_id=provider.entry_id,
-                            data=MappingProxyType(
-                                {
-                                    "provider_type": provider.provider_type,
-                                    "capabilities": sorted(provider.capabilities),
-                                    "settings": provider.data.get("settings", {}),
-                                    "name": provider.name,
-                                }
-                            ),
-                        ),
-                    )
-                except Exception:
-                    LOGGER.exception(
-                        "Failed to create model provider subentry for %s",
-                        provider.name,
-                    )
-
-        provider_id_by_type: dict[str, str] = {}
-        for subentry in config_entry.subentries.values():
-            if subentry.subentry_type != SUBENTRY_TYPE_MODEL_PROVIDER:
-                continue
-            provider_type = subentry.data.get("provider_type")
-            if provider_type and provider_type not in provider_id_by_type:
-                provider_id_by_type[provider_type] = subentry.subentry_id
-
-        existing_features = [
-            s
-            for s in config_entry.subentries.values()
-            if s.subentry_type == SUBENTRY_TYPE_FEATURE
-        ]
-        if not existing_features and provider_id_by_type:
-            features = legacy_feature_configs(config_entry, providers, merged_options)
-            provider_lookup = {p.entry_id: p for p in providers.values()}
-            for feature in features.values():
-                provider = provider_lookup.get(feature.model_provider_id or "")
-                provider_id = (
-                    provider_id_by_type.get(provider.provider_type)
-                    if provider
-                    else None
-                )
-                if not provider_id:
-                    continue
-                try:
-                    hass.config_entries.async_add_subentry(
-                        config_entry,
-                        ConfigSubentry(
-                            subentry_type=SUBENTRY_TYPE_FEATURE,
-                            title=feature.name,
-                            unique_id=f"{config_entry.entry_id}_{feature.feature_type}",
-                            data=MappingProxyType(
-                                {
-                                    "feature_type": feature.feature_type,
-                                    "model_provider_id": provider_id,
-                                    "name": feature.name,
-                                    CONF_FEATURE_MODEL: feature.model,
-                                    "config": feature.config,
-                                }
-                            ),
-                        ),
-                    )
-                except Exception:
-                    LOGGER.exception(
-                        "Failed to create feature subentry %s", feature.feature_type
-                    )
-        current_version = 3
-
-    if current_version < CONFIG_ENTRY_VERSION:
-        LOGGER.info(
-            "Migrating %s config entry %s -> v%s",
-            config_entry.domain,
-            config_entry.entry_id,
-            CONFIG_ENTRY_VERSION,
-        )
-
-    if current_version < 6:  # noqa: PLR2004
-        provider_settings: dict[str, dict[str, Any]] = {}
-        provider_types: dict[str, str] = {}
-        for subentry in config_entry.subentries.values():
-            if subentry.subentry_type != SUBENTRY_TYPE_MODEL_PROVIDER:
-                continue
-            settings = dict(subentry.data.get("settings", {}))
-            provider_settings[subentry.subentry_id] = settings
-            provider_types[subentry.subentry_id] = subentry.data.get(
-                "provider_type", "ollama"
-            )
-
-        for subentry in list(config_entry.subentries.values()):
-            if subentry.subentry_type != SUBENTRY_TYPE_FEATURE:
-                continue
-            feature_type = subentry.data.get("feature_type")
-            category = (
-                FEATURE_CATEGORY_MAP.get(feature_type)
-                if isinstance(feature_type, str)
-                else None
-            )
-            model_data = dict(subentry.data.get(CONF_FEATURE_MODEL, {}))
-            if not model_data:
-                provider_id = subentry.data.get("model_provider_id")
-                provider_type = provider_types.get(provider_id or "", "ollama")
-                settings = provider_settings.get(provider_id or "", {})
-                spec = MODEL_CATEGORY_SPECS.get(category or "", {})
-                model_name = spec.get("recommended_models", {}).get(provider_type)
-                if category and provider_type in {"ollama", "openai", "gemini"}:
-                    model_name = settings.get(f"{category}_model") or model_name
-
-                if model_name:
-                    model_data[CONF_FEATURE_MODEL_NAME] = model_name
-                temp_key = spec.get("temperature_key")
-                if temp_key and merged_options.get(temp_key) is not None:
-                    model_data[CONF_FEATURE_MODEL_TEMPERATURE] = merged_options.get(
-                        temp_key
-                    )
-                if provider_type == "ollama" and category:
-                    keepalive_key = f"{category}_keepalive"
-                    context_key = f"{category}_context"
-                    if settings.get(keepalive_key) is not None:
-                        model_data[CONF_FEATURE_MODEL_KEEPALIVE] = settings.get(
-                            keepalive_key
-                        )
-                    if settings.get(context_key) is not None:
-                        model_data[CONF_FEATURE_MODEL_CONTEXT_SIZE] = settings.get(
-                            context_key
-                        )
-                    if category == "chat" and settings.get("reasoning") is not None:
-                        model_data[CONF_FEATURE_MODEL_REASONING] = settings.get(
-                            "reasoning"
-                        )
-
-            updated = dict(subentry.data)
-            updated[CONF_FEATURE_MODEL] = model_data
-            updated.setdefault("config", {})
-            hass.config_entries.async_update_subentry(  # type: ignore[attr-defined]
-                config_entry,
-                subentry,
-                data=MappingProxyType(updated),
-                title=subentry.title,
-            )
-
-        for subentry in list(config_entry.subentries.values()):
-            if subentry.subentry_type != SUBENTRY_TYPE_MODEL_PROVIDER:
-                continue
-            settings = dict(subentry.data.get("settings", {}))
-            base_url = (
-                settings.get("base_url")
-                or settings.get("chat_url")
-                or settings.get("vlm_url")
-            )
-            trimmed_settings = {}
-            if base_url:
-                trimmed_settings["base_url"] = base_url
-            if api_key := settings.get("api_key"):
-                trimmed_settings["api_key"] = api_key
-            updated = dict(subentry.data)
-            updated["settings"] = trimmed_settings
-            hass.config_entries.async_update_subentry(  # type: ignore[attr-defined]
-                config_entry,
-                subentry,
-                data=MappingProxyType(updated),
-                title=subentry.title,
-            )
-
-        _ensure_default_feature_subentries(hass, config_entry)
-
-        for key in (
-            CONF_API_KEY,
-            CONF_GEMINI_API_KEY,
-            CONF_OLLAMA_URL,
-            CONF_OLLAMA_CHAT_URL,
-            CONF_OLLAMA_VLM_URL,
-            CONF_OLLAMA_SUMMARIZATION_URL,
-            CONF_CHAT_MODEL_PROVIDER,
-            CONF_VLM_PROVIDER,
-            CONF_SUMMARIZATION_MODEL_PROVIDER,
-            CONF_EMBEDDING_MODEL_PROVIDER,
-            CONF_CHAT_MODEL_TEMPERATURE,
-            CONF_VLM_TEMPERATURE,
-            CONF_SUMMARIZATION_MODEL_TEMPERATURE,
-            CONF_OLLAMA_CHAT_MODEL,
-            CONF_OPENAI_CHAT_MODEL,
-            CONF_GEMINI_CHAT_MODEL,
-            CONF_OLLAMA_VLM,
-            CONF_OPENAI_VLM,
-            CONF_GEMINI_VLM,
-            CONF_OLLAMA_SUMMARIZATION_MODEL,
-            CONF_OPENAI_SUMMARIZATION_MODEL,
-            CONF_GEMINI_SUMMARIZATION_MODEL,
-            CONF_OLLAMA_EMBEDDING_MODEL,
-            CONF_OPENAI_EMBEDDING_MODEL,
-            CONF_GEMINI_EMBEDDING_MODEL,
-            CONF_OLLAMA_CHAT_KEEPALIVE,
-            CONF_OLLAMA_VLM_KEEPALIVE,
-            CONF_OLLAMA_SUMMARIZATION_KEEPALIVE,
-            CONF_OLLAMA_CHAT_CONTEXT_SIZE,
-            CONF_OLLAMA_VLM_CONTEXT_SIZE,
-            CONF_OLLAMA_SUMMARIZATION_CONTEXT_SIZE,
-            CONF_OLLAMA_REASONING,
-        ):
-            new_options.pop(key, None)
-
-        sentinel_subentry_exists = any(
-            s.subentry_type == SUBENTRY_TYPE_SENTINEL
-            for s in config_entry.subentries.values()
-        )
-        if not sentinel_subentry_exists:
-            sentinel_data = {
-                CONF_SENTINEL_ENABLED: merged_options.get(
-                    CONF_SENTINEL_ENABLED, RECOMMENDED_SENTINEL_ENABLED
-                ),
-                CONF_SENTINEL_INTERVAL_SECONDS: merged_options.get(
-                    CONF_SENTINEL_INTERVAL_SECONDS,
-                    RECOMMENDED_SENTINEL_INTERVAL_SECONDS,
-                ),
-                CONF_SENTINEL_COOLDOWN_MINUTES: merged_options.get(
-                    CONF_SENTINEL_COOLDOWN_MINUTES,
-                    RECOMMENDED_SENTINEL_COOLDOWN_MINUTES,
-                ),
-                CONF_SENTINEL_ENTITY_COOLDOWN_MINUTES: merged_options.get(
-                    CONF_SENTINEL_ENTITY_COOLDOWN_MINUTES,
-                    RECOMMENDED_SENTINEL_ENTITY_COOLDOWN_MINUTES,
-                ),
-                CONF_SENTINEL_PENDING_PROMPT_TTL_MINUTES: merged_options.get(
-                    CONF_SENTINEL_PENDING_PROMPT_TTL_MINUTES,
-                    RECOMMENDED_SENTINEL_PENDING_PROMPT_TTL_MINUTES,
-                ),
-                CONF_SENTINEL_DISCOVERY_ENABLED: merged_options.get(
-                    CONF_SENTINEL_DISCOVERY_ENABLED,
-                    RECOMMENDED_SENTINEL_DISCOVERY_ENABLED,
-                ),
-                CONF_SENTINEL_DISCOVERY_INTERVAL_SECONDS: merged_options.get(
-                    CONF_SENTINEL_DISCOVERY_INTERVAL_SECONDS,
-                    RECOMMENDED_SENTINEL_DISCOVERY_INTERVAL_SECONDS,
-                ),
-                CONF_SENTINEL_DISCOVERY_MAX_RECORDS: merged_options.get(
-                    CONF_SENTINEL_DISCOVERY_MAX_RECORDS,
-                    RECOMMENDED_SENTINEL_DISCOVERY_MAX_RECORDS,
-                ),
-                CONF_EXPLAIN_ENABLED: merged_options.get(
-                    CONF_EXPLAIN_ENABLED, RECOMMENDED_EXPLAIN_ENABLED
-                ),
-            }
-            hass.config_entries.async_add_subentry(
-                config_entry,
-                ConfigSubentry(
-                    subentry_type=SUBENTRY_TYPE_SENTINEL,
-                    title="Sentinel",
-                    unique_id=f"{config_entry.entry_id}_sentinel",
-                    data=MappingProxyType(sentinel_data),
-                ),
-            )
-
-        for key in (
-            CONF_SENTINEL_ENABLED,
-            CONF_SENTINEL_INTERVAL_SECONDS,
-            CONF_SENTINEL_COOLDOWN_MINUTES,
-            CONF_SENTINEL_ENTITY_COOLDOWN_MINUTES,
-            CONF_SENTINEL_PENDING_PROMPT_TTL_MINUTES,
-            CONF_SENTINEL_DISCOVERY_ENABLED,
-            CONF_SENTINEL_DISCOVERY_INTERVAL_SECONDS,
-            CONF_SENTINEL_DISCOVERY_MAX_RECORDS,
-            CONF_EXPLAIN_ENABLED,
-        ):
-            new_options.pop(key, None)
-
-        current_version = 5
-
-        # v5 -> v6: normalize CONF_LLM_HASS_API from a string to a list.
-        # "none" sentinel and absent key both become [] (no APIs); the v6.2
-        # step below then replaces that [] with the Assist default (#949).
-        # Runtime lays entry.options over entry.data, so read the selection
-        # the same way: an options [] written for a key held only in data
-        # would mask that selection (issue #998).
-        api_val = {**new_data, **new_options}.get(CONF_LLM_HASS_API)
-        explicit_no_control = api_val == "none"
-        if isinstance(api_val, str):
-            new_options[CONF_LLM_HASS_API] = [] if api_val == "none" else [api_val]
-        elif api_val is None:
-            new_options[CONF_LLM_HASS_API] = []
-        current_version = 6
-        # An older major's minor number says nothing about v6's steps.
-        current_minor = 1
-
-    # v6.1 -> v6.2: an absent CONF_LLM_HASS_API meant "the Assist default",
-    # because the options flow deleted the key when the user deselected every
-    # API, and a stored [] failed every conversation with "No LLM APIs could
-    # be loaded" (issue #949). Where neither options nor data names an API,
-    # both become the Assist default that the absent key was already running;
-    # a selection held in data is copied into options or restored over a
-    # masking [] (issue #998). The form now refuses an empty selection, so
-    # the key always names what runs. A minor bump, so an older release still
-    # loads the entry.
-    if (current_version, current_minor) < (
-        CONFIG_ENTRY_VERSION,
-        CONFIG_ENTRY_MINOR_VERSION,
-    ):
-        # Runtime options lay entry.options over entry.data, so a selection
-        # still in data is the one that runs.
-        # A pre-v6 "none" is the No control choice, not an API id.
-        merged = {**new_data, **new_options}
-        merged_val = merged.get(CONF_LLM_HASS_API)
-        running_apis = (
-            [] if merged_val == "none" else normalize_llm_api_value(merged_val)
-        )
-        data_val = new_data.get(CONF_LLM_HASS_API)
-        data_apis = [] if data_val == "none" else normalize_llm_api_value(data_val)
-        if not running_apis and data_apis and not explicit_no_control:
-            # The pre-v6.2 v5 -> v6 step read options alone and wrote [] there,
-            # masking a selection held in data; restore what the user picked
-            # rather than Assist and a "turned off" warning (issue #998).
-            LOGGER.info(
-                "Restored the LLM API selection %s held in the data of %s, "
-                "which an earlier upgrade had hidden behind an empty one",
-                data_apis,
-                config_entry.title,
-            )
-            new_options[CONF_LLM_HASS_API] = data_apis
-        elif not running_apis:
-            if CONF_LLM_HASS_API in merged:
-                # A stored empty choice, in options or data, including a
-                # pre-v6 "No control": the user turned control off, so say
-                # it is back on.
-                LOGGER.warning(
-                    "Home Assistant control (LLM API) was turned off for %s, "
-                    "which failed every conversation; it is now set to Assist. "
-                    "Choose the LLM APIs the agent may use under Control Home "
-                    "Assistant in the options (issue #949)",
-                    config_entry.title,
-                )
-            new_options[CONF_LLM_HASS_API] = [llm.LLM_API_ASSIST]
-        elif CONF_LLM_HASS_API not in new_options:
-            # The options form reads entry.options alone, so it would show
-            # the Assist default and its next save would write that over the
-            # selection held in data (issue #998).
-            new_options[CONF_LLM_HASS_API] = running_apis
-
-    if (config_entry.version, config_entry.minor_version) < (
-        CONFIG_ENTRY_VERSION,
-        CONFIG_ENTRY_MINOR_VERSION,
-    ):
-        try:
-            hass.config_entries.async_update_entry(
-                config_entry,
-                data=new_data,
-                options=new_options,
-                version=CONFIG_ENTRY_VERSION,
-                minor_version=CONFIG_ENTRY_MINOR_VERSION,
-            )
-        except Exception:
-            LOGGER.exception(
-                "Failed to update config entry %s during migration",
-                config_entry.entry_id,
-            )
-            return False
-
-    return True

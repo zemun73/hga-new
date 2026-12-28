@@ -16,14 +16,15 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
+from ..devices import dev  # noqa: TID252
 from .adapter import NewsError
 
 if TYPE_CHECKING:
     from .adapter import NewsAdapter
 
 DEFAULT_SOURCES = {
-    "RTS": "sensor.rts_vesti_latest_article",
-    "N1": "sensor.n1_info_rs_feed_latest_article",
+    "RTS": dev("sensor.rts_vesti_latest_article"),
+    "N1": dev("sensor.n1_info_rs_feed_latest_article"),
 }
 PER_SOURCE = 8
 SHOWN = 6

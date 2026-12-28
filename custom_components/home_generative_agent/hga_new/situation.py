@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.util.location import distance as _distance_m
 
+from .devices import dev
 from .music.models import fold
 from .orchestrator import BrainReply
 
@@ -83,8 +84,8 @@ def _num(value: float | None, unit: str) -> str | None:
     return f"{value:g} {unit}" if value is not None else None
 
 
-PURIFIER = "fan.zhimi_mb5_e4cb_air_purifier"
-HUMIDIFIER = "humidifier.deerma_jsq2w_fd7c_humidifier"
+PURIFIER = dev("fan.zhimi_mb5_e4cb_air_purifier")
+HUMIDIFIER = dev("humidifier.deerma_jsq2w_fd7c_humidifier")
 
 
 def _step(

@@ -17,6 +17,7 @@ from __future__ import annotations
 import re
 from typing import TYPE_CHECKING, Any
 
+from .devices import dev
 from .memory.semantic import fold
 from .orchestrator import BrainReply
 from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id
@@ -39,27 +40,27 @@ GROUPS: tuple[tuple[str, str, tuple[str, ...], bool], ...] = (
     (
         "kitchen_work",
         "Radno svetlo u kuhinji",
-        ("light.radno_svetlo_kuhinja",),
+        (dev("light.radno_svetlo_kuhinja"),),
         True,
     ),
     (
         "kitchen",
         "Svetlo u kuhinji",
         (
-            "light.wiz_rgbw_tunable_fa41fc",
-            "light.wiz_rgbw_tunable_fd57a4",
-            "light.wiz_rgbw_tunable_fa593e",
-            "light.wiz_rgbw_tunable_fd54fe",
+            dev("light.wiz_rgbw_tunable_fa41fc"),
+            dev("light.wiz_rgbw_tunable_fd57a4"),
+            dev("light.wiz_rgbw_tunable_fa593e"),
+            dev("light.wiz_rgbw_tunable_fd54fe"),
         ),
         True,
     ),
     (
         "living",
         "Lampe u dnevnoj sobi",
-        ("light.lampa1", "light.lampa2", "light.lampa_3"),
+        (dev("light.lampa1"), dev("light.lampa2"), dev("light.lampa_3")),
         True,
     ),
-    ("picture", "Svetlo slika", ("light.svetlo_slika",), False),
+    ("picture", "Svetlo slika", (dev("light.svetlo_slika"),), False),
 )
 
 _KITCHEN = re.compile(r"\bkuhinj\w*")

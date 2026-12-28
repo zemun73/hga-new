@@ -27,6 +27,7 @@ from homeassistant.core import EVENT_STATE_CHANGED, callback
 from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
+from ..devices import dev  # noqa: TID252
 from ..light_brain import vet_plan  # noqa: TID252
 from ..types import ExecutionOutcome, ToolCall, new_task_id  # noqa: TID252
 from .lights import AGENT, BUDGET_POOL
@@ -42,9 +43,9 @@ if TYPE_CHECKING:
 LOGGER = logging.getLogger(__name__)
 INTERVAL = timedelta(seconds=15)
 SOURCE = "hallway light"
-DEFAULT_LIGHT = "light.hodnik_svetlo"
-DEFAULT_PRESENCE = "binary_sensor.senzor_prisutnosti_occupancy"
-OWNER_FLAG = "input_boolean.hga_preuzima_light_hodnik_svetlo"
+DEFAULT_LIGHT = dev("light.hodnik_svetlo")
+DEFAULT_PRESENCE = dev("binary_sensor.senzor_prisutnosti_occupancy")
+OWNER_FLAG = dev("input_boolean.hga_preuzima_light_hodnik_svetlo")
 _BAD = {"unknown", "unavailable", "none", ""}
 _MIN_ACTION_GAP_S = 20.0
 

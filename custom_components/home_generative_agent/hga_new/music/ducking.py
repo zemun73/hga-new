@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.core import Event, callback
 from homeassistant.helpers.event import async_track_state_change_event
 
+from ..devices import dev  # noqa: TID252
 from ..types import ExecutionOutcome, ToolCall, new_task_id  # noqa: TID252
 from .playback import AGENT
 
@@ -38,7 +39,7 @@ if TYPE_CHECKING:
 
 LOGGER = logging.getLogger(__name__)
 
-PHONE_SENSOR = "sensor.24_ultra_phone_state"
+PHONE_SENSOR = dev("sensor.24_ultra_phone_state")
 IN_CALL = {"ringing", "offhook"}
 FACTOR = 0.5  # half of the volume the music had
 SECONDS = 1.0  # the whole change, from the first moment to the last step

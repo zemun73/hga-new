@@ -13,12 +13,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from ..devices import dev  # noqa: TID252
 from .rules import Input, Rule
 
 if TYPE_CHECKING:
     from .rules import Facts
 
-HUMIDITY = "sensor.smart_ir_with_t_h_sensor_humidity"
+HUMIDITY = dev("sensor.smart_ir_with_t_h_sensor_humidity")
 PM25_DANGEROUS = 100.0
 TEMPERATURE_COMFORT = (18.0, 26.0)
 HUMIDITY_COMFORT = (30.0, 65.0)

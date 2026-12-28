@@ -22,6 +22,7 @@ from homeassistant.core import EVENT_STATE_CHANGED, callback
 from homeassistant.helpers.event import async_call_later, async_track_time_interval
 from homeassistant.util import dt as dt_util
 
+from .devices import dev
 from .environment.lights import AGENT, BUDGET_POOL
 from .types import ExecutionOutcome, ToolCall, new_task_id
 
@@ -36,7 +37,7 @@ if TYPE_CHECKING:
 
 LOGGER = logging.getLogger(__name__)
 
-LAMPS = ("light.lampa1", "light.lampa2", "light.lampa_3")
+LAMPS = (dev("light.lampa1"), dev("light.lampa2"), dev("light.lampa_3"))
 NEED = 5  # matching evenings that make a habit
 WINDOW_DAYS = 21
 TIME_SPREAD_MIN = 45  # how far apart the evenings' times may be

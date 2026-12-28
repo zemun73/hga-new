@@ -11,6 +11,7 @@ import pytest
 from homeassistant.core import Context
 
 import custom_components.home_generative_agent as hga_component
+from custom_components.home_generative_agent import service_setup
 from custom_components.home_generative_agent.const import CONF_NOTIFY_SERVICE
 from custom_components.home_generative_agent.sentinel.discovery_store import (
     DiscoveryStore,
@@ -26,6 +27,7 @@ from custom_components.home_generative_agent.snapshot.builder import (
 )
 
 _hga_component = cast("Any", hga_component)
+_service_setup = cast("Any", service_setup)
 
 
 class DummyRuleRegistry:
@@ -1337,8 +1339,8 @@ async def test_network_inventory_services(
         admin_calls.append(service)
         return SimpleNamespace(name="Owner", id="u1")
 
-    monkeypatch.setattr(_hga_component, "_async_require_admin", _require_admin)
-    _hga_component._register_network_inventory_services(cast("Any", fake_hass), entry)
+    monkeypatch.setattr(_service_setup, "_async_require_admin", _require_admin)
+    _service_setup._register_network_inventory_services(cast("Any", fake_hass), entry)
     assert set(handlers) == {
         "sentinel_get_network_inventory",
         "sentinel_trust_network_device",

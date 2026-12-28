@@ -7,6 +7,14 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### HGA NEW .229
+
+- Entity ids used by HGA NEW can be replaced without editing code: list them in
+  `<config>/hga_devices.json` as `{"old.id": "new.id"}` and restart. Without the
+  file nothing changes.
+- Internal: the service handlers and migrations moved out of `__init__.py` and
+  `hga_new/runtime.py` into their own modules. No behaviour change.
+
 ### HGA NEW .227
 
 - A failed message (a blocked Telegram bot) no longer stops the spoken warning

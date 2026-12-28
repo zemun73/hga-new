@@ -404,3 +404,16 @@ If you want to contribute to this, please read the [Contribution guidelines](CON
 ## HGA NEW memory archive
 
 Optional and off by default. See [docs/memory_archive_and_rag_sr.md](docs/memory_archive_and_rag_sr.md) (Serbian) for architecture, PostgreSQL backup and rollback.
+
+## Replacing a device used by HGA NEW
+
+HGA NEW names the home's lamps, sensors and helpers in its code. To point it at
+another entity, create `hga_devices.json` next to `configuration.yaml`:
+
+```json
+{"light.lampa1": "light.new_lamp"}
+```
+
+Both ids must be in the same domain. Restart Home Assistant to apply it; a bad
+line is skipped with a warning in the log. The file is not touched by updates.
+The shipped automations (`install_packs`) are not affected by it.
