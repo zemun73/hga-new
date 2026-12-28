@@ -473,6 +473,29 @@ def _unreachable_last(
     return first + last, len(first)
 
 
+_QUOTA_PER_DAY = re.compile(r"per[ _]?day", re.IGNORECASE)
+_QUOTA_RETRY_IN = re.compile(r"retry in (?:(\d+)h)?(?:(\d+)m)?(?:([\d.]+)s)?")
+_QUOTA_HOLD_S = 3600.0  # the provider did not say when
+_QUOTA_HOLD_MAX_S = 6 * 3600.0  # look again now and then: a plan can change
+
+
+def quota_hold_s(err: Exception) -> float | None:
+    """
+    Return how long a provider whose daily quota is used up is left alone.
+
+    None for any other error, also for a limit per minute: that one passes by
+    itself. Trying a provider that has said "not before tomorrow" cost every
+    turn the client's own retries, about thirteen seconds.
+    """
+    text = str(err)
+    if "quota" not in text.lower() or not _QUOTA_PER_DAY.search(text):
+        return None
+    found = _QUOTA_RETRY_IN.search(text)
+    hours, minutes, seconds = found.groups() if found else (None, None, None)
+    said = float(hours or 0) * 3600 + float(minutes or 0) * 60 + float(seconds or 0)
+    return min(said or _QUOTA_HOLD_S, _QUOTA_HOLD_MAX_S)
+
+
 def _is_retryable(err: Exception) -> bool:
     """Return True if the exception should trigger a fallback attempt."""
     if isinstance(err, FALLBACK_RETRYABLE_EXCEPTIONS):
@@ -2108,7 +2131,7 @@ class FallbackEmbeddings:
         self._timed_out_until[provider_id] = monotonic() + EMBEDDING_TIMEOUT_HOLD_S
         return True
 
-    async def _through_chain[T](
+    async def _through_chain[T](  # noqa: PLR0912
         self, label: str, call: Callable[[Any], Awaitable[T]], timeout_s: float
     ) -> T:
         """
@@ -2155,6 +2178,16 @@ class FallbackEmbeddings:
             except Exception as err:
                 _raise_if_stopped(err)
                 last_err = err
+                if (hold := quota_hold_s(err)) is not None:
+                    self._timed_out_until[provider_id] = monotonic() + hold
+                    timed_out.append(provider_id)
+                    LOGGER.warning(
+                        "Embedding provider %s has used up its daily quota; not "
+                        "asked again for %.0f min",
+                        provider_id,
+                        hold / 60,
+                    )
+                    continue
                 if not _is_retryable(err):
                     _raise_if_header_echo(err, "Embedding call")
                     raise
@@ -2219,7 +2252,9 @@ class FallbackEmbeddings:
             # member's hold would run out before the last one timed out.
             until = monotonic() + EMBEDDING_TIMEOUT_HOLD_S
             for provider_id in timed_out_now:
-                self._timed_out_until[provider_id] = until
+                self._timed_out_until[provider_id] = max(
+                    until, self._timed_out_until.get(provider_id, 0.0)
+                )
             msg = (
                 "No embedding provider answered in time: "
                 + ", ".join(timed_out)

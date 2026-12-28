@@ -7,6 +7,14 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ## [Unreleased]
 
+### HGA NEW .237
+
+- A restart no longer embeds every tool again: tools already in the index are
+  recognised, so a few restarts cannot use up a provider's free daily quota.
+- An embedding provider that says its daily quota is used up is left alone for
+  the time it names (at most six hours) instead of slowing every answer that
+  needs a language model by more than ten seconds.
+
 ### HGA NEW .236
 
 - Faster voice answers. "Pusti ..." is answered after about a second also while

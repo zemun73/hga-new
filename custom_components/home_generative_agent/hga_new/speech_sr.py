@@ -210,9 +210,8 @@ def why_air_sentence(last, smoke_min: int | None, spikes) -> str:  # noqa: ANN00
             else "Deo dolazi spolja, drži prozore zatvorene"
         )
     if smoke_min is not None:
-        out.append(
-            f"Naglo je skočilo pre {number_words(smoke_min)} minuta, liči na dim"
-        )
+        ago = "maločas" if smoke_min <= 1 else f"pre {number_words(smoke_min)} minuta"
+        out.append(f"Naglo je skočilo {ago}, liči na dim")
     elif spikes is not None and spikes.total and spikes.active >= 0.9 * spikes.total:
         out.append("Skokovi dolaze skoro samo dok je neko kod kuće, liči na dim")
     if outdoor is not None and outdoor <= last.pm25 / 2 and last.pm25 >= 100:  # noqa: PLR2004

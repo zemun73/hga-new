@@ -1335,6 +1335,45 @@ def _format_tool_keys_for_log(keys: set[str], limit: int = 10) -> str:
     return rendered
 
 
+def _index_hash(raw_content: str, runtime_data: HGAData) -> str:
+    """Return the hash of a tool's row: its text and the model that embeds it."""
+    embedder = getattr(runtime_data, "embedding_fingerprint", None)
+    label = getattr(embedder, "label", "") if embedder is not None else ""
+    return hashlib.sha256(f"{raw_content}\nembedder:{label}".encode()).hexdigest()
+
+
+async def _async_load_index_hashes(runtime_data: HGAData) -> None:
+    """
+    Read back which tools the index already holds, once per start.
+
+    Without it every restart embeds every tool again, which used up a free
+    daily quota in a handful of restarts. Only rows that have their vector
+    count. A failure only means the old behaviour: all are indexed again.
+    """
+    if getattr(runtime_data, "tool_hashes_loaded", True):
+        return  # cleared later on purpose (another embedder): not read again
+    runtime_data.tool_hashes_loaded = True
+    pool = runtime_data.pool
+    if pool is None or pool.closed or runtime_data.tool_content_hashes:
+        return
+    try:
+        async with pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT s.key AS key, s.value->>'content_hash' AS hash FROM store s "
+                "WHERE s.prefix = %s AND s.value->>'content_hash' IS NOT NULL "
+                "AND EXISTS (SELECT 1 FROM store_vectors v "
+                "WHERE v.prefix = s.prefix AND v.key = s.key)",
+                ("system.tools",),
+            )
+            rows = await cur.fetchall()
+        found = {str(r["key"]): str(r["hash"]) for r in rows}
+    except Exception:
+        _LOGGER.debug("Could not read the saved tool index", exc_info=True)
+        return
+    runtime_data.tool_content_hashes.update(found)
+    _LOGGER.info("Tool index: %d tool(s) are already indexed.", len(found))
+
+
 async def _run_tool_index_background(
     *,
     index_tasks: list[Any],
@@ -3177,7 +3216,7 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
                     f"description:{tool.description}\nparameters:{schema_json}\n"
                     f"actuation:{is_actuation}\nhouse:{house}"
                 )
-                content_hash = hashlib.sha256(raw_content.encode()).hexdigest()
+                content_hash = _index_hash(raw_content, runtime_data)
 
                 tool_key = tool_index_key(api_id, tool.name)
                 if runtime_data.tool_content_hashes.get(tool_key) != content_hash:
@@ -3196,6 +3235,7 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
                                 "description": tool.description,
                                 "parameters": schema_json,
                                 "is_actuation": is_actuation,
+                                "content_hash": content_hash,
                             },
                         )
                     )
@@ -3251,7 +3291,7 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
                     f"description:{t_func.description}\nparameters:{params}\n"
                     f"actuation:{is_actuation}"
                 )
-                content_hash = hashlib.sha256(raw_content.encode()).hexdigest()
+                content_hash = _index_hash(raw_content, runtime_data)
                 tool_key = tool_index_key("hga_local", t_name)
                 if runtime_data.tool_content_hashes.get(tool_key) != content_hash:
                     embedding_text = strip_for_embedding(
@@ -3269,6 +3309,7 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
                                 "description": t_func.description,
                                 "parameters": params,
                                 "is_actuation": is_actuation,
+                                "content_hash": content_hash,
                             },
                         )
                     )
@@ -3356,6 +3397,7 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
             )
         runtime_data.tool_indexing_in_progress = True
         async_dispatcher_send(self.hass, SIGNAL_TOOL_INDEX_UPDATED, "indexing", 0)
+        await _async_load_index_hashes(runtime_data)
 
         index_tasks: list[Any] = []
         new_hashes: dict[str, str] = {}
