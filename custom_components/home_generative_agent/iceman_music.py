@@ -20,6 +20,7 @@ from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import yaml as yaml_util
 
 from .const import DOMAIN
+from .hga_new.devices import replace_in
 
 SERVICE_MA_API = "ma_api"
 LOGGER = logging.getLogger(__name__)
@@ -69,7 +70,7 @@ def _merge(
 ) -> tuple[bool, bool]:
     """Blocking: write changed scripts/automations. Returns (scripts, autos)."""
     text = source.read_text(encoding="utf-8").replace("__MA_ENTRY__", ma_id)
-    text = text.replace("__NOTIFY__", notify)
+    text = replace_in(text.replace("__NOTIFY__", notify))
     data = yaml_util.parse_yaml(text)
 
     spath = Path(hass.config.path("scripts.yaml"))

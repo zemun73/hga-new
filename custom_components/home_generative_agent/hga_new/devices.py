@@ -56,3 +56,14 @@ _OVERRIDES = load_overrides()
 def dev(entity_id: str) -> str:
     """Return the entity to use where the code names ``entity_id``."""
     return _OVERRIDES.get(entity_id, entity_id)
+
+
+def replace_in(text: str) -> str:
+    """Apply the replacements to whole entity ids inside a longer text."""
+    if not _OVERRIDES:
+        return text
+    ids = "|".join(map(re.escape, _OVERRIDES))
+    # One pass, so that two lines which swap a pair of ids do what they say.
+    return re.sub(
+        rf"(?<![a-z0-9_])(?:{ids})(?![a-z0-9_])", lambda m: _OVERRIDES[m[0]], text
+    )

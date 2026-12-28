@@ -5,8 +5,12 @@ from __future__ import annotations
 import ast
 import re
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from custom_components.home_generative_agent.hga_new import devices
+
+if TYPE_CHECKING:
+    import pytest
 
 PACKAGE = Path(devices.__file__).parent
 ENTITY = re.compile(
@@ -46,6 +50,17 @@ def test_missing_or_broken_file_changes_nothing(tmp_path: Path) -> None:
     broken.write_text("[]", encoding="utf-8")
     assert devices.load_overrides(broken) == {}
     assert devices.dev("light.anything") == "light.anything"
+
+
+def test_replacements_apply_inside_yaml(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Whole ids are replaced once; a longer id that starts alike is not."""
+    monkeypatch.setattr(
+        devices, "_OVERRIDES", {"light.a": "light.b", "light.b": "light.a"}
+    )
+    text = "entity_id: light.a, light.b, light.a_2 {{ states.light.a.state }}"
+    assert devices.replace_in(text) == (
+        "entity_id: light.b, light.a, light.a_2 {{ states.light.b.state }}"
+    )
 
 
 def test_no_entity_id_bypasses_dev() -> None:

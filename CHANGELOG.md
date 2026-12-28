@@ -11,7 +11,7 @@ their own. See [RELEASING.md](RELEASING.md).
 
 - Entity ids used by HGA NEW can be replaced without editing code: list them in
   `<config>/hga_devices.json` as `{"old.id": "new.id"}` and restart. Without the
-  file nothing changes.
+  file nothing changes. `install_packs` applies the same replacements.
 - Internal: the service handlers and migrations moved out of `__init__.py` and
   `hga_new/runtime.py` into their own modules. No behaviour change.
 

@@ -416,4 +416,5 @@ another entity, create `hga_devices.json` next to `configuration.yaml`:
 
 Both ids must be in the same domain. Restart Home Assistant to apply it; a bad
 line is skipped with a warning in the log. The file is not touched by updates.
-The shipped automations (`install_packs`) are not affected by it.
+The scripts and automations written by `install_packs` follow it too: run that
+service again after changing the file.
