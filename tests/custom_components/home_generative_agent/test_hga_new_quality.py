@@ -5,7 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 from custom_components.home_generative_agent.hga_new import quality
-from custom_components.home_generative_agent.hga_new import runtime as rtm
+from custom_components.home_generative_agent.hga_new import upkeep as rtm
 from custom_components.home_generative_agent.hga_new.gateway.audit import AuditLog
 from custom_components.home_generative_agent.hga_new.memory import MemoryStore
 from custom_components.home_generative_agent.hga_new.planning import (

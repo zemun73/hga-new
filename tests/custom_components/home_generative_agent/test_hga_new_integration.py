@@ -724,6 +724,7 @@ async def test_brain_service_routes_and_lists_agents(
     assert [a["name"] for a in got["agents"]] == [
         "smalltalk",
         "night-rule",
+        "why",
         "night",
         "warmth",
         "moods",

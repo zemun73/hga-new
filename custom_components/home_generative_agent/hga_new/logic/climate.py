@@ -656,6 +656,8 @@ class ClimateShadow:
         if key == self._remembered:
             return
         self._remembered = key
+        if detail.get("competing"):
+            return  # another engine leads the climate: only shown in the status
         self._audit.record(
             "logic_climate", agent=AGENT.agent_id, **d.as_dict(), **detail
         )

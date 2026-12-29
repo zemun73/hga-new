@@ -81,3 +81,14 @@ def test_agreement_needs_enough_actions() -> None:
     assert agreement(rows, 5) is None
     got = agreement(rows, 20)
     assert got == {"actions": 20, "corrected_by_user": 2, "share": 0.9}
+
+
+def test_a_player_between_songs_or_an_automation_is_not_the_user() -> None:
+    fb, audit, _, clock = make()
+    audit.record("verified", agent="music", tool="x.play", entities=["media_player.s"])
+    act(audit)
+    clock.t += 60
+    assert not fb.on_state("media_player.s", "playing", "idle")
+    assert not fb.on_state("light.lampa1", "off", "on", automated=True)
+    assert fb.on_state("media_player.s", "playing", "paused")
+    assert fb.on_state("light.lampa1", "off", "on")

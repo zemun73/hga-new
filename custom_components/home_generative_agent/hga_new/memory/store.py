@@ -55,6 +55,9 @@ KINDS = ("episodic", "semantic", "preference", "procedural")
 MIN_CONFIDENCE = 0.2
 _WORD = re.compile(r"\w+", re.UNICODE)
 
+MAX_ALIKE = 20  # "I did this to that" records kept per tool and device
+_COUNTED_BY_ENGINES = 1000  # no person used one memory this often
+
 NEAR_MIN = 0.5  # similarity needed to recall a memory with no shared word
 
 
@@ -127,6 +130,8 @@ class MemoryStore:
                 self._quarantine(raw)
                 continue
             if item.kind in KINDS:
+                if item.uses > _COUNTED_BY_ENGINES:
+                    item.uses = 0
                 self._items[item.id] = item
             else:
                 self._quarantine(raw)
@@ -555,7 +560,7 @@ class MemoryStore:
     # -- upkeep ----------------------------------------------------------------
 
     def decay(self) -> int:
-        """Drop unused episodic memories past their age; return how many."""
+        """Drop unused old episodic memories and repeated routine; return how many."""
         cutoff = utcnow() - timedelta(days=self.episodic_days)
         stale = [
             i.id
@@ -565,6 +570,8 @@ class MemoryStore:
             and (created := _parse(i.created)) is not None
             and created < cutoff
         ]
+        gone = set(stale)
+        stale += [i for i in self._repeated() if i not in gone]
         for mid in stale:
             self._retire(self._items[mid], "decay")
             del self._items[mid]
@@ -573,6 +580,19 @@ class MemoryStore:
         else:
             self._schedule_drain()  # retry an earlier failed write
         return len(stale)
+
+    def _repeated(self) -> list[str]:
+        """Return the ids of routine records beyond the newest few alike."""
+        alike: dict[tuple[str, ...], list[MemoryItem]] = {}
+        for item in self._items.values():
+            if item.kind == "episodic" and _is_routine(item):
+                key = tuple(t for t in item.tags if not t.startswith("outcome:"))
+                alike.setdefault(key, []).append(item)
+        return [
+            item.id
+            for items in alike.values()
+            for item in sorted(items, key=lambda i: i.created)[:-MAX_ALIKE]
+        ]
 
     def _trim(self, *, keep: str | None = None) -> None:
         """

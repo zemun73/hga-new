@@ -44,10 +44,17 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
 from ..devices import dev  # noqa: TID252
+from ..home import anybody_home  # noqa: TID252
 from ..nano.act import capabilities  # noqa: TID252
 from ..nano.guard import OutcomeGuard  # noqa: TID252
 from ..nano.lead import LIGHT_SWITCH, LeadLog, answer, leads  # noqa: TID252
-from ..nano.shadow import judge, level, lux_word, rule_command, time_word  # noqa: TID252
+from ..nano.shadow import (  # noqa: TID252
+    judge,
+    level,
+    lux_word,
+    rule_command,
+    time_word,
+)
 from ..types import (  # noqa: TID252
     AgentIdentity,
     ExecutionOutcome,
@@ -55,7 +62,6 @@ from ..types import (  # noqa: TID252
     ToolCall,
     new_task_id,
 )
-from ..home import anybody_home  # noqa: TID252
 
 if TYPE_CHECKING:
     from collections.abc import Callable

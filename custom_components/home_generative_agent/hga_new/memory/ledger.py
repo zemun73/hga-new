@@ -143,7 +143,7 @@ class ExecutionLedger:
         evidence has faded away (too few episodes left), the fact is forgotten.
         """
         groups: dict[tuple[str, str], list[tuple[str, str]]] = defaultdict(list)
-        for m in self._m.recall("", tags=["execution"], limit=1000):
+        for m in self._m.recall_quiet("", tags=["execution"], limit=1000):
             if m.kind != "episodic":
                 continue
             d: dict[str, Any] = m.data
@@ -197,7 +197,7 @@ class ExecutionLedger:
                 key=key,
             )
             written += 1
-        for old in self._m.recall(
+        for old in self._m.recall_quiet(
             "", kind="procedural", tags=["learned", "execution"], limit=1000
         ):
             if not any(t.startswith("key:learned-") for t in old.tags):

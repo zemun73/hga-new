@@ -134,3 +134,25 @@ def test_recall_quiet_does_not_count_as_use() -> None:
     assert (item.uses, item.last_used, dict(store.stats)) == before
     store.recall("lampa", limit=5)
     assert item.uses == before[0] + 1
+
+
+def test_repeated_routine_records_are_tidied() -> None:
+    mem = MemoryStore(None)
+    for n in range(30):
+        mem.remember(
+            "episodic",
+            f"lights: light.turn_on light.a -> verified {n}",
+            source="test",
+            tags=["execution", "tool:light.turn_on", "entity:light.a"],
+        )
+    mem.remember("episodic", "nešto važno", source="test", tags=["feedback"])
+    mem.remember(
+        "episodic",
+        "climate: off -> verified",
+        source="test",
+        tags=["execution", "tool:climate.set_hvac_mode", "entity:climate.a"],
+    )
+    assert mem.decay() == 10
+    assert len(mem.export()) == 22
+    assert any(i["text"].endswith("verified 29") for i in mem.export())
+    assert not any(i["text"].endswith("verified 0") for i in mem.export())

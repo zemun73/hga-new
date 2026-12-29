@@ -508,6 +508,8 @@ class LogicEngine:
         self._recorded[d.rule_id] = (key, d.ts)
         if d.outcome is Outcome.NO_ACTION and prev is None:
             return  # first "nothing to do" is not news
+        if d.outcome is Outcome.NO_ACTION and d.rule_id.startswith("watch-"):
+            return  # these only watch a sensor: shown in the status, never news
         self.metrics["decisions_recorded"] += 1
         self._audit.record("logic_decision", agent=AGENT.agent_id, **d.as_dict())
         if self.memory is not None and d.outcome in _NOTABLE:

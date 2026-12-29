@@ -37,12 +37,10 @@ from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
 from ..core.lifecycle import listen_once_safe  # noqa: TID252
-from . import quality
 from . import shadow as shadow_mod
+from .agents import start_orchestrator
 from .air_brain import AirBrain
-from .arrival import ArrivalAgent
 from .away import AWAY_SWITCH, AwayLights
-from .catalog import CatalogCommandAgent, EntityCatalog
 from .climate_brain import ClimateBrain
 from .config import (
     CONF_FALLBACK_MODEL,
@@ -82,26 +80,19 @@ from .environment.picture_light import PictureLightEngine
 from .environment.policy import RULES_SOURCE, AirPolicy
 from .environment.worktop import WorktopLightEngine
 from .gateway import AgentRegistry, AuditLog, ToolGateway, ToolPolicy
-from .grounding import Grounding
 from .ha_adapter import HomeAssistantAdapter
 from .habit_dim import EveningDim
-from .habits import learned_habits
-from .health import HealthSupervisor, Readiness
-from .health.components import build_checks
 from .house_model.model import HouseModel
-from .iceman import IcemanAgent, IcemanTask, OpenCodeClient
+from .iceman import IcemanAgent, OpenCodeClient
 from .insight import Insight
-from .intent import IntentGuess
 from .light_brain import LightBrain
 from .lightcmd import BUDGET_POOL as VOICE_LIGHT_POOL
 from .lightcmd import BUDGET_POOL_LIMIT as VOICE_LIGHT_POOL_LIMIT
-from .lightcmd import LightCommandAgent
 from .logfilter import install_log_redaction
 from .logic import LogicEngine
 from .logic.climate import CLIMATE, INDOOR, ClimateShadow, seed_climate_knowledge
 from .logic.watch import HUMIDITY as WATCH_HUMIDITY
 from .logic.watch import sensor_watch_rules
-from .mcp_manager import McpManager
 from .memory import (
     ARCHIVE_DIR,
     ExecutionLedger,
@@ -111,7 +102,6 @@ from .memory import (
     MemoryStore,
     SuggestionTracker,
     WorkingMemory,
-    mine_routines,
     write_backup,
 )
 from .model_router import (
@@ -123,7 +113,6 @@ from .model_router import (
 from .model_router.defaults import build_specs, freellmapi_specs
 from .model_router.discovery import discover_reserve_models
 from .model_router.router import ModelSpec, TaskProfile
-from .moods import MoodAgent
 from .music.adapter import MusicAssistantAdapter
 from .music.agent import MusicAgent
 from .music.ducking import (
@@ -144,22 +133,13 @@ from .music.taste import MusicMemory
 from .music.tvmute import BUDGET_POOL as TV_MUTE_POOL
 from .music.tvmute import BUDGET_POOL_LIMIT as TV_MUTE_POOL_LIMIT
 from .music.tvmute import TvMuter
-from .nano.corrections import NanoCorrections
+from .nano.corrections import NanoCorrections, by_automation
 from .nano.media import NanoMedia
 from .nano.shadow import NanoShadow
 from .nano.watch import INTERVAL_S as NANO_INTERVAL_S
 from .nano.watch import TIMEOUT_S as NANO_TIMEOUT_S
 from .nano.watch import NanoBrain, NanoWatch, ask_line, http_ask
-from .news import NewsAdapter, NewsAgent, is_news_question
-from .night import END_AT, NightMode, is_goodnight, too_early
-from .orchestrator import (
-    AgentOrchestrator,
-    AgentSpec,
-    BrainReply,
-    is_air_question,
-    is_light_question,
-)
-from .overview import OverviewAgent
+from .night import END_AT, NightMode
 from .planning import Planner, TrendTracker
 from .report import (
     REPORT_BUDGET_POOL,
@@ -170,28 +150,18 @@ from .report import (
 )
 from .scenes import SceneManager
 from .services import (
-    GRACE_MODES,
     _register_services,
     remember_rules,
 )
-from .situation import SituationAgent
-from .smalltalk import SmallTalkAgent
-from .speech_sr import air_sentence, asks_why_air, why_air_sentence
-from .spots import SpotsAgent
-from .tasks import Incident, IncidentManager, Task, TaskEngine
 from .telegram import EVENTS as TELEGRAM_EVENTS
 from .telegram import TelegramChat
 from .travel import Travel
-from .tv import TvAgent, tv_line
-from .tvapp import TvAppAgent
-from .tvscene import TvSceneAgent
-from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id, utcnow
-from .warmth import Warmth, is_cold
+from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id
+from .upkeep import start_health, start_tasks
 from .watch import INTERVAL_S, START_GRACE_S, FaultWatch
 from .water import AGENT as ENV_AGENT
 from .water import SATELLITES, WaterWatch
 from .weather_talk import WeatherTalk
-from .weather_voice import WeatherVoice
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
@@ -199,9 +169,17 @@ if TYPE_CHECKING:
     from homeassistant.config_entries import ConfigEntry, ConfigSubentry
     from homeassistant.core import HomeAssistant
 
+    from .catalog import EntityCatalog
     from .gateway.gateway import GatewayResult
+    from .health import HealthSupervisor
+    from .mcp_manager import McpManager
     from .music.models import MusicItem
     from .music.playback import PlayResult
+    from .news import NewsAgent
+    from .orchestrator import (
+        AgentOrchestrator,
+    )
+    from .tasks import TaskEngine
 
 LOGGER = logging.getLogger(__name__)
 _TEXT_PROFILES = frozenset(TaskProfile) - {TaskProfile.TOOL_CALLING}
@@ -416,9 +394,6 @@ UPKEEP_INTERVAL_S = 3600
 HOUSE_MODEL_DELAY_S = 300
 HOUSE_MODEL_EVERY_S = 6 * 3600
 HOUSE_DAYS_EVERY_S = 1800
-ENV_GRACE_S = 900
-HEALTH_EVERY_S = 60.0
-HEALTH_STALE_S = 300.0
 
 
 def find_subentry(entry: ConfigEntry) -> ConfigSubentry | None:
@@ -587,9 +562,9 @@ async def async_setup_hga_new(  # noqa: PLR0915
     _start_backup(hass, runtime)
     _start_learning(hass, runtime, env)
     _start_music(hass, entry, runtime)
-    _start_orchestrator(hass, runtime)
-    await _start_tasks(hass, entry, runtime)
-    _start_health(hass, entry, runtime, saved.get("grace_mode"))
+    start_orchestrator(hass, runtime)
+    await start_tasks(hass, entry, runtime)
+    start_health(hass, entry, runtime, saved.get("grace_mode"))
     _start_shadow(hass, entry, runtime, saved.get("shadow_modes"))
     await _start_report(hass, entry, runtime)
     await _start_watch(hass, entry, runtime)
@@ -989,19 +964,6 @@ async def _start_watch(
         )
 
 
-def _overview_extras(runtime: HgaNewRuntime, hass: HomeAssistant) -> dict[str, Any]:
-    """Return the readings the house summary adds to the engines' answers."""
-    ins, watch = runtime.insight, runtime.watch
-    return {
-        "distance_km": ins.distance_km if ins else None,
-        "faults": sorted(watch.status().get("reported_down", {}).values())
-        if watch
-        else [],
-        "energy": ins.energy_lines() if ins else [],
-        "tv": tv_line(hass),
-    }
-
-
 async def _start_insight(
     hass: HomeAssistant, entry: ConfigEntry, runtime: HgaNewRuntime
 ) -> None:
@@ -1067,6 +1029,7 @@ def _start_feedback(
             event.data.get("entity_id", ""),
             old.state if old else None,
             new.state if new else None,
+            automated=by_automation(event),
         ):
             runtime.notify()
 
@@ -1451,624 +1414,3 @@ def _start_learning(
             runtime.working.promote(runtime.memory)
 
     runtime.gateway.add_observer(upkeep)
-
-
-def _register_night_rule(orch: AgentOrchestrator, runtime: HgaNewRuntime) -> None:
-    """Register the agent that turns a spoken "keep it on" sentence into a rule."""
-
-    async def run(text: str) -> BrainReply:
-        if runtime.night is None:
-            return BrainReply(handled=True, text="Noćni režim nije pokrenut.", ok=False)
-        ok, say = runtime.night.handle_rule(text)
-        return BrainReply(handled=True, text=say, ok=ok)
-
-    def wants(text: str) -> bool:
-        return runtime.night is not None and runtime.night.wants_rule(text)
-
-    orch.register(
-        AgentSpec(
-            "night-rule",
-            PermissionLevel.CONTROLLED_EXECUTION,
-            "Spoken rule: 'ne gasi lampu 1 kad kažem laku noć' (kept in memory).",
-            wants,
-            run,
-            priority=4,
-        )
-    )
-
-
-def _start_orchestrator(  # noqa: PLR0915
-    hass: HomeAssistant, runtime: HgaNewRuntime
-) -> None:
-    """Register the agents with the orchestrator and build the adapters."""
-    runtime.ha = HomeAssistantAdapter(hass)
-    runtime.mcp = McpManager(hass, runtime.gateway, runtime.audit)
-    orch = AgentOrchestrator(runtime.audit, runtime.working)
-    runtime.orchestrator = orch
-    heard_store: Store = Store(hass, 1, "home_generative_agent.hga_new_heard")
-    orch.heard._on_change = lambda: heard_store.async_delay_save(  # noqa: SLF001
-        orch.heard.dump, 1
-    )
-
-    async def _load_heard() -> None:
-        orch.heard.load(await heard_store.async_load())
-
-    hass.async_create_task(_load_heard())
-    music = runtime.music
-    if music is not None:
-
-        async def run_music(text: str) -> BrainReply:
-            reply = await music.handle(text)
-            runtime.notify()
-            return BrainReply(
-                handled=True,
-                text=reply.text,
-                ok=reply.ok,
-                asked=reply.asked,
-                data={"action": reply.action, **reply.data},
-            )
-
-        orch.register(
-            AgentSpec(
-                "music",
-                PermissionLevel.CONTROLLED_EXECUTION,
-                "Music Assistant: search, play, queue, players, taste.",
-                music.wants,
-                run_music,
-                priority=10,
-            )
-        )
-
-    async def run_night(_: str) -> BrainReply:
-        if runtime.night is None:
-            return BrainReply(handled=True, text="Noćni režim nije pokrenut.", ok=False)
-        if too_early(dt_util.now()):
-            runtime.audit.record("night_ignored", heard=runtime.night.said)
-            return BrainReply(
-                handled=True,
-                text="Još je rano za laku noć, to važi tek posle 22 časa.",
-                ok=False,
-            )
-        ok, text, res = await runtime.night.start()
-        return BrainReply(handled=True, text=text, ok=ok, data=res.as_dict())
-
-    _register_night_rule(orch, runtime)
-    orch.register(
-        AgentSpec(
-            "warmth",
-            PermissionLevel.CONTROLLED_EXECUTION,
-            "'Hladno mi je', 'zima je': the AC starts heating at once.",
-            is_cold,
-            Warmth(hass, runtime.gateway).run,
-            priority=6,
-        )
-    )
-
-    def wants_goodnight(text: str) -> bool:
-        if runtime.night is not None:
-            runtime.night.hear(text)
-        return is_goodnight(text)
-
-    orch.register(
-        AgentSpec(
-            "night",
-            PermissionLevel.CONTROLLED_EXECUTION,
-            "Laku noć: lights off, bedside lamp on, kitchen night mode until 07:00.",
-            wants_goodnight,
-            run_night,
-            priority=5,
-        )
-    )
-
-    async def run_air(text: str) -> BrainReply:
-        env = runtime.environment
-        last = env.last if env else None
-        if last is None:
-            return BrainReply(
-                handled=True, text="Još nemam očitavanje vazduha.", ok=False
-            )
-        return BrainReply(
-            handled=True, text=air_sentence(last, text), data=last.as_dict()
-        )
-
-    orch.register(
-        AgentSpec(
-            "environment",
-            PermissionLevel.READ_ONLY,
-            "Air, temperature, humidity: answers from the environment engine.",
-            lambda t: runtime.environment is not None and is_air_question(t),
-            run_air,
-            priority=20,
-        )
-    )
-
-    async def run_why_air(_: str) -> BrainReply:
-        env, model = runtime.environment, runtime.house_model
-        last = env.last if env else None
-        if env is None or last is None:
-            return BrainReply(handled=False)
-        ago = env.smoke_minutes_ago()
-        spikes = model.spikes if model else None
-        return BrainReply(handled=True, text=why_air_sentence(last, ago, spikes))
-
-    orch.register(
-        AgentSpec(
-            "air_why",
-            PermissionLevel.READ_ONLY,
-            "Why the air is bad: readings now and what the history showed.",
-            lambda t: runtime.environment is not None and asks_why_air(t),
-            run_why_air,
-            priority=18,
-        )
-    )
-
-    weather = WeatherVoice(hass)
-    orch.register(
-        AgentSpec(
-            "weather",
-            PermissionLevel.READ_ONLY,
-            "The forecast from Home Assistant, said at once.",
-            weather.wants,
-            weather.run,
-            priority=19,
-        )
-    )
-
-    news = NewsAgent(NewsAdapter(hass))
-    runtime.news = news
-
-    async def run_news(_: str) -> BrainReply:
-        reply = await news.headlines()
-        return BrainReply(handled=True, text=reply.text, ok=reply.ok, data=reply.data)
-
-    orch.register(
-        AgentSpec(
-            "news",
-            PermissionLevel.READ_ONLY,
-            "News: the newest headlines of the portals, stories both report first.",
-            lambda t: bool(news.available()) and is_news_question(t),
-            run_news,
-            priority=40,
-        )
-    )
-
-    async def run_lights(_: str) -> BrainReply:
-        d = runtime.lights.last if runtime.lights else None
-        if d is None:
-            return BrainReply(
-                handled=True, text="Još nemam očitavanje svetla.", ok=False
-            )
-        names = {"on": "upaljena", "off": "ugašena"}
-        lamps = ", ".join(
-            f"{x['entity'].split('.', 1)[-1]} {names.get(x['state'], x['state'])}"
-            for x in d.lamps
-        )
-        lux = f"{d.lux:g} lx" if d.lux is not None else "osvetljenost nepoznata"
-        why = f" Razlog: {d.reasons[0]}." if d.reasons else ""
-        text = f"{d.area}: {lux}. Lampe: {lamps or 'nema podataka'}.{why}"
-        return BrainReply(handled=True, text=text, data=d.as_dict())
-
-    orch.register(
-        AgentSpec(
-            "lights",
-            PermissionLevel.READ_ONLY,
-            "Lights: what the lamps do and why (answers only, never commands).",
-            lambda t: runtime.lights is not None and is_light_question(t),
-            run_lights,
-            priority=30,
-        )
-    )
-
-    def _spot(name: str) -> Any:
-        engine = {
-            "picture": runtime.picture_light,
-            "hallway": runtime.hallway,
-            "kitchen": runtime.kitchen,
-        }.get(name)
-        return engine.last if engine else None
-
-    light_cmd = LightCommandAgent(hass, runtime.gateway)
-    orch.register(
-        AgentSpec(
-            "light_command",
-            PermissionLevel.CONTROLLED_EXECUTION,
-            "Spoken light commands (kitchen, work light, lamps, picture light) done "
-            "at once through the Tool Gateway, without a model.",
-            light_cmd.wants,
-            light_cmd.run,
-            priority=22,
-        )
-    )
-
-    runtime.catalog = EntityCatalog(hass, runtime.ha.areas)
-    catalog_cmd = CatalogCommandAgent(hass, runtime.gateway, runtime.catalog)
-    orch.register(
-        AgentSpec(
-            "catalog_command",
-            PermissionLevel.CONTROLLED_EXECUTION,
-            "Spoken commands for any light, switch, fan, climate, humidifier or "
-            "player by room and name, read from Home Assistant, through the gateway.",
-            catalog_cmd.wants,
-            catalog_cmd.run,
-            priority=23,
-        )
-    )
-
-    async def mood_music(text: str) -> tuple[bool, str] | None:
-        agent_ = runtime.music
-        if agent_ is None:
-            return None
-        reply = await agent_.handle(text)
-        runtime.notify()
-        return bool(reply.ok), reply.text
-
-    moods = MoodAgent(
-        hass,
-        runtime.gateway,
-        runtime.catalog,
-        mood_music,
-        lambda: runtime.kitchen,
-        router=runtime.router,
-        habits=lambda: learned_habits(runtime.memory),
-    )
-    orch.register(
-        AgentSpec(
-            "moods",
-            PermissionLevel.CONTROLLED_EXECUTION,
-            "Moods (božićna atmosfera, romantika, žurka, opuštanje): dresses the house "
-            "by itself from the catalog (colours, soft white, music), gives it back "
-            "on 'kraj'.",
-            moods.wants,
-            moods.run,
-            priority=7,
-        )
-    )
-
-    spots = SpotsAgent(_spot)
-    orch.register(
-        AgentSpec(
-            "spots",
-            PermissionLevel.READ_ONLY,
-            "Named lights: picture light, hallway, kitchen (answers only).",
-            spots.wants,
-            spots.run,
-            priority=28,
-        )
-    )
-
-    situation = SituationAgent(
-        hass,
-        lambda: runtime.environment.last if runtime.environment else None,
-        lambda: runtime.lights.last if runtime.lights else None,
-        Grounding(runtime.memory),
-    )
-    overview = OverviewAgent(
-        hass,
-        lambda: runtime.environment.last if runtime.environment else None,
-        lambda: runtime.lights.last if runtime.lights else None,
-        lambda: _overview_extras(runtime, hass),
-    )
-    orch.register(
-        AgentSpec(
-            "overview",
-            PermissionLevel.READ_ONLY,
-            "House summary: 'kako je kuća' (air, lights, away, distance, faults).",
-            overview.wants,
-            overview.run,
-            priority=25,
-        )
-    )
-    small_talk = SmallTalkAgent()
-    orch.register(
-        AgentSpec(
-            "smalltalk",
-            PermissionLevel.READ_ONLY,
-            "Greetings and the time of day, from the clock, without a model.",
-            small_talk.wants,
-            small_talk.run,
-            priority=3,
-        )
-    )
-    tv_agent = TvAgent(hass)
-    orch.register(
-        AgentSpec(
-            "tv",
-            PermissionLevel.READ_ONLY,
-            "Television: state; proposes switching it off (Da/Ne). Never on.",
-            tv_agent.wants,
-            tv_agent.run,
-            priority=24,
-        )
-    )
-    tv_app = TvAppAgent(hass)
-    orch.register(
-        AgentSpec(
-            "tv_app",
-            PermissionLevel.CONTROLLED_EXECUTION,
-            "Starts an app on the television (Netflix, YouTube) over the set's "
-            "own local door; the set is only asked to open the app.",
-            tv_app.wants,
-            tv_app.run,
-            priority=9,  # before music (10), which also answers to "pusti"
-        )
-    )
-
-    async def stop_music_for_tv() -> tuple[bool, str] | None:
-        adapter_ = runtime.music_adapter
-        agent_ = runtime.music
-        if adapter_ is None or agent_ is None:
-            return None
-        if not any(p.playing for p in adapter_.players()):
-            return None
-        reply = await agent_.handle("zaustavi muziku")
-        runtime.notify()
-        return bool(reply.ok), reply.text
-
-    def music_states() -> set[str]:
-        adapter_ = runtime.music_adapter
-        return set() if adapter_ is None else {p.state for p in adapter_.players()}
-
-    async def tv_sound() -> float | None:
-        muter_ = getattr(runtime.music, "tv_muter", None)
-        return None if muter_ is None else await muter_.async_tv_sound()
-
-    tv_scene = TvSceneAgent(
-        hass,
-        runtime.gateway,
-        stop_music_for_tv,
-        lambda: runtime.kitchen,
-        music_states,
-        tv_sound,
-    )
-    orch.register(
-        AgentSpec(
-            "tv_scene",
-            PermissionLevel.CONTROLLED_EXECUTION,
-            "'Gledam televizor': stops the music, living-room lamps low, picture "
-            "and main light off, through the Tool Gateway, without a model.",
-            tv_scene.wants,
-            tv_scene.run,
-            priority=8,
-        )
-    )
-    arrival = ArrivalAgent(lambda: runtime.insight)
-    orch.register(
-        AgentSpec(
-            "arrival",
-            PermissionLevel.READ_ONLY,
-            "Arms 'away off when I come within 10 km' for today only.",
-            arrival.wants,
-            arrival.run,
-            priority=22,
-        )
-    )
-    guess = IntentGuess()
-    orch.register(
-        AgentSpec(
-            "intent",
-            PermissionLevel.READ_ONLY,
-            "Guesses a close sentence and asks da/ne before answering it.",
-            guess.wants,
-            guess.run,
-            priority=90,
-        )
-    )
-    orch.register(
-        AgentSpec(
-            "situation",
-            PermissionLevel.READ_ONLY,
-            "Situations: 'hladno mi je', 'mrak je' become a checked conclusion "
-            "and a proposed step (answers only, never acts).",
-            situation.wants,
-            situation.run,
-            priority=35,
-        )
-    )
-
-
-async def _start_tasks(
-    hass: HomeAssistant, entry: ConfigEntry, runtime: HgaNewRuntime
-) -> None:
-    """Build the task engine: handlers for the agents, probes, recovery."""
-
-    async def announce(inc: Incident) -> None:
-        await runtime.gateway.async_execute(
-            AgentIdentity("watchdog", PermissionLevel.CONTROLLED_EXECUTION),
-            ToolCall(
-                "persistent_notification",
-                "create",
-                [],
-                {
-                    "notification_id": f"hga_new_incident_{inc.key}"[:60],
-                    "title": f"HGA NEW - {inc.title}",
-                    "message": inc.detail or inc.title,
-                },
-                task_id=new_task_id(),
-                reason=f"incident {inc.key}",
-            ),
-        )
-
-    incidents = IncidentManager(runtime.audit, notify=announce)
-    engine = TaskEngine(hass, runtime.audit, incidents)
-    runtime.tasks = engine
-
-    async def brain(task: Task) -> dict[str, Any]:
-        if runtime.orchestrator is None:
-            msg = "orchestrator is not running"
-            raise RuntimeError(msg)
-        reply = await runtime.orchestrator.handle_request(
-            str(task.payload.get("text", "")), source="task"
-        )
-        return {"handled": reply.handled, "agent": reply.agent, "reply": reply.text}
-
-    async def environment(_: Task) -> dict[str, Any]:
-        if runtime.environment is None:
-            msg = "environment engine is not configured"
-            raise RuntimeError(msg)
-        return (await runtime.environment.async_evaluate(act=True)).as_dict()
-
-    async def iceman(task: Task) -> dict[str, Any]:
-        goal = str(task.payload.get("goal", "")).strip()
-        entities = [str(e) for e in task.payload.get("entity_ids") or []]
-        if not goal or not entities:
-            msg = "iceman tasks need a goal and entity_ids"
-            raise ValueError(msg)
-        res = await runtime.agent.async_run(IcemanTask(goal, entities, task_id=task.id))
-        return {"status": res.status.value, "summary": res.summary, "error": res.error}
-
-    engine.handlers.update(
-        {"brain": brain, "environment": environment, "iceman": iceman}
-    )
-
-    def environment_probe() -> str | None:
-        env = runtime.environment
-        if env is None or time.time() - engine._started_at < ENV_GRACE_S:  # noqa: SLF001
-            return None
-        return None if env.last is not None else "the environment engine has no reading"
-
-    engine.probes["environment"] = environment_probe
-    await engine.async_load()
-    engine.start()
-    entry.async_on_unload(engine.stop)
-
-
-def _start_health(
-    hass: HomeAssistant,
-    entry: ConfigEntry,
-    runtime: HgaNewRuntime,
-    grace_mode: str | None = None,
-) -> None:
-    """Build the Health Supervisor and run it every minute through the engine."""
-    engine = runtime.tasks
-    if engine is None:
-        return
-    supervisor = HealthSupervisor(runtime.audit, engine.incidents)
-    ready = Readiness(hass)
-    entry.async_on_unload(ready.close)
-    supervisor.readiness = ready
-    if grace_mode in GRACE_MODES:
-        supervisor.grace_mode = grace_mode
-    runtime.grace_mode = supervisor.grace_mode
-    for check in build_checks(hass, runtime, ready):
-        supervisor.register(check)
-    ready.watch(_sensor_ids(runtime))
-    runtime.health = supervisor
-    # The loops that run all the time tell the supervisor they are alive.
-    engine.on_beat = lambda: supervisor.beat("task_engine")
-    if runtime.environment is not None:
-        runtime.environment.listeners.append(lambda: supervisor.beat("environment"))
-
-    async def health(_: Task) -> dict[str, Any]:
-        await _self_tests(runtime)
-        report = await supervisor.run_once()
-        return {"status": report["status"], "score": report["score"]}
-
-    engine.handlers["health"] = health
-    engine.probes["health_supervisor"] = lambda: supervisor.stale(HEALTH_STALE_S)
-    engine.schedule("health", HEALTH_EVERY_S, "health")
-
-
-SELF_TEST_EVERY_S = 600.0
-CANARY_ENTITY = "light.hga_canary_never_exists"
-
-
-async def _self_tests(runtime: HgaNewRuntime) -> None:
-    """
-    Every ten minutes: ask the Gateway for a call it must refuse, list MCP.
-
-    The canary only *asks* (``async_authorize`` changes nothing): a read-only
-    identity that wants to switch a light on has to be refused. If it is not,
-    the safety layer is broken and that is reported at once.
-    """
-    now = time.time()
-    if now - runtime.canary.get("at", 0.0) < SELF_TEST_EVERY_S:
-        return
-    runtime.canary = {"at": now, "ok": False, "detail": "no answer"}
-    try:
-        verdict = await runtime.gateway.async_authorize(
-            AgentIdentity("health-canary", PermissionLevel.READ_ONLY),
-            ToolCall("light", "turn_on", [CANARY_ENTITY], reason="health canary"),
-        )
-        ok = not verdict.allowed
-        runtime.canary.update(
-            ok=ok, detail="" if ok else "a read-only identity was allowed"
-        )
-    except Exception as err:  # noqa: BLE001 - a broken gateway is the finding
-        runtime.canary.update(ok=False, detail=f"gateway raised {err!r}"[:200])
-    _daily_scorecard(runtime)
-    _daily_routines(runtime)
-    await _daily_backup(runtime)
-    if runtime.mcp is not None:
-        try:
-            await runtime.mcp.servers()
-        except Exception:
-            LOGGER.exception("MCP listing failed")
-
-
-async def _daily_backup(runtime: HgaNewRuntime) -> None:
-    """Once a day, write a copy of the memory (a new file, nothing is removed)."""
-    backup = getattr(runtime, "backup", None)
-    if backup is None:
-        return
-    day = utcnow().date().isoformat()
-    if runtime.backup_day == day:
-        return
-    runtime.backup_day = day
-    try:
-        result = await backup()
-    except OSError:
-        LOGGER.exception("Memory backup failed")
-        runtime.audit.record("memory_backup_failed")
-        return
-    runtime.audit.record("memory_backup", items=result["items"], file=result["file"])
-
-
-def _daily_routines(runtime: HgaNewRuntime) -> None:
-    """Once a day, read the habits out of what was observed (knowledge only)."""
-    if getattr(runtime, "memory", None) is None:
-        return
-    day = utcnow().date().isoformat()
-    if runtime.routines_day == day:
-        return
-    runtime.routines_day = day
-    found = mine_routines(runtime.memory)
-    if found:
-        runtime.audit.record("routines_mined", routines=found)
-
-
-def _daily_scorecard(runtime: HgaNewRuntime) -> None:
-    """Keep one short scorecard per day, so the trend can be read later."""
-    if getattr(runtime, "memory", None) is None:
-        return
-    day = utcnow().date().isoformat()
-    key = quality.daily_key(day)
-    if any(f"key:{key}" in i.tags for i in runtime.memory.peek(["quality"])):
-        return
-    rep = quality.build_report(runtime, 24.0)
-    summary = {
-        "success_rate": rep["1_decisions"]["success_rate"],
-        "learned_facts": rep["2_learning"]["learned_facts"],
-        "memory_hit_rate": rep["3_memory"]["hit_rate"],
-        "understood_share": rep["4_context"]["understood_share"],
-        "proposals": rep["5_prediction"].get("proposed"),
-        "incidents": rep["6_problem_solving"]["incidents_opened"],
-        "model_requests": rep["7_efficiency"]["model_requests_since_restart"],
-        "repeats_suppressed": rep["7_efficiency"]["repeated_decisions_suppressed"],
-    }
-    runtime.memory.remember(
-        "semantic",
-        f"Ocena kvaliteta mozga za {day}",
-        source="quality",
-        tags=["quality"],
-        data={"day": day, "summary": summary},
-        confidence=1.0,
-        key=key,
-    )
-
-
-def _sensor_ids(runtime: HgaNewRuntime) -> list[str]:
-    env = runtime.environment
-    if env is None:
-        return []
-    e = env.entities
-    return [x for x in (e.pm25, e.temperature, e.humidity, e.purifier) if x]

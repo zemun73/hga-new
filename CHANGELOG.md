@@ -9,6 +9,9 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- "Zašto si ugasio klimu", "ko je upalio svetlo u kuhinji": the brain answers from its log who decided (Nano, the big model, the house rules, you by voice), when and why, and says so when it was not the brain.
+- Nano no longer collects a player's pauses between songs, or what an automation did, as the user's corrections; the false ones already stored are dropped.
+- The memory keeps the newest 20 routine records per action and device, so it has room for what is learned; reading them for bookkeeping no longer counts as use.
 - The away mode switches off everything: all the lights (the model no longer leaves up to two on), the television, the music and with it the amplifier. Only the picture light burns, from about 21 h until about midnight.
 - The away mode follows the distance of the phone: on beyond 5 km, off within 40 km on the way back from a long trip (within 3 km after a short one). Switched off on the way, it brings the heating back at once and leaves the lights for the arrival.
 - Music that stutters on the streamer is opened again at the same second by itself, instead of the song having to be restarted by hand.

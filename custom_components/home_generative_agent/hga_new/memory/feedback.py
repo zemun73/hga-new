@@ -21,6 +21,7 @@ if TYPE_CHECKING:
 WINDOW_S = 900.0  # a change this soon after the brain's own is a reaction to it
 OWN_EFFECT_S = 8.0  # state changes this soon after the brain's call are its own
 FORGET_S = 3600.0
+_BY_ITSELF = {"idle", "buffering"}  # a player gets here between songs
 DOMAINS = ("light", "switch", "climate", "fan", "humidifier", "media_player", "cover")
 
 
@@ -71,8 +72,21 @@ class FeedbackWatcher:
         for eid in entities:
             self._acted.pop(eid, None)
 
-    def on_state(self, entity_id: str, old: str | None, new: str | None) -> bool:
-        """Note a correction if this change follows the brain's own; return it."""
+    def on_state(
+        self,
+        entity_id: str,
+        old: str | None,
+        new: str | None,
+        *,
+        automated: bool = False,
+    ) -> bool:
+        """
+        Note a correction if this change follows the brain's own; return it.
+
+        ``automated``: an automation made the change, so it is no correction.
+        """
+        if automated or (entity_id.startswith("media_player.") and new in _BY_ITSELF):
+            return False
         acted = self._acted.get(entity_id)
         if acted is None or old is None or new is None or old == new:
             return False
