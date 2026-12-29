@@ -53,8 +53,8 @@ _STARTING_S = 300.0  # after a start every device "changes" once
 _TV = re.compile(r"\b(?:tv|samsung|televizor)")
 _MUSIC = re.compile(r"strimer|pojacal")
 _WHO = {
-    "music": "muzika, po tvojoj komandi",
-    "warmth": "ti, rekao si da ti je hladno",
+    "music": "tvoja komanda za muziku",
+    "warmth": "tvoja, rekao si da ti je hladno",
     "night": "noćni režim",
     "iceman": "veliki model",
     "nano_media": "Nano",
@@ -105,7 +105,7 @@ def who(rec: dict[str, Any]) -> str:
     if reason.startswith("AI:"):
         return "veliki model"
     if "voice" in origin or reason.startswith("Glasovna naredba"):
-        return "ti, glasom"
+        return "tvoja, glasom"
     return _WHO.get(str(rec.get("agent")), "pravila kuće")
 
 
@@ -200,7 +200,7 @@ class WhyAgent:
         ts = dt_util.parse_datetime(str(rec["ts"])) or dt_util.utcnow()
         return BrainReply(
             handled=True,
-            text=f"{name}: {verb} {_when(ts)}. Odlučio je: {who(rec)}.{why}",
+            text=f"{name}: {verb} {_when(ts)}. Odluka: {who(rec)}.{why}",
             data={"entity": entity, "by": who(rec)},
         )
 
