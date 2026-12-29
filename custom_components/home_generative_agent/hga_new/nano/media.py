@@ -39,7 +39,7 @@ AWAY = "input_boolean.rezim_odsustva"
 PERSON = "person.home_assistant"
 ROOM = "binary_sensor.senzor_prisutnosti_occupancy"
 DEVICES = {
-    "media_player.samsung_au7022_55_tv_ue55au7022kxxh_2": ("video", "TV", 0.25, 0.20),
+    "media_player.samsung_tv_smart": ("video", "TV", 0.25, 0.20),
     # the big amplifier: 14 % is fine for the owner at night, more is not
     "media_player.dnevna_soba_kembridz_strimer": ("music", "Muzika", 0.145, 0.14),
 }
