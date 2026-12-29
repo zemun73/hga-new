@@ -136,6 +136,9 @@ from .music.keeper import QueueKeeper
 from .music.monitor import MusicMonitor
 from .music.playback import PlaybackOrchestrator
 from .music.recommend import Recommender
+from .music.rescue import BUDGET_POOL as RESCUE_POOL
+from .music.rescue import BUDGET_POOL_LIMIT as RESCUE_POOL_LIMIT
+from .music.rescue import StreamRescue
 from .music.session import MusicSession
 from .music.taste import MusicMemory
 from .music.tvmute import BUDGET_POOL as TV_MUTE_POOL
@@ -517,6 +520,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
             REPORT_BUDGET_POOL: REPORT_POOL_LIMIT,
             VOICE_LIGHT_POOL: VOICE_LIGHT_POOL_LIMIT,
             TV_MUTE_POOL: TV_MUTE_POOL_LIMIT,
+            RESCUE_POOL: RESCUE_POOL_LIMIT,
         },
     )
     if saved.get("killed"):
@@ -1401,6 +1405,10 @@ def _start_music(
     entry.async_on_unload(tv_muter.async_stop)
     if runtime.music is not None:
         runtime.music.tv_muter = tv_muter  # "pojačaj televizor" by voice
+
+    rescue = StreamRescue(hass, runtime.gateway, runtime.audit)
+    rescue.async_start()
+    entry.async_on_unload(rescue.async_stop)
 
     if hass.states.get(PHONE_SENSOR) is not None or hass.state is CoreState.running:
         start_ducking()

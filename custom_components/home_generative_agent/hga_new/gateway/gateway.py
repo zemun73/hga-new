@@ -178,7 +178,7 @@ class Verdict:
 # Agents that act without being asked; "voice-light" is the user speaking, and
 # the two music origins are the brain turning the sound down by itself.
 _OWN_AGENTS = {"lights", "environment", "logic", "nano_media", "insight"}
-_OWN_ORIGINS = {"tv-mute", "call-ducking", "logic-engine"}
+_OWN_ORIGINS = {"tv-mute", "call-ducking", "stream-rescue", "logic-engine"}
 
 
 def _on_its_own(ident: AgentIdentity, call: ToolCall) -> bool:

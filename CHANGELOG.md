@@ -9,6 +9,7 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- Music that stutters on the streamer is opened again at the same second by itself, instead of the song having to be restarted by hand.
 - The television is muted for the music, and heard about its volume, also when `samsungtv_smart` is the only integration that shows it.
 - The brain's own next step on a device (off now, on later) is no longer recorded as the user's correction.
 - The hallway presence sensor is no longer taken for the living room, and a TV that says "off" for under a minute is not believed by Nano.
