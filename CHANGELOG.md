@@ -9,6 +9,7 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- A phone that loses its place for under five minutes no longer counts as leaving home (it put the living room lamps out with the user at home).
 - The kitchen work light goes on with a vibration or a stay of two minutes, and off after two quiet minutes, while the brain owns it (the old vibration automations had stepped aside and nothing switched it on).
 - HGA NEW: Nano looks after the TV and the music again (it was never started), and what is changed after its decisions is kept for the next training (`hga_new_nano_corrections`).
 - HGA NEW: Nano is asked at the newly trained model (`local-hga-nano3`); the old add-on was still being called and switched the heating off in a cold room.

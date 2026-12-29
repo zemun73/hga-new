@@ -35,6 +35,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.util import dt as dt_util
 
 from ..devices import dev  # noqa: TID252
+from ..home import anybody_home  # noqa: TID252
 from ..light_brain import vet_plan  # noqa: TID252
 from ..nano.act import capabilities  # noqa: TID252
 from ..nano.shadow import lux_word, rule_command, time_word  # noqa: TID252
@@ -251,8 +252,7 @@ class PictureLightEngine:
         return None if st is None or st.state in _BAD else st.state
 
     def _home(self) -> bool:
-        people = self._hass.states.async_all("person")
-        return not people or any(p.state == "home" for p in people)
+        return anybody_home(self._hass)
 
     def _control(self) -> str:
         if self._state(OWNER_FLAG) != "on":

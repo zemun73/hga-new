@@ -246,11 +246,12 @@ async def test_unavailable_sensor_restarts_the_wait(hass, room) -> None:
     assert room["calls"] == []
 
 
-async def test_nobody_home_or_switch_off_does_nothing(hass, room) -> None:
+async def test_nobody_home_or_switch_off_does_nothing(hass, room, freezer) -> None:
     engine, clock, _ = make(hass)
     await engine.async_evaluate()
     clock.t += 200
     hass.states.async_set("person.marko", "not_home")
+    freezer.tick(dt.timedelta(seconds=301))
     assert (await engine.async_evaluate()).action == "none"
     hass.states.async_set("person.marko", "home")
     hass.states.async_set("input_boolean.lampe_switch", "off")

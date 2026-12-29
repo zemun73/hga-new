@@ -55,6 +55,7 @@ from ..types import (  # noqa: TID252
     ToolCall,
     new_task_id,
 )
+from ..home import anybody_home  # noqa: TID252
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -452,8 +453,7 @@ class LightEngine:
     def _home(self) -> bool:
         if self.away and self._is_on(self.away):
             return False
-        people = self._hass.states.async_all("person")
-        return not people or any(p.state == "home" for p in people)
+        return anybody_home(self._hass)
 
     def _sun_up(self) -> bool:
         """Return whether it is daylight (unknown counts as daylight: old rule)."""

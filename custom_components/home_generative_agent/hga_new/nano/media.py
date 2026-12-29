@@ -15,6 +15,7 @@ from homeassistant.core import Event, callback
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from ..home import still_home  # noqa: TID252
 from ..types import (  # noqa: TID252
     AgentIdentity,
     PermissionLevel,
@@ -203,7 +204,7 @@ class NanoMedia:
         has left.
         """
         person = self._hass.states.get(PERSON)
-        left = person is not None and person.state != "home"
+        left = person is not None and not still_home(person)
         return self._is(AWAY, "on") or (left and quiet)
 
     def _save(self) -> None:

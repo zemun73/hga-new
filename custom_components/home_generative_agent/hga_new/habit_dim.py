@@ -25,6 +25,7 @@ from homeassistant.util import dt as dt_util
 
 from .devices import dev
 from .environment.lights import AGENT, BUDGET_POOL
+from .home import still_home
 from .types import ExecutionOutcome, ToolCall, new_task_id
 
 if TYPE_CHECKING:
@@ -260,7 +261,7 @@ class EveningDim:
         return bool(flag and flag.state == "on" and not (lease and lease.state == "on"))
 
     def _somebody_home(self) -> bool:
-        return any(s.state == "home" for s in self._hass.states.async_all("person"))
+        return any(still_home(s) for s in self._hass.states.async_all("person"))
 
     async def async_check(self, now: datetime | None = None) -> dict[str, str]:
         """Dim at the usual time, once an evening; return what happened per lamp."""
