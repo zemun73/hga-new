@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
+from pytest_homeassistant.common import async_fire_time_changed
 
 from custom_components.home_generative_agent.hga_new.gateway.audit import AuditLog
 from custom_components.home_generative_agent.hga_new.gateway.gateway import (
@@ -133,3 +134,14 @@ def test_a_full_memory_drops_routine_actions_first() -> None:
 )  # fmt: skip
 def test_a_programme_is_not_a_request(text: str, tv_on: bool, dropped: bool) -> None:  # noqa: FBT001
     assert is_programme(text, tv_on=tv_on) is dropped
+
+
+async def test_a_busy_log_is_still_written(hass, hass_storage, freezer) -> None:
+    audit = AuditLog(hass)
+    for _ in range(12):  # a record every ten seconds, never thirty seconds of quiet
+        audit.record("x")
+        freezer.tick(timedelta(seconds=10))
+        async_fire_time_changed(hass)
+        await hass.async_block_till_done()
+    saved = next(v for k, v in hass_storage.items() if k.endswith("hga_new_audit"))
+    assert len(saved["data"]["records"]) >= 8

@@ -90,6 +90,7 @@ class AuditLog:
         """``hass=None`` keeps records in memory only (tests, dry use)."""
         self._records: deque[dict[str, Any]] = deque(maxlen=max_records)
         self.listeners: list[Callable[[dict[str, Any]], None]] = []
+        self._save_waiting = False
         self._store: Store | None = (
             Store(hass, STORAGE_VERSION, STORAGE_KEY) if hass is not None else None
         )
@@ -108,15 +109,29 @@ class AuditLog:
         rec = {"ts": utcnow().isoformat(), "event": event, **redact(fields)}
         self._records.append(rec)
         if self._store is not None:
-            self._store.async_delay_save(
-                lambda: {"records": list(self._records)}, SAVE_DELAY_S
-            )
+            self._save_soon()
         for listener in list(self.listeners):
             try:
                 listener(rec)
             except Exception:
                 _LOGGER.debug("audit listener failed", exc_info=True)
         return rec
+
+    def _save_soon(self) -> None:
+        """
+        Write once within the delay.
+
+        Asking again while a write is waiting would put it off, and with a
+        record every few seconds the log would only be written at the stop.
+        """
+        if self._store is None or self._save_waiting:
+            return
+        self._save_waiting = True
+        self._store.async_delay_save(self._to_save, SAVE_DELAY_S)
+
+    def _to_save(self) -> dict[str, Any]:
+        self._save_waiting = False
+        return {"records": list(self._records)}
 
     def count(self, event: str, *, kind: str) -> None:
         """Add to this hour's record of a routine event instead of a new one."""
