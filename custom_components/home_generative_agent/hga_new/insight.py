@@ -24,6 +24,7 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 from homeassistant.util.location import distance as _distance_m
 
 from .devices import dev
@@ -128,6 +129,15 @@ class Insight:
             self.last_error = f"{res.outcome.value}: {res.detail}"[:200]
         return bool(res.ok)
 
+    async def tell(self, kind: str, text: str) -> bool:
+        """Send one note of another part of the brain (not in the quiet hours)."""
+        return await self._tell(kind, text, dt_util.now())
+
+    def _travelling(self) -> bool:
+        """Return whether the away mode is run by the distance right now."""
+        travel = getattr(self._rt, "travel", None)
+        return travel is not None and travel.phase not in (None, "home")
+
     # -- presence --------------------------------------------------------
     def _people(self) -> list[Any]:
         return [
@@ -164,6 +174,7 @@ class Insight:
             self.distance_km is not None
             and before is not None
             and before > NEAR_KM >= self.distance_km
+            and not (self._travelling() and not self.armed(now))
             and away is not None
             and away.state == "on"
             and t - self._last_sent.get("near", -COOLDOWN_S) >= COOLDOWN_S
@@ -226,7 +237,7 @@ class Insight:
         t = time.monotonic() if clock is None else clock
         people = self._people()
         away = self._hass.states.get(AWAY_SWITCH)
-        if not people or away is None:
+        if not people or away is None or self._travelling():
             return
         anyone = any(p.state == "home" for p in people)
         away_on = away.state == "on"

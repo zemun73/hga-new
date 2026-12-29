@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- The away mode switches off everything: all the lights (the model no longer leaves up to two on), the television, the music and with it the amplifier. Only the picture light burns, from about 21 h until about midnight.
+- The away mode follows the distance of the phone: on beyond 5 km, off within 40 km on the way back from a long trip (within 3 km after a short one). Switched off on the way, it brings the heating back at once and leaves the lights for the arrival.
 - Music that stutters on the streamer is opened again at the same second by itself, instead of the song having to be restarted by hand.
 - The television is muted for the music, and heard about its volume, also when `samsungtv_smart` is the only integration that shows it.
 - The brain's own next step on a device (off now, on later) is no longer recorded as the user's correction.

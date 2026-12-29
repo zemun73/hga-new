@@ -172,6 +172,7 @@ class NightResult:
     already: list[str] = field(default_factory=list)  # nothing to do
     missing: list[str] = field(default_factory=list)  # not in this home
     kept: list[str] = field(default_factory=list)  # left on by the person's rule
+    reason: str = "Laku noć"
     amplifier: str | None = None  # its state after the streamer went off
     unavailable: list[str] = field(default_factory=list)
     failed: dict[str, str] = field(default_factory=dict)  # entity -> why
@@ -317,7 +318,7 @@ class NightMode:
                 service,
                 list(eids),
                 task_id=new_task_id(),
-                reason="Laku noć",
+                reason=res.reason,
             ),
         )
         good = out.outcome in (
@@ -340,6 +341,12 @@ class NightMode:
         ]
         sets.sort(key=lambda s: s.state in _BAD)
         return sets[0].entity_id if sets else None
+
+    async def media_off(self, reason: str) -> NightResult:
+        """Switch the television and the music off for another mode."""
+        res = NightResult(reason=reason)
+        await self._media_off(res)
+        return res
 
     async def _media_off(self, res: NightResult) -> None:
         """Switch the television and the streamer off, then report the amplifier."""

@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import datetime as dt
 import logging
+import random
 import time
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -55,6 +56,8 @@ INTERVAL = timedelta(seconds=60)
 SOURCE = "picture light"
 DEFAULT_LIGHT = dev("light.svetlo_slika")
 DEFAULT_LUX = dev("sensor.echo_show_5_2nd_gen_lux")
+AWAY_SWITCH = dev("input_boolean.rezim_odsustva")
+_AWAY_SHIFT_MIN = 12
 OWNER_FLAG = dev("input_boolean.hga_preuzima_light_svetlo_slika")
 LEASE_FLAG = dev("input_boolean.hga_manual_lease_svetlo_slika")
 _BAD = {"unknown", "unavailable", "none", ""}
@@ -139,6 +142,34 @@ def decide(ctx: PictureContext, policy: PicturePolicy) -> PicturePlan:  # noqa: 
             "on", [f"mrak u dnevnoj sobi ({ctx.lux:g} lx), kod kuće sam"]
         )
     return PicturePlan("none", ["još nije vreme (zalazak) i nije mrak"])
+
+
+def away_hours(day: dt.date) -> tuple[dt.datetime, dt.datetime]:
+    """Return from about 21 h until about midnight, a little different each day."""
+    rng = random.Random(day.toordinal())  # noqa: S311
+    start = dt.datetime.combine(day, dt.time(21))
+    shift = timedelta(minutes=_AWAY_SHIFT_MIN)
+    return (
+        start + shift * rng.uniform(-1, 1),
+        start + timedelta(hours=3) + shift * rng.uniform(-1, 1),
+    )
+
+
+def decide_away(now: dt.datetime, state: str | None) -> PicturePlan:
+    """Nobody is home: the light burns in the evening, as if somebody were."""
+    here = now.replace(tzinfo=None)
+    burning = any(
+        start <= here < end
+        for start, end in (
+            away_hours(here.date()),
+            away_hours(here.date() - timedelta(days=1)),
+        )
+    )
+    if burning and state == "off":
+        return PicturePlan("on", ["odsustvo: svetlo slike uveče gori"])
+    if not burning and state == "on":
+        return PicturePlan("off", ["odsustvo: van večernjih sati se gasi"])
+    return PicturePlan("none", ["odsustvo: sve je kako treba"])
 
 
 @dataclass
@@ -371,8 +402,9 @@ class PictureLightEngine:
             off_for_the_evening=self._off_for_the_evening(),
             guards_on=[g for g in self.guards if self._state(g) == "on"],
         )
-        plan = decide(ctx, self.policy)
-        if self.brain is not None and plan.action != "none" and act:
+        away = self._state(AWAY_SWITCH) == "on"
+        plan = decide_away(local, ctx.state) if away else decide(ctx, self.policy)
+        if self.brain is not None and not away and plan.action != "none" and act:
             await vet_plan(
                 self.brain,
                 plan,

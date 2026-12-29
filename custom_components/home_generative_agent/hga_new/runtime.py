@@ -181,6 +181,7 @@ from .spots import SpotsAgent
 from .tasks import Incident, IncidentManager, Task, TaskEngine
 from .telegram import EVENTS as TELEGRAM_EVENTS
 from .telegram import TelegramChat
+from .travel import Travel
 from .tv import TvAgent, tv_line
 from .tvapp import TvAppAgent
 from .tvscene import TvSceneAgent
@@ -232,6 +233,7 @@ class HgaNewRuntime:
     catalog: EntityCatalog | None = None
     night: NightMode | None = None
     away: AwayLights | None = None
+    travel: Travel | None = None
     telegram: TelegramChat | None = None
     logic: LogicEngine | None = None
     climate_logic: ClimateShadow | None = None
@@ -374,6 +376,7 @@ class HgaNewRuntime:
             "catalog": self.catalog.status() if self.catalog else None,
             "night": self.night.status() if self.night else None,
             "away_lights": self.away.status() if self.away else None,
+            "travel": self.travel.status() if self.travel else None,
             "telegram": self.telegram.status() if self.telegram else None,
             "hallway": (
                 self.hallway.last.as_dict()
@@ -863,6 +866,13 @@ async def _start_away(
     entry.async_on_unload(
         async_track_state_change_event(hass, [AWAY_SWITCH], on_change)
     )
+    # The user's rule: on beyond 5 km, off within 40 km of a long trip's end.
+    runtime.gateway.allow_step("insight", "input_boolean.turn_on", AWAY_SWITCH)
+    travel = Travel(hass, runtime)
+    await travel.async_load()
+    runtime.travel = travel
+    travel.async_start()
+    entry.async_on_unload(travel.async_stop)
 
 
 async def _start_night(
@@ -1181,7 +1191,7 @@ def _build_registry() -> AgentRegistry:
         "insight",
         control,
         domains={"notify", "input_boolean"},
-        description="messages; away mode off on arrival, only on a day you armed",
+        description="messages; the away mode by the distance from home",
     )
     reg.register(
         "situation",

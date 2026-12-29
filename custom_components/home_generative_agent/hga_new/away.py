@@ -4,10 +4,10 @@ Away mode: the brain's own "Režim odsustva".
 It listens to ``input_boolean.rezim_odsustva`` and does what the two old
 absence automations did, but through the Tool Gateway, in one place and at once:
 
-* switched on: remembers which lights are on (and how), switches them off (the
-  picture light and the kitchen's main light stay as they are), switches the
-  humidifier off and the purifier too unless the air is bad, and lets the
-  environment engine hold the away temperature (20 °C) right away;
+* switched on: remembers which lights are on (and how) and switches them off;
+  the picture light then burns only from about 21 h until about midnight. The
+  television and the music go off, the humidifier too, and the purifier unless
+  the air is bad. The environment engine holds the away temperature (20 °C);
 * switched off: puts back the lights that are not run by an engine of the
   brain (the lamps and kitchen bulbs come back by their own rules), then
   forgets the "somebody touched it" holds and lets every engine decide at once.
@@ -28,6 +28,7 @@ from .devices import dev
 from .environment.engine import AGENT as ENV_AGENT
 from .environment.kitchen import DEFAULT_BULBS
 from .environment.lights import AGENT as LIGHTS_AGENT
+from .home import anybody_home
 from .types import ExecutionOutcome, ToolCall, new_task_id
 
 if TYPE_CHECKING:
@@ -43,7 +44,9 @@ LAMPS = (
     dev("light.lampa2"),
     *DEFAULT_BULBS,
 )  # run by their own engines
-KEEP_ON = (dev("light.svetlo_slika"), dev("light.glavno_svetlo_kuhinja"))
+PICTURE = dev("light.svetlo_slika")  # burns in the evening: somebody seems to be in
+KITCHEN_GROUP = dev("light.glavno_svetlo_kuhinja")  # only the bulbs together
+KEEP_ON = (PICTURE, KITCHEN_GROUP)
 AIR_ALERT = 35.0  # µg/m³: above it the purifier keeps running while away
 DELAY_S = 0.0
 STORAGE_KEY = "home_generative_agent.hga_new_away"
@@ -68,7 +71,6 @@ class AwayLights:
         self.returns = 0
         self.last: dict[str, Any] | None = None
         self.last_back: dict[str, Any] | None = None
-        self.ai_keep: dict[str, Any] = {}
 
     async def async_load(self) -> None:
         """Load the snapshot of an absence that a restart interrupted."""
@@ -132,48 +134,6 @@ class AwayLights:
             failed.update(f)
         return done, failed
 
-    async def _ai_keep(self, on: list[str]) -> list[str]:
-        """Ask the model which (at most two) lights to leave on; default: none."""
-        from homeassistant.util import dt as dt_util  # noqa: PLC0415
-
-        from .climate_brain import ask_json, parse_json_object  # noqa: PLC0415
-
-        if not on or getattr(self._rt, "router", None) is None:
-            return []
-        now = dt_util.now()
-        sun = self._hass.states.get("sun.sun")
-        messages = [
-            {
-                "role": "system",
-                "content": (
-                    "Vlasnik je uključio režim odsustva: lampe se gase. Ti možeš "
-                    "da odlučiš da 0, 1 ili najviše 2 lampe ostanu upaljene "
-                    "(npr. kad je mrak, da stan ne izgleda prazno), ali samo ako "
-                    "to ima jasan smisao; podrazumevano ne ostavljaš nijednu. "
-                    'Vrati SAMO JSON: {"keep": [entity_id, ...], "why": "kratko"}'
-                ),
-            },
-            {
-                "role": "user",
-                "content": (
-                    f"Sat: {now:%H:%M}. Sunce: {sun.state if sun else '?'}. "
-                    f"Upaljene lampe: {', '.join(on)}.\nOdgovori ODMAH samo JSON."
-                ),
-            },
-        ]
-        try:
-            routed, _err = await ask_json(self._rt.router, messages, 25.0)
-        except Exception:
-            LOGGER.debug("away: AI keep failed", exc_info=True)
-            return []
-        raw = parse_json_object(routed.result.text or "") if routed else None
-        keep = raw.get("keep") if raw else None
-        if not isinstance(keep, list):
-            return []
-        out = [k for k in keep if isinstance(k, str) and k in on][:2]
-        self.ai_keep = {"keep": out, "why": str((raw or {}).get("why", ""))[:160]}
-        return out
-
     async def run(self) -> dict[str, Any]:
         """Leave: remember and switch off; return what happened."""
         hass = self._hass
@@ -202,11 +162,12 @@ class AwayLights:
         }
         if self._rt.kitchen is not None:
             self._rt.kitchen.mark_command()
-        kept = await self._ai_keep(on)
-        result["kept_on_by_ai"] = kept
         result["off"], result["failed"] = await self._send(
-            LIGHTS_AGENT, "light", "turn_off", [e for e in on if e not in kept]
+            LIGHTS_AGENT, "light", "turn_off", on
         )
+        result["media"] = await self._media_off()
+        if self._rt.picture_light is not None:  # it keeps its own evening hours
+            await self._rt.picture_light.async_evaluate()
         env = self._rt.environment
         if env is not None:
             hum, pur = env.entities.humidifier, env.entities.purifier
@@ -229,6 +190,21 @@ class AwayLights:
         self._rt.notify()
         return result
 
+    async def _media_off(self) -> dict[str, Any]:
+        """Switch off the television and the music (the amplifier follows it)."""
+        if self._rt.night is None:
+            return {}
+        muter = getattr(self._rt.music, "tv_muter", None)
+        if muter is not None and muter.muted:
+            # else the television would still be mute when it is next switched on
+            await muter.async_restore()
+        res = await self._rt.night.media_off("Režim odsustva")
+        return {
+            "off": sorted(res.done),
+            "failed": dict(res.failed),
+            "amplifier": res.amplifier,
+        }
+
     # -- coming back -------------------------------------------------------------
 
     async def back(self) -> dict[str, Any]:
@@ -236,7 +212,10 @@ class AwayLights:
         rt = self._rt
         result: dict[str, Any] = {}
         restored = []
-        for eid, look in self.snapshot.items():
+        # Switched off on the way home: the air conditioner and the air come back
+        # now, the lights only light for somebody.
+        home = anybody_home(self._hass)
+        for eid, look in self.snapshot.items() if home else ():
             st = self._hass.states.get(eid)
             if st is None or st.state != "off":
                 continue  # it is on already, or gone

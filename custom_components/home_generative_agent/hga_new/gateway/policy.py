@@ -114,6 +114,7 @@ class ToolPolicy:
         self._rules = {**DEFAULT_RULES, **(rules or {})}
         self._protected = tuple(protected)
         self._exempt: dict[str, frozenset[str]] = {}
+        self._allowed: dict[tuple[str, str], frozenset[str]] = {}
 
     def exempt_for(self, agent_id: str, entity_ids: Iterable[str]) -> None:
         """
@@ -129,6 +130,25 @@ class ToolPolicy:
     def exemptions(self) -> dict[str, list[str]]:
         """Return the per-agent exceptions, for status and audit."""
         return {a: sorted(ids) for a, ids in self._exempt.items()}
+
+    def allow_step(self, agent_id: str, tool: str, entity_id: str) -> None:
+        """
+        Let one agent do one step on one entity as an ordinary controlled step.
+
+        For a step the user asked for whose tool is otherwise administrative.
+        Everybody else, every other entity and every other step stay as they were.
+        """
+        key = (agent_id, tool)
+        self._allowed[key] = self._allowed.get(key, frozenset()) | {entity_id}
+
+    def rule_for_call(
+        self, agent_id: str, domain: str, service: str, entity_ids: Iterable[str]
+    ) -> ToolRule:
+        """Return the rule for this agent's call on exactly these entities."""
+        ids = set(entity_ids)
+        if ids and ids <= self._allowed.get((agent_id, f"{domain}.{service}"), set()):
+            return _CONTROL_MED
+        return self.rule_for(domain, service)
 
     def rule_for(self, domain: str, service: str) -> ToolRule:
         """Return the rule for ``domain.service``."""

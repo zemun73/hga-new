@@ -266,6 +266,11 @@ class ToolGateway:
             "protected": self._policy.protected_hits(entity_ids, agent_id),
         }
 
+    def allow_step(self, agent_id: str, tool: str, entity_id: str) -> None:
+        """Let ``agent_id`` do one administrative step on one entity (user-approved)."""
+        self._policy.allow_step(agent_id, tool, entity_id)
+        self._audit.record("allowed_step", agent=agent_id, tool=tool, entity=entity_id)
+
     def exempt_protected(self, agent_id: str, entity_ids: list[str]) -> None:
         """Let ``agent_id`` act on exact protected entities (user-approved)."""
         self._policy.exempt_for(agent_id, entity_ids)
@@ -422,7 +427,9 @@ class ToolGateway:
             self._with_members(call.entity_ids), ident.agent_id
         ):
             return f"protected entities: {', '.join(hits)}", None, False
-        rule = self._policy.rule_for(call.domain, call.service)
+        rule = self._policy.rule_for_call(
+            ident.agent_id, call.domain, call.service, call.entity_ids
+        )
         needs_grant = (
             PermissionLevel.CONTROLLED_EXECUTION
             if rule.level == PermissionLevel.APPROVAL_REQUIRED
