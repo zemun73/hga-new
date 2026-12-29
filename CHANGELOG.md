@@ -9,6 +9,7 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- HGA NEW: a short spoken "hladno mi je", "hladno je u sobi" or "zima je" starts the AC heating to 23 at once; above 25 outside it only stops cooling.
 - HGA NEW speaks up about the weather by day, only when there is a reason (rain or
   snow about to start, a sharp fall in temperature, frost, gusts, bad air), with
   somebody in front of the Echo Show, at most three times a day. Turn it off with

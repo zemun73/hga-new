@@ -179,6 +179,7 @@ from .tv import TvAgent, tv_line
 from .tvapp import TvAppAgent
 from .tvscene import TvSceneAgent
 from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id, utcnow
+from .warmth import Warmth, is_cold
 from .watch import INTERVAL_S, START_GRACE_S, FaultWatch
 from .water import AGENT as ENV_AGENT
 from .water import SATELLITES, WaterWatch
@@ -1462,6 +1463,16 @@ def _start_orchestrator(  # noqa: PLR0915
         return BrainReply(handled=True, text=text, ok=ok, data=res.as_dict())
 
     _register_night_rule(orch, runtime)
+    orch.register(
+        AgentSpec(
+            "warmth",
+            PermissionLevel.CONTROLLED_EXECUTION,
+            "'Hladno mi je', 'zima je': the AC starts heating at once.",
+            is_cold,
+            Warmth(hass, runtime.gateway).run,
+            priority=6,
+        )
+    )
 
     def wants_goodnight(text: str) -> bool:
         if runtime.night is not None:

@@ -725,6 +725,7 @@ async def test_brain_service_routes_and_lists_agents(
         "smalltalk",
         "night-rule",
         "night",
+        "warmth",
         "moods",
         "tv_scene",
         "tv_app",
