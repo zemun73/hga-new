@@ -588,6 +588,7 @@ class MemoryStore:
             (i for i in self._items.values() if i.id != keep),
             key=lambda i: (
                 i.kind != "episodic",  # episodic goes first
+                not _is_routine(i),  # "I did it" goes before anything learned
                 i.source.startswith("korisnik"),  # said by the person: kept longest
                 i.confidence + min(i.uses, 10) * 0.05,
                 i.created,
@@ -596,6 +597,11 @@ class MemoryStore:
         for item in order[:excess]:
             self._retire(item, "limit")
             del self._items[item.id]
+
+
+def _is_routine(item: MemoryItem) -> bool:
+    """Return whether a memory only says that the brain carried something out."""
+    return any(t == "execution" or t.startswith("action:") for t in item.tags)
 
 
 def _as_json(value: Any) -> str:

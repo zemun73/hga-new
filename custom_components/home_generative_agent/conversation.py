@@ -168,8 +168,9 @@ from .core.utils import (
 )
 from .hga_new.complaint import REPLY as COMPLAINT_REPLY
 from .hga_new.complaint import is_bare_complaint
+from .hga_new.devices import dev
 from .hga_new.house import HOUSE_NOTES
-from .hga_new.noise import is_foreign_noise
+from .hga_new.noise import is_foreign_noise, is_programme
 
 if TYPE_CHECKING:
     from collections.abc import (
@@ -2865,10 +2866,21 @@ class HGAConversationEntity(conversation.ConversationEntity, AbstractConversatio
         options = runtime_data.options
 
         # Silently drop phantom STT transcriptions of silence/background noise.
-        if is_foreign_noise(user_input.text) or _is_stt_hallucination(
+        # Typed text has no device and is never a TV.
+        programme = user_input.device_id is not None and is_programme(
             user_input.text,
-            _get_stt_hallucination_patterns(options),
-            _get_stt_hallucination_exact_patterns(options),
+            tv_on=hass.states.is_state(dev("media_player.samsung_tv_smart"), "on"),
+        )
+        if programme:
+            _LOGGER.info("Ignoring speech from a programme: %s", user_input.text)
+        if (
+            programme
+            or is_foreign_noise(user_input.text)
+            or _is_stt_hallucination(
+                user_input.text,
+                _get_stt_hallucination_patterns(options),
+                _get_stt_hallucination_exact_patterns(options),
+            )
         ):
             _LOGGER.debug("Ignoring hallucinated STT input: %s", user_input.text)
             return conversation.ConversationResult(

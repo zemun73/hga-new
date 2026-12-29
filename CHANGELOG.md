@@ -9,6 +9,11 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- The television is muted for the music, and heard about its volume, also when `samsungtv_smart` is the only integration that shows it.
+- The brain's own next step on a device (off now, on later) is no longer recorded as the user's correction.
+- The hallway presence sensor is no longer taken for the living room, and a TV that says "off" for under a minute is not believed by Nano.
+- The audit log keeps about a day instead of eight hours (routine tasks are counted, not listed), and records of routine actions are the first to leave a full memory.
+- Closing phrases of TV programmes, and long sentences with nothing for the house in them while the TV is on, are ignored.
 - A phone that loses its place for under five minutes no longer counts as leaving home (it put the living room lamps out with the user at home).
 - The kitchen work light goes on with a vibration or a stay of two minutes, and off after two quiet minutes, while the brain owns it (the old vibration automations had stepped aside and nothing switched it on).
 - HGA NEW: Nano looks after the TV and the music again (it was never started), and what is changed after its decisions is kept for the next training (`hga_new_nano_corrections`).

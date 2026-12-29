@@ -132,7 +132,7 @@ def collect(  # noqa: PLR0912, PLR0913, PLR0915
         elif ev in ENGINE_EVENTS and r.get("action") not in (None, "", "none"):
             engines[ev] += 1
         elif ev == "task_succeeded":
-            facts.tasks_ok += 1
+            facts.tasks_ok += int(r.get("count") or 1)
         elif ev == "task_failed":
             facts.tasks_failed += 1
             facts.failed.append(

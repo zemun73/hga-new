@@ -1044,6 +1044,7 @@ def _start_feedback(
     watcher = FeedbackWatcher(runtime.memory, runtime.audit.record)
     runtime.feedback = watcher
     runtime.audit.listeners.append(watcher.on_audit)
+    runtime.gateway.own_calls.append(watcher.on_own_call)
 
     @callback
     def _changed(event: Event[EventStateChangedData]) -> None:
@@ -1219,6 +1220,7 @@ async def _start_nano_media(
     corrections = NanoCorrections(hass)
     await corrections.async_load()
     entry.async_on_unload(corrections.async_listen())
+    runtime.gateway.own_calls.append(corrections.on_own_call)
     for part in (runtime.lights, runtime.environment):
         if part is not None:
             part.nano_log.watch = corrections.note
@@ -1233,9 +1235,7 @@ async def _start_nano_media(
         except Exception:
             LOGGER.exception("nano media failed")
 
-    entry.async_on_unload(
-        async_track_time_interval(hass, look, timedelta(seconds=30))
-    )
+    entry.async_on_unload(async_track_time_interval(hass, look, timedelta(seconds=30)))
 
 
 async def _start_nano(

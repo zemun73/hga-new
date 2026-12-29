@@ -61,6 +61,16 @@ class FeedbackWatcher:
             if now - ts > FORGET_S:
                 del self._acted[eid]
 
+    def on_own_call(self, entities: list[str]) -> None:
+        """
+        Forget the last action on what the brain is about to change again.
+
+        The change arrives before the call is recorded, so without this the
+        brain's next step (off now, on later) counted as the user's correction.
+        """
+        for eid in entities:
+            self._acted.pop(eid, None)
+
     def on_state(self, entity_id: str, old: str | None, new: str | None) -> bool:
         """Note a correction if this change follows the brain's own; return it."""
         acted = self._acted.get(entity_id)

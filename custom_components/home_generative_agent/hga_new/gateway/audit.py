@@ -80,10 +80,13 @@ def redact(value: Any) -> Any:
     return value
 
 
+SAVE_DELAY_S = 30  # the whole log is written each time: not after every record
+
+
 class AuditLog:
     """Keep the latest records in memory and persist them in HA storage."""
 
-    def __init__(self, hass: HomeAssistant | None, max_records: int = 2000) -> None:
+    def __init__(self, hass: HomeAssistant | None, max_records: int = 3000) -> None:
         """``hass=None`` keeps records in memory only (tests, dry use)."""
         self._records: deque[dict[str, Any]] = deque(maxlen=max_records)
         self.listeners: list[Callable[[dict[str, Any]], None]] = []
@@ -105,13 +108,26 @@ class AuditLog:
         rec = {"ts": utcnow().isoformat(), "event": event, **redact(fields)}
         self._records.append(rec)
         if self._store is not None:
-            self._store.async_delay_save(lambda: {"records": list(self._records)}, 10)
+            self._store.async_delay_save(
+                lambda: {"records": list(self._records)}, SAVE_DELAY_S
+            )
         for listener in list(self.listeners):
             try:
                 listener(rec)
             except Exception:
                 _LOGGER.debug("audit listener failed", exc_info=True)
         return rec
+
+    def count(self, event: str, *, kind: str) -> None:
+        """Add to this hour's record of a routine event instead of a new one."""
+        hour = utcnow().isoformat()[:13]
+        for rec in reversed(self._records):
+            if rec["ts"][:13] != hour:
+                break
+            if rec["event"] == event and rec.get("kind") == kind:
+                rec["count"] = int(rec.get("count") or 1) + 1
+                return
+        self.record(event, kind=kind, count=1)
 
     def records(
         self, *, task_id: str | None = None, limit: int = 100

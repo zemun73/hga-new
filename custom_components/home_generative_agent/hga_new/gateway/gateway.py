@@ -175,6 +175,19 @@ class Verdict:
     lacks_level: bool = False  # the agent is not granted what the tool needs
 
 
+# Agents that act without being asked; "voice-light" is the user speaking, and
+# the two music origins are the brain turning the sound down by itself.
+_OWN_AGENTS = {"lights", "environment", "logic", "nano_media", "insight"}
+_OWN_ORIGINS = {"tv-mute", "call-ducking", "logic-engine"}
+
+
+def _on_its_own(ident: AgentIdentity, call: ToolCall) -> bool:
+    """Return whether the brain, not a person, is behind this call."""
+    if call.origin in _OWN_ORIGINS:
+        return True
+    return ident.agent_id in _OWN_AGENTS and call.origin != "voice-light"
+
+
 IDEMPOTENCY_WINDOW_S = 900.0
 _IDEMPOTENCY_MAX = 500
 
@@ -220,6 +233,8 @@ class ToolGateway:
         self._pending: dict[str, tuple[AgentIdentity, ToolCall]] = {}
         # message channels whose last send failed: channel -> error
         self.undelivered: dict[str, str] = {}
+        # told just before a call that nobody asked for: (entities)
+        self.own_calls: list[Callable[[list[str]], None]] = []
         self._observers: list[
             Callable[[AgentIdentity, ToolCall, GatewayResult], None]
         ] = []
@@ -590,6 +605,12 @@ class ToolGateway:
             )
         return pending is not None
 
+    def _tell_own(self, ident: AgentIdentity, call: ToolCall) -> None:
+        """Tell who learns from corrections that this change is the brain's."""
+        if _on_its_own(ident, call):
+            for hear in self.own_calls:
+                hear(call.entity_ids)
+
     async def _run(
         self,
         ident: AgentIdentity,
@@ -601,6 +622,7 @@ class ToolGateway:
         locks = [
             self._locks.setdefault(e, asyncio.Lock()) for e in sorted(call.entity_ids)
         ]
+        self._tell_own(ident, call)
         for lock in locks:
             await lock.acquire()
         value: Any = None

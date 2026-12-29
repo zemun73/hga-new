@@ -12,7 +12,10 @@ from custom_components.home_generative_agent.hga_new.music.agent import (
     tv_sound_request,
     tv_volume_request,
 )
-from custom_components.home_generative_agent.hga_new.music.tvmute import TvMuter
+from custom_components.home_generative_agent.hga_new.music.tvmute import (
+    TV_SOUND_ENTITY,
+    TvMuter,
+)
 from custom_components.home_generative_agent.hga_new.tv import TvAgent, find_tv
 from custom_components.home_generative_agent.hga_new.types import ExecutionOutcome
 
@@ -113,3 +116,19 @@ def test_the_apps_only_entity_is_not_a_second_television() -> None:
     muter._hass.states.async_all.return_value = [extra, real]
     assert muter._tvs() == [TV]
     assert find_tv(muter._hass) is real
+
+
+@pytest.mark.asyncio
+async def test_the_mute_goes_through_the_view_that_shows_it_at_once() -> None:
+    muter, gw, states, _ = _make("playing")
+    states[TV_SOUND_ENTITY] = _state("idle", volume_level=0.15, is_volume_muted=False)
+    await muter.async_mute()
+    call = gw.async_execute.await_args.args[1]
+    assert (call.service, call.entity_ids) == ("volume_mute", [TV_SOUND_ENTITY])
+    assert muter.muted[TV].volume == 0.15
+    states[TV_SOUND_ENTITY] = _state("idle", volume_level=0.15, is_volume_muted=True)
+    await muter.async_restore()
+    call = gw.async_execute.await_args.args[1]
+    assert call.entity_ids == [TV_SOUND_ENTITY]
+    assert call.data == {"is_volume_muted": False}
+    assert not muter.muted

@@ -37,7 +37,12 @@ SWITCH = "input_boolean.hga_nano_vodi_tv_i_pojacalo"
 SLEEP = "input_boolean.sleep_mode"
 AWAY = "input_boolean.rezim_odsustva"
 PERSON = "person.home_assistant"
-ROOM = "binary_sensor.senzor_prisutnosti_occupancy"
+# The living room has no presence sensor: somebody home who is in neither of the
+# rooms that have one is taken to be in it.
+ELSEWHERE = (
+    "binary_sensor.senzor_prisutnosti_kuhinja_occupancy",
+    "binary_sensor.senzor_prisutnosti_occupancy",  # the hallway
+)
 DEVICES = {
     "media_player.samsung_tv_smart": ("video", "TV", 0.25, 0.20),
     # the big amplifier: 14 % is fine for the owner at night, more is not
@@ -46,6 +51,7 @@ DEVICES = {
 PHONES = ("mobile_app_dusans_iphone", "mobile_app_24_ultra")
 OFF_ACTION, KEEP_ACTION = "HGA_NANO_MEDIA_OFF", "HGA_NANO_MEDIA_KEEP"
 HOLD_S = 1800.0  # a hand on the device means Nano waits this long
+FLAP_S = 60.0  # the TV integration often says "off" for a moment
 OWN_S = 90.0  # a change this soon after Nano's own call is Nano's
 PER_HOUR = 6
 QUIET_VOL = 0.10
@@ -157,6 +163,10 @@ class NanoMedia:
         state = _STATES.get(st.state) if st is not None else None
         if st is None or state is None:
             return None
+        if what == "video" and state == "off":
+            off_for = (dt_util.utcnow() - st.last_changed).total_seconds()
+            if off_for < FLAP_S:
+                return None  # not believed yet, and not somebody's hand either
         if what == "video" and state == "on":
             state = "playing"  # a TV that is on is showing something
         now = time.time()
@@ -186,7 +196,7 @@ class NanoMedia:
         if state != "off" and level is not None:
             device["vol"] = volume_word(float(level), loud)
         if not gone:
-            device["room"] = int(self._is(ROOM, "on"))
+            device["room"] = int(not any(self._is(e, "on") for e in ELSEWHERE))
             if now - self._user.get(entity, 0.0) < HOLD_S:
                 device["hold"] = 1
         if self._is(SLEEP, "on"):

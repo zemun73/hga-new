@@ -29,17 +29,25 @@ _ASK = re.compile(
 )
 _SOUND = re.compile(r"\b(ton|tona|tonu|zvuk\w*|mute|mjut\w*)\b")
 _DOWN = {"unavailable", "unknown"}
-# A second view of the same set, there only to list and open its apps.
-APPS_ONLY = frozenset({dev("media_player.samsung_tv_smart")})
+# The view of the set that also lists and opens its apps. While another
+# integration shows the same set, it steps back so nothing is done twice.
+APPS_VIEW = frozenset({dev("media_player.samsung_tv_smart")})
+
+
+def tv_sets(hass: HomeAssistant) -> list[State]:
+    """Return the televisions, each set once."""
+    sets = [
+        s
+        for s in hass.states.async_all("media_player")
+        if s.attributes.get("device_class") == "tv"
+    ]
+    others = [s for s in sets if s.entity_id not in APPS_VIEW]
+    return others if any(s.state not in _DOWN for s in others) else sets
 
 
 def find_tv(hass: HomeAssistant) -> State | None:
     """Return the television (device class tv), preferring one that works."""
-    sets = [
-        s
-        for s in hass.states.async_all("media_player")
-        if s.attributes.get("device_class") == "tv" and s.entity_id not in APPS_ONLY
-    ]
+    sets = tv_sets(hass)
     sets.sort(key=lambda s: s.state in _DOWN)
     return sets[0] if sets else None
 

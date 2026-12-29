@@ -3,8 +3,9 @@ What was changed after Nano decided: the examples it learns from.
 
 Nano does not learn while it runs. Each time a device it just decided about is
 changed by someone else, the line it saw, what it said and what happened are
-kept on disk. They are candidates: a rule or an automation can also be the one
-that changed the device, so they are read through before a new training.
+kept on disk. What the brain changes again by itself is left out. They are still
+candidates: an automation can also be the one that changed the device, so they
+are read through before a new training.
 """
 
 from __future__ import annotations
@@ -56,6 +57,15 @@ class NanoCorrections:
     def note(self, entity: str, saw: str, said: str) -> None:
         """Watch a device Nano has just decided about."""
         self._watched[entity] = (dt_util.utcnow().timestamp(), saw, said)
+
+    def on_own_call(self, entities: list[str]) -> None:
+        """Stop watching what the brain changes again by itself."""
+        now = dt_util.utcnow().timestamp()
+        for entity in entities:
+            watched = self._watched.get(entity)
+            # a call right after the decision only carries that decision out
+            if watched is not None and now - watched[0] >= SETTLE_S:
+                del self._watched[entity]
 
     @callback
     def _changed(self, event: Event) -> None:

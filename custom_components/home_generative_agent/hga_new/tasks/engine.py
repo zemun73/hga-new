@@ -193,9 +193,6 @@ class TaskEngine:
             msg = f"no handler for task kind {kind!r}"
             raise ValueError(msg)
         task = self.queue.add(Task(kind, dict(payload or {}), **opts))
-        self._audit.record(
-            "task_queued", task_id=task.id, kind=kind, source=task.source
-        )
         self._save()
         self._wake.set()
         self._busy.set()
@@ -277,7 +274,7 @@ class TaskEngine:
         safe = result if isinstance(result, dict) else {"value": str(result)[:300]}
         if self.queue.complete(task.id, worker, safe):
             self._totals["succeeded"] += 1
-            self._audit.record("task_succeeded", task_id=task.id, kind=task.kind)
+            self._audit.count("task_succeeded", kind=task.kind)
             self.incidents.resolve(f"task:{task.kind}")
 
     async def _failed(self, worker: str, task: Task, error: str) -> None:

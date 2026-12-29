@@ -146,3 +146,13 @@ async def test_the_house_summary_mentions_a_tv_that_is_on(hass) -> None:
         lambda: {"tv": tv_line(hass)},
     )
     assert "Televizor je uključen." in (await agent.run("kako je kuca")).text
+
+
+async def test_the_only_view_of_the_set_is_the_set(hass) -> None:
+    smart = "media_player.samsung_tv_smart"
+    hass.states.async_set(smart, "on", {"device_class": "tv"})
+    assert find_tv(hass).entity_id == smart
+    hass.states.async_set(TV, "unavailable", {"device_class": "tv"})
+    assert find_tv(hass).entity_id == smart
+    hass.states.async_set(TV, "off", {"device_class": "tv"})
+    assert find_tv(hass).entity_id == TV

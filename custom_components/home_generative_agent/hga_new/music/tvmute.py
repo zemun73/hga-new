@@ -24,7 +24,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 
 from ..devices import dev  # noqa: TID252
-from ..tv import APPS_ONLY  # noqa: TID252
+from ..tv import tv_sets  # noqa: TID252
 from ..types import ExecutionOutcome, ToolCall, new_task_id  # noqa: TID252
 from .playback import AGENT
 
@@ -143,13 +143,7 @@ class TvMuter:
         return any(p.playing for p in self._adapter.players())
 
     def _tvs(self) -> list[str]:
-        return [
-            s.entity_id
-            for s in self._hass.states.async_all("media_player")
-            if s.attributes.get("device_class") == "tv"
-            and s.state == _TV_ON
-            and s.entity_id not in APPS_ONLY
-        ]
+        return [s.entity_id for s in tv_sets(self._hass) if s.state == _TV_ON]
 
     @callback
     def _changed(self, event: Event) -> None:
@@ -275,6 +269,20 @@ class TvMuter:
             self._quiet_since = None
             self._hass.async_create_task(self.async_restore())
 
+    def _sound(self, entity_id: str) -> str:
+        """
+        Return where a television's sound is read and set.
+
+        The DLNA view sets the mute itself and shows it at once; the television
+        entity may only toggle it, going by what it read ten seconds ago.
+        """
+        if entity_id not in self._tvs():
+            return entity_id  # a music player
+        st = self._hass.states.get(TV_SOUND_ENTITY)
+        if st is None or st.attributes.get("is_volume_muted") is None:
+            return entity_id
+        return TV_SOUND_ENTITY
+
     async def _call(
         self,
         entity_id: str,
@@ -285,7 +293,7 @@ class TvMuter:
         call = ToolCall(
             "media_player",
             service,
-            [entity_id],
+            [self._sound(entity_id) if service.startswith("volume") else entity_id],
             data,
             task_id=new_task_id(),
             reason=reason,
@@ -296,14 +304,14 @@ class TvMuter:
         return res.outcome in (ExecutionOutcome.VERIFIED, ExecutionOutcome.EXECUTED)
 
     def _volume(self, entity_id: str) -> float | None:
-        st = self._hass.states.get(entity_id)
+        st = self._hass.states.get(self._sound(entity_id))
         try:
             return float(st.attributes.get("volume_level"))  # type: ignore[union-attr]
         except (AttributeError, TypeError, ValueError):
             return None
 
     def _is_muted(self, entity_id: str) -> bool | None:
-        st = self._hass.states.get(entity_id)
+        st = self._hass.states.get(self._sound(entity_id))
         return None if st is None else st.attributes.get("is_volume_muted")
 
     def has_tv(self) -> bool:

@@ -23,11 +23,11 @@ if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
 
 KITCHEN = dev("binary_sensor.senzor_prisutnosti_kuhinja_occupancy")
-ROOM = dev("binary_sensor.senzor_prisutnosti_occupancy")
+HALL = dev("binary_sensor.senzor_prisutnosti_occupancy")
 DOOR = dev("binary_sensor.contact_sensor_door")
 TV = dev("media_player.samsung_tv_smart")
 MUSIC = dev("media_player.cambrige_strimer")
-PEOPLE = (KITCHEN, ROOM)
+PEOPLE = (KITCHEN, HALL)
 
 _BAD = {"unknown", "unavailable", "none", ""}
 _JUST_S = 300.0
@@ -119,7 +119,7 @@ class PictureMaker:
             return None
 
     def _presence(self, out: HousePicture, now: float) -> None:
-        for eid, name in ((KITCHEN, "kuhinja"), (ROOM, "dnevna soba")):
+        for eid, name in ((KITCHEN, "kuhinja"), (HALL, "hodnik")):
             if self._state(eid, f"prisustvo: {name}", out) == "on":
                 self._seen_at = now
                 if eid == KITCHEN:
@@ -191,4 +191,4 @@ class PictureMaker:
         return NOBODY, f"bez pokreta {since / 3600:.0f} h"
 
 
-__all__ = ["DOOR", "KITCHEN", "PEOPLE", "ROOM", "HousePicture", "PictureMaker"]
+__all__ = ["DOOR", "HALL", "KITCHEN", "PEOPLE", "HousePicture", "PictureMaker"]
