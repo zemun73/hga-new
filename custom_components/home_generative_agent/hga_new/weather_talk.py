@@ -25,6 +25,7 @@ from homeassistant.helpers.event import async_track_time_interval
 from homeassistant.helpers.storage import Store
 from homeassistant.util import dt as dt_util
 
+from .devices import dev
 from .model_router import TaskProfile
 from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id
 
@@ -57,17 +58,17 @@ BAD_PM25 = 75.0
 
 SATELLITE = "assist_satellite.echo_show_5_2nd_gen_assist_satellite"
 PERSON = (
-    "binary_sensor.echo_show_5_2nd_gen_person",
-    "binary_sensor.echo_show_5_2nd_gen_presence",
+    dev("binary_sensor.echo_show_5_2nd_gen_person"),
+    dev("binary_sensor.echo_show_5_2nd_gen_presence"),
 )
-AWAY = "input_boolean.rezim_odsustva"
-SWITCH = "input_boolean.hga_vreme_obavestenja"  # missing means on
+AWAY = dev("input_boolean.rezim_odsustva")
+SWITCH = dev("input_boolean.hga_vreme_obavestenja")  # missing means on
 SUMMARY = "automation.echolice_jutarnji_pregled"
 WEATHER = "weather.home"
-RAINING = "binary_sensor.pada_napolju"
-TEMPERATURE = "sensor.t_h_sensor_temperature"
-GUSTS = "sensor.napolju_udari_vetra"
-PM25 = "sensor.sepa_zemun_pm2_5"
+RAINING = dev("binary_sensor.pada_napolju")
+TEMPERATURE = dev("sensor.t_h_sensor_temperature")
+GUSTS = dev("sensor.napolju_udari_vetra")
+PM25 = dev("sensor.sepa_zemun_pm2_5")
 
 _WET = {"rainy", "pouring", "lightning-rainy", "snowy-rainy", "hail"}
 _SNOW = {"snowy", "snowy-rainy"}

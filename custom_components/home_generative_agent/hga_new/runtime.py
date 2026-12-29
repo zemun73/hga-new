@@ -80,6 +80,7 @@ from .environment.lights import (
 from .environment.lights import LightEngine
 from .environment.picture_light import PictureLightEngine
 from .environment.policy import RULES_SOURCE, AirPolicy
+from .environment.worktop import WorktopLightEngine
 from .gateway import AgentRegistry, AuditLog, ToolGateway, ToolPolicy
 from .grounding import Grounding
 from .ha_adapter import HomeAssistantAdapter
@@ -140,6 +141,8 @@ from .music.taste import MusicMemory
 from .music.tvmute import BUDGET_POOL as TV_MUTE_POOL
 from .music.tvmute import BUDGET_POOL_LIMIT as TV_MUTE_POOL_LIMIT
 from .music.tvmute import TvMuter
+from .nano.corrections import NanoCorrections
+from .nano.media import NanoMedia
 from .nano.shadow import NanoShadow
 from .nano.watch import INTERVAL_S as NANO_INTERVAL_S
 from .nano.watch import TIMEOUT_S as NANO_TIMEOUT_S
@@ -568,6 +571,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
     _start_kitchen(hass, entry, runtime, data)
     _start_picture_light(hass, entry, runtime)
     _start_hallway(hass, entry, runtime)
+    _start_worktop(hass, entry, runtime)
     _start_logic(hass, entry, runtime, saved.get("climate_cycle"))
     _start_planning(hass, runtime)
     _start_house_model(hass, entry, runtime)
@@ -710,6 +714,27 @@ def _start_hallway(
         runtime.hallway = engine
         engine.brain = LightBrain(runtime.router, timeout_s=10.0)
         engine.listeners.append(runtime.notify)
+        engine.async_start()
+        entry.async_on_unload(engine.async_stop)
+
+    if engine.has_light() or hass.state is CoreState.running:
+        begin()
+        return
+    entry.async_on_unload(listen_once_safe(hass, EVENT_HOMEASSISTANT_STARTED, begin))
+
+
+def _start_worktop(
+    hass: HomeAssistant,
+    entry: ConfigEntry,
+    runtime: HgaNewRuntime,
+) -> None:
+    """Start the kitchen work light (vibration or a stay on, quiet off)."""
+    engine = WorktopLightEngine(hass, runtime.gateway, runtime.audit)
+
+    @callback
+    def begin(*_: Any) -> None:
+        if not engine.has_light():
+            return
         engine.async_start()
         entry.async_on_unload(engine.async_stop)
 
@@ -1187,6 +1212,32 @@ def _build_registry() -> AgentRegistry:
     return reg
 
 
+async def _start_nano_media(
+    hass: HomeAssistant, entry: ConfigEntry, runtime: HgaNewRuntime
+) -> None:
+    """Give Nano the TV and the music, and keep what is changed after it."""
+    corrections = NanoCorrections(hass)
+    await corrections.async_load()
+    entry.async_on_unload(corrections.async_listen())
+    for part in (runtime.lights, runtime.environment):
+        if part is not None:
+            part.nano_log.watch = corrections.note
+    media = NanoMedia(hass, runtime, runtime.memory)
+    media.watch = corrections.note
+    entry.async_on_unload(media.async_listen())
+
+    async def look(_: Any) -> None:
+        try:
+            # "nobody home" here only means the Away switch, which it reads itself
+            await media.tick(gone=False)
+        except Exception:
+            LOGGER.exception("nano media failed")
+
+    entry.async_on_unload(
+        async_track_time_interval(hass, look, timedelta(seconds=30))
+    )
+
+
 async def _start_nano(
     hass: HomeAssistant,
     entry: ConfigEntry,
@@ -1232,6 +1283,7 @@ async def _start_nano(
         async_track_time_interval(hass, compare, timedelta(seconds=60))
     )
 
+    await _start_nano_media(hass, entry, runtime)
     entry.async_on_unload(watch.async_listen())
     entry.async_on_unload(
         async_track_time_interval(hass, scan, timedelta(seconds=NANO_INTERVAL_S))

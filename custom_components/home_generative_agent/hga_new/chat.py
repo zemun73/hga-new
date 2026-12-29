@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from homeassistant.util import dt as dt_util
 
+from .devices import dev
 from .environment.policy import air_label_sr
 from .gateway.audit import redact_text
 from .memory.past import is_history, past_notes
@@ -71,15 +72,15 @@ def _nums(text: str) -> set[str]:
 
 # Open-Meteo sensors the chat may quote; each is skipped when it is missing.
 _OUTDOOR = (
-    ("sensor.napolju_vazdusni_pritisak", "vazdušni pritisak", " mbar"),
-    ("sensor.napolju_vlaznost", "vlažnost", "%"),
-    ("sensor.napolju_osecaj_temperature", "osećaj temperature", " °C"),
-    ("sensor.napolju_brzina_vetra", "vetar", " km/h"),
-    ("sensor.napolju_udari_vetra", "udari vetra", " km/h"),
-    ("sensor.napolju_oblacnost", "oblačnost", "%"),
-    ("sensor.napolju_kisa", "kiša", " mm"),
-    ("sensor.napolju_sneg", "sneg", " cm"),
-    ("sensor.napolju_uv_indeks", "UV indeks", ""),
+    (dev("sensor.napolju_vazdusni_pritisak"), "vazdušni pritisak", " mbar"),
+    (dev("sensor.napolju_vlaznost"), "vlažnost", "%"),
+    (dev("sensor.napolju_osecaj_temperature"), "osećaj temperature", " °C"),
+    (dev("sensor.napolju_brzina_vetra"), "vetar", " km/h"),
+    (dev("sensor.napolju_udari_vetra"), "udari vetra", " km/h"),
+    (dev("sensor.napolju_oblacnost"), "oblačnost", "%"),
+    (dev("sensor.napolju_kisa"), "kiša", " mm"),
+    (dev("sensor.napolju_sneg"), "sneg", " cm"),
+    (dev("sensor.napolju_uv_indeks"), "UV indeks", ""),
 )
 
 _DAYS_SR = (

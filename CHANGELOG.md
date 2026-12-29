@@ -9,6 +9,9 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- The kitchen work light goes on with a vibration or a stay of two minutes, and off after two quiet minutes, while the brain owns it (the old vibration automations had stepped aside and nothing switched it on).
+- HGA NEW: Nano looks after the TV and the music again (it was never started), and what is changed after its decisions is kept for the next training (`hga_new_nano_corrections`).
+- HGA NEW: Nano is asked at the newly trained model (`local-hga-nano3`); the old add-on was still being called and switched the heating off in a cold room.
 - HGA NEW: a short spoken "hladno mi je", "hladno je u sobi" or "zima je" starts the AC heating to 23 at once; above 25 outside it only stops cooling.
 - HGA NEW speaks up about the weather by day, only when there is a reason (rain or
   snow about to start, a sharp fall in temperature, frost, gusts, bad air), with

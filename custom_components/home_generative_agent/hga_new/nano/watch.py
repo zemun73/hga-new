@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 LOGGER = logging.getLogger(__name__)
 
 # The HGA Nano app on Home Assistant's internal network; no host port is used.
-NANO_URL = "http://99d1e09d-hga-nano:8080/completion"
+NANO_URL = "http://local-hga-nano3:8080/completion"
 STORAGE_KEY = "home_generative_agent.hga_new_nano_journal"
 STORAGE_VERSION = 1
 INTERVAL_S = 300.0

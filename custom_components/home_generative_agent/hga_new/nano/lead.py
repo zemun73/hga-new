@@ -62,11 +62,15 @@ class LeadLog:
         """Start empty."""
         self.entries: deque[dict[str, Any]] = deque(maxlen=KEEP)
         self._last: dict[str, tuple[str, str]] = {}
+        # hears each decision (entity, line, command): the corrections journal
+        self.watch: Callable[[str, str, str], None] | None = None
 
     def add(
         self, entity: str, nano: str, result: str, device: dict[str, Any] | None = None
     ) -> None:
         """Add one entry, once per change for each device, with what Nano saw."""
+        if self.watch is not None and device:
+            self.watch(entity, encode(device), nano)
         if self._last.get(entity) == (nano, result):
             return
         self._last[entity] = (nano, result)

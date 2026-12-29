@@ -26,6 +26,8 @@ from .shadow import time_word
 from .watch import ask_line
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from homeassistant.core import CALLBACK_TYPE, HomeAssistant
 
 LOGGER = logging.getLogger(__name__)
@@ -73,6 +75,8 @@ class NanoMedia:
         self._raised: set[str] = set()
         self._loaded = False
         self._asked: set[str] = set()
+        # hears each decision (entity, line, command): the corrections journal
+        self.watch: Callable[[str, str, str], None] | None = None
         self._line: dict[str, str] = {}
         self._acts: list[float] = []
         self.journal: list[dict[str, Any]] = []
@@ -241,6 +245,8 @@ class NanoMedia:
             answer = decode(text, "media", tuple(device["caps"]))
             if answer is None or not allowed(device, answer[0]):
                 continue
+            if self.watch is not None:
+                self.watch(entity, line, text.strip())
             result = await self._carry_out(entity, name, target, device, *answer)
             self.journal.append(
                 {
