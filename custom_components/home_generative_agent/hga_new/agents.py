@@ -35,7 +35,7 @@ from .situation import SituationAgent
 from .smalltalk import SmallTalkAgent
 from .speech_sr import air_sentence, asks_why_air, why_air_sentence
 from .spots import SpotsAgent
-from .tv import TvAgent, tv_line
+from .tv import TV_ON_SCRIPT, TvAgent, tv_line
 from .tvapp import TvAppAgent
 from .tvscene import TvSceneAgent
 from .types import PermissionLevel
@@ -393,12 +393,13 @@ def _television(
     hass: HomeAssistant, runtime: HgaNewRuntime, orch: AgentOrchestrator
 ) -> None:
     """Register the television and its evening scene."""
-    tv_agent = TvAgent(hass)
+    tv_agent = TvAgent(hass, runtime.gateway)
+    runtime.gateway.allow_step("tv", "script.turn_on", TV_ON_SCRIPT)
     orch.register(
         AgentSpec(
             "tv",
-            PermissionLevel.READ_ONLY,
-            "Television: state; proposes switching it off (Da/Ne). Never on.",
+            PermissionLevel.CONTROLLED_EXECUTION,
+            "Television: state; switches it on; proposes switching it off (Da/Ne).",
             tv_agent.wants,
             tv_agent.run,
             priority=24,

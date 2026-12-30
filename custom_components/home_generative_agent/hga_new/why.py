@@ -19,6 +19,7 @@ from homeassistant.util import dt as dt_util
 
 from .memory.semantic import fold
 from .orchestrator import BrainReply
+from .tv import TV_ON_SCRIPT
 
 if TYPE_CHECKING:
     from datetime import datetime
@@ -165,7 +166,8 @@ class WhyAgent:
         way = _asked_way(f)
         states = {s.entity_id: s for s in self._devices(f, kind)}
         volume = kind == "music" and way is None
-        rec = self._last(set(states), way, "volume_set" if volume else None)
+        ids = set(states) | ({TV_ON_SCRIPT} if kind == "tv" else set())
+        rec = self._last(ids, way, "volume_set" if volume else None)
         outside = self._outside(states, way, rec)
         if outside is not None:
             if kind == "light":

@@ -104,6 +104,22 @@ def _distance(a: str, b: str) -> int:
     return rows[-1][-1]
 
 
+def nearest_verb(word: str) -> str | None:
+    """
+    Return the one known verb a badly spoiled word is closest to, if any.
+
+    Wider than the everyday repair (up to three letters), so only for a sentence
+    in which the rest already says what is meant.
+    """
+    word = fold(word)
+    if len(word) < 5:  # noqa: PLR2004
+        return None
+    scored = sorted((_distance(word, v), v) for v in VERBS)
+    if scored[0][0] <= 3 and scored[0][0] < scored[1][0]:  # noqa: PLR2004
+        return scored[0][1]
+    return None
+
+
 class HeardFixer:
     """Repairs the verb of a mis-heard command and learns which repairs held."""
 

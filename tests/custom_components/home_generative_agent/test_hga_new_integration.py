@@ -21,7 +21,7 @@ from homeassistant.config_entries import ConfigSubentryData
 from homeassistant.core import Context, HomeAssistant, ServiceCall
 from homeassistant.exceptions import HomeAssistantError
 from homeassistant.util import dt as dt_util
-from pytest_homeassistant.common import MockConfigEntry
+from pytest_homeassistant.common import MockConfigEntry, async_mock_service
 
 from custom_components.home_generative_agent.const import DOMAIN
 from custom_components.home_generative_agent.flows.hga_new_subentry_flow import (
@@ -1105,3 +1105,35 @@ def dt_util_now():
     from homeassistant.util import dt as dt_util  # noqa: PLC0415
 
     return dt_util.utcnow()
+
+
+async def test_upali_televizor_goes_through_the_real_gateway(hass, opencode) -> None:
+    ran = async_mock_service(hass, "script", "turn_on")
+    hass.states.async_set("media_player.tv", "off", {"device_class": "tv"})
+    hass.states.async_set("script.samsung_tv_ukljuci", "off")
+    rt = await async_setup_hga_new(hass, make_entry(hass, opencode["url"]))
+    rt.gateway.set_execute(True)
+    reply = await rt.orchestrator.handle("Upali televizor", source="voice")
+    assert reply.agent == "tv"
+    assert reply.ok
+    assert len(ran) == 1
+    assert ran[0].data["entity_id"] == ["script.samsung_tv_ukljuci"]
+    heard = await rt.orchestrator.handle("Kupane televizor.", source="voice")
+    assert heard.agent == "tv"
+    out = await hass.services.async_call(
+        "home_generative_agent",
+        "hga_scene",
+        {"request": "gledamo TV"},
+        blocking=True,
+        return_response=True,
+    )
+    assert out["summary"] != "the sentence did not ask for a scene"
+    await rt.orchestrator.handle("Kupane zavrzlama", source="voice")
+    out = await hass.services.async_call(
+        "home_generative_agent",
+        "hga_scene",
+        {"request": "gledamo TV"},
+        blocking=True,
+        return_response=True,
+    )
+    assert out["summary"] == "the sentence did not ask for a scene"

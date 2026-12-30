@@ -7,6 +7,7 @@ from types import SimpleNamespace
 
 from custom_components.home_generative_agent.hga_new.confirm import Confirmations
 from custom_components.home_generative_agent.hga_new.tv import (
+    TV_ON_SCRIPT,
     TvAgent,
     find_tv,
     tv_line,
@@ -73,11 +74,42 @@ async def test_switching_off_is_a_proposal_for_the_tv_only(hass) -> None:
     assert "proposal" not in again.data
 
 
-async def test_switching_on_is_declined_honestly(hass) -> None:
+async def test_switching_on_runs_only_the_wake_script(hass) -> None:
+    hass.states.async_set(TV, "off", {"device_class": "tv"})
+    hass.states.async_set(TV_ON_SCRIPT, "off")
+    for said in ("upali televizor", "Uključi TV, molim te", "Kupane televizor."):
+        gw = _Gw()
+        agent = TvAgent(hass, gw)
+        assert agent.wants(said)
+        reply = await agent.run(said)
+        assert reply.ok
+        assert [(c.tool_id, c.entity_ids) for c in gw.calls] == [
+            ("script.turn_on", [TV_ON_SCRIPT])
+        ]
+
+
+async def test_switching_on_when_it_is_on_or_has_no_script(hass) -> None:
+    gw = _Gw()
+    hass.states.async_set(TV, "off", {"device_class": "tv"})
+    assert not (await TvAgent(hass, gw).run("upali televizor")).ok
     _states(hass)
-    reply = await TvAgent(hass).run("upali televizor")
-    assert "ne radim" in reply.text
-    assert "proposal" not in reply.data
+    assert "već uključen" in (await TvAgent(hass, gw).run("upali televizor")).text
+    assert not TvAgent(hass, gw).wants("Kupane televizor")  # already on: no guess
+    assert gw.calls == []
+
+
+async def test_other_sentences_do_not_switch_it_on(hass) -> None:
+    hass.states.async_set(TV, "off", {"device_class": "tv"})
+    a = TvAgent(hass, _Gw())
+    for said in (
+        "upali lampu ispod televizora",
+        "upali televizor u 8",
+        "upali svetlo kad gledam tv",
+        "stari televizor",
+        "veliki televizor",
+        "ugazi televizor",
+    ):
+        assert not a.wants(said), said
 
 
 class _Gw:

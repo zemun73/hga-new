@@ -1,11 +1,11 @@
 """
-The television: its state, and switching it OFF after a yes.
+The television: its state, switching it ON at a word, OFF after a yes.
 
-Reading is free ("da li je televizor upaljen"). The only action is
-``media_player.turn_off`` on an entity whose device class is ``tv``; it is
-proposed with Da/Ne buttons and runs through the Tool Gateway like every other
-step. Switching it ON is not offered: over the network a Samsung set often
-cannot be woken reliably, so the brain says so instead of pretending.
+Reading is free ("da li je televizor upaljen"). OFF is ``media_player.turn_off``
+on an entity whose device class is ``tv``, proposed with Da/Ne buttons. ON runs
+the house's own wake-up script and nothing else: no lights, no scene. Both go
+through the Tool Gateway. A two-word sentence whose verb the speech-to-text
+spoiled ("Kupane televizor") counts as ON while the set is off.
 """
 
 from __future__ import annotations
@@ -14,11 +14,20 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from .devices import dev
+from .heard import nearest_verb
 from .memory.semantic import fold
 from .orchestrator import BrainReply
+from .types import (
+    AgentIdentity,
+    PermissionLevel,
+    ToolCall,
+    new_task_id,
+)
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant, State
+
+    from .gateway.gateway import ToolGateway
 
 _TV = re.compile(r"\b(televizor\w*|tevizor\w*|tv|tv-?a|tv-?u)\b")
 _OFF = re.compile(r"\b(ugasi|ugasiti|iskljuci|iskljucim|skini|zatvori)\b")
@@ -28,10 +37,26 @@ _ASK = re.compile(
     r"ugasen\w*|iskljucen\w*|radi|gleda\w*|ima li)\b"
 )
 _SOUND = re.compile(r"\b(ton|tona|tonu|zvuk\w*|mute|mjut\w*)\b")
+# "upali televizor (u sobi, molim te)": anything more is another request
+_POLITE = re.compile(
+    r"\b(molim|te|vas|mi|nam|sada|odmah|opet|ponovo|samsung|u|dnevnoj|sobi|hej|ej|"
+    r"da|mozes|mozete|li)\b"
+)
+TV_ON_SCRIPT = dev("script.samsung_tv_ukljuci")  # wakes the set over the network
+AGENT_ID = "tv"
 _DOWN = {"unavailable", "unknown"}
 # The view of the set that also lists and opens its apps. While another
 # integration shows the same set, it steps back so nothing is done twice.
 APPS_VIEW = frozenset({dev("media_player.samsung_tv_smart")})
+
+
+def is_on_command(text: str) -> bool:
+    """Return whether the sentence asks for the set to go on, and only that."""
+    t = fold(text)
+    if not (_TV.search(t) and _ON.search(t)):
+        return False
+    rest = _POLITE.sub(" ", _ON.sub(" ", _TV.sub(" ", t)))
+    return not re.search(r"\w", rest)
 
 
 def tv_sets(hass: HomeAssistant) -> list[State]:
@@ -61,19 +86,35 @@ def tv_line(hass: HomeAssistant) -> str | None:
 
 
 class TvAgent:
-    """Answers about the television and proposes switching it off."""
+    """Answers about the television, switches it on, proposes switching it off."""
 
-    def __init__(self, hass: HomeAssistant) -> None:
-        """Keep the hass handle."""
+    def __init__(self, hass: HomeAssistant, gateway: ToolGateway | None = None) -> None:
+        """Keep the handles."""
         self._hass = hass
+        self._gateway = gateway
+
+    def _spoiled_on(self, t: str) -> bool:
+        """Return whether "Kupane televizor" is a spoiled "upali televizor"."""
+        words = re.findall(r"\w+", t)
+        if len(words) != 2 or not _TV.fullmatch(words[1]):  # noqa: PLR2004
+            return False
+        tv = find_tv(self._hass)
+        if tv is None or (tv.state != "off" and tv.state not in _DOWN):
+            return False
+        return nearest_verb(words[0]) in {"upali", "ukljuci"}
 
     def wants(self, text: str) -> bool:
         """Return whether the sentence is about the television."""
         t = fold(text)
         if _SOUND.search(t):
             return False  # "ugasi ton na televizoru" is not switching the set off
-        return bool(_TV.search(t)) and bool(
-            _OFF.search(t) or _ON.search(t) or _ASK.search(t)
+        if not _TV.search(t):
+            return False
+        return (
+            is_on_command(t)
+            or bool(_OFF.search(t))
+            or (bool(_ASK.search(t)) and not _ON.search(t))
+            or self._spoiled_on(t)
         )
 
     async def run(self, text: str) -> BrainReply:
@@ -85,6 +126,8 @@ class TvAgent:
                 handled=True, text="Televizor nisam našao u kući.", ok=False
             )
         name = tv.attributes.get("friendly_name", tv.entity_id)
+        if is_on_command(t) or self._spoiled_on(t):
+            return await self._on(tv, name)
         if tv.state in _DOWN:
             return BrainReply(
                 handled=True,
@@ -94,21 +137,47 @@ class TvAgent:
             )
         if _OFF.search(t):
             return self._off(tv, name)
-        if _ON.search(t) and not _ASK.search(t):
-            return BrainReply(
-                handled=True,
-                text=(
-                    "Paljenje televizora ne radim: preko mreže se Samsung ne budi "
-                    "pouzdano. Ugasiti ga mogu."
-                ),
-                agent="tv",
-                data={"acted": False},
-            )
         return BrainReply(
             handled=True,
             text=self._state_text(tv, name) + " Nisam ništa pokrenuo.",
             agent="tv",
             data={"acted": False},
+        )
+
+    async def _on(self, tv: State, name: str) -> BrainReply:
+        """Wake the set with the house's own script, and do nothing else."""
+        if tv.state != "off" and tv.state not in _DOWN:
+            return BrainReply(
+                handled=True,
+                text=f"{name} je već uključen.",
+                agent="tv",
+                data={"acted": False},
+            )
+        if self._gateway is None or self._hass.states.get(TV_ON_SCRIPT) is None:
+            return BrainReply(
+                handled=True,
+                text="Ne mogu da upalim televizor: nema skripte za paljenje.",
+                agent="tv",
+                ok=False,
+                data={"acted": False},
+            )
+        res = await self._gateway.async_execute(
+            AgentIdentity(AGENT_ID, PermissionLevel.CONTROLLED_EXECUTION),
+            ToolCall(
+                "script",
+                "turn_on",
+                [TV_ON_SCRIPT],
+                task_id=new_task_id(),
+                reason="Glasovna naredba: upali televizor",
+            ),
+        )
+        ok = res.ok  # not in observe mode: nothing was sent
+        return BrainReply(
+            handled=True,
+            text="Palim televizor." if ok else "Televizor nisam uspeo da upalim.",
+            agent="tv",
+            ok=ok,
+            data={"acted": ok},
         )
 
     @staticmethod

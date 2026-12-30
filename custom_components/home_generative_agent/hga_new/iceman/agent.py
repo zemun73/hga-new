@@ -13,6 +13,7 @@ free models' terms allow the provider to keep and train on what is sent).
 from __future__ import annotations
 
 import json
+import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -75,6 +76,7 @@ class IcemanTask:
     task_id: str = field(default_factory=new_task_id)
     notes: list[str] = field(default_factory=list)  # relevant memory, rules
     language: Lang | None = None  # None: the goal's language, else HA's
+    within_s: float | None = None  # a plan later than this is not carried out
 
 
 @dataclass(slots=True)
@@ -160,6 +162,7 @@ class IcemanAgent:
             granted=task.granted.name,
             language=lang,
         )
+        started = time.monotonic()
         attempts: list[dict[str, Any]] = []
         plan: IcemanPlan | None = None
         model_key: str | None = None
@@ -219,6 +222,18 @@ class IcemanAgent:
                 plan,
                 [],
                 attempts,
+            )
+        took = time.monotonic() - started
+        if task.within_s is not None and took > task.within_s:
+            return self._finish(
+                task,
+                TaskStatus.FAILED,
+                TEXT[lang]["late"],
+                model_key,
+                plan,
+                [],
+                attempts,
+                error=f"plan took {took:.0f} s, limit {task.within_s:.0f} s",
             )
         results: list[tuple[ToolCall, GatewayResult]] = []
         for action in plan.actions:

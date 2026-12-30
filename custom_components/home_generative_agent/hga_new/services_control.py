@@ -36,7 +36,7 @@ from .memory import (
     learned_notes,
     suggestion_key,
 )
-from .scenes import DEFAULT_SCENE_LAMPS, lamp_candidates
+from .scenes import DEFAULT_SCENE_LAMPS, asked_for_scene, lamp_candidates
 from .types import PermissionLevel
 
 if TYPE_CHECKING:
@@ -150,6 +150,18 @@ def register(  # noqa: PLR0915, C901 - one handler per service
         if call.data["action"] == "restore":
             out = await mgr.async_restore()
         else:
+            said = rt.orchestrator.last_unrouted if rt.orchestrator else None
+            if not asked_for_scene(said, time.monotonic()):
+                rt.audit.record(
+                    "scene_not_asked",
+                    request=call.data["request"][:120],
+                    said=said[0][:120] if said else None,
+                )
+                return {
+                    "status": "failed",
+                    "summary": "the sentence did not ask for a scene",
+                    "changed": [],
+                }
             ids = list(call.data.get("entity_id") or [])
             if not ids:
                 ids = list(DEFAULT_SCENE_LAMPS)

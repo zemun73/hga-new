@@ -16,11 +16,13 @@ lamp back exactly as it was (on or off, brightness, colour).
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
 from .devices import dev
+from .memory.semantic import fold
 from .types import (
     AgentIdentity,
     ExecutionOutcome,
@@ -61,6 +63,14 @@ DEFAULT_SCENE_LAMPS: tuple[str, ...] = (
     dev("light.wiz_rgbw_tunable_fd54fe"),
 )
 _MAX_SNAPSHOT_AGE_S = 12 * 3600
+SCENE_WITHIN_S = 20.0  # later than this the lights would change "by themselves"
+_JUST_SAID_S = 90.0  # a scene this soon after a sentence is the answer to it
+# what somebody who wants the lights changed for a mood says
+_SCENE_WORDS = re.compile(
+    r"\b(scen|atmosfer|ambijent|raspolozen|ugodjaj|ugodaj|svetl|osvetl|lamp|mrak|"
+    r"film|serij|utakmic|bioskop|gleda|cita|horor|vecer|romant|zurk|opust|relaks|"
+    r"odmor|spava|prigus|boj|toplo|movie|light|mood|watch|read|dinner|party|relax)"
+)
 _COLOR_ATTRS = ("brightness", "color_temp_kelvin", "hs_color")
 _KELVIN_MODES = {"color_temp"}
 _HS_MODES = {"hs", "rgb", "rgbw", "rgbww", "xy"}
@@ -153,6 +163,19 @@ def restore_calls(snap: Mapping[str, Mapping[str, Any]]) -> list[ToolCall]:
     return calls
 
 
+def asked_for_scene(said: tuple[str, float] | None, now: float) -> bool:
+    """
+    Return whether the sentence just heard can be a wish for a scene.
+
+    ``said`` is the last sentence no rule owned and when (``time.monotonic``).
+    A model that adds a scene to "upali televizor" does what nobody asked for.
+    Without a fresh sentence (a button, an automation) the scene is allowed.
+    """
+    if said is None or now - said[1] > _JUST_SAID_S:
+        return True
+    return bool(_SCENE_WORDS.search(fold(said[0])))
+
+
 def build_goal(request: str, lang: str) -> str:
     """Return the task ICEMAN gets for a scene request."""
     if lang == "en":
@@ -211,6 +234,7 @@ class SceneManager:
             granted=PermissionLevel.CONTROLLED_EXECUTION,
             notes=SCENE_NOTES[lang],
             language=cast("Any", lang) if language in SCENE_NOTES else None,
+            within_s=SCENE_WITHIN_S,
         )
         res = await self._agent.async_run(task)
         changed = [

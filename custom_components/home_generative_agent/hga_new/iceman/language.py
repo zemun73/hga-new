@@ -184,6 +184,7 @@ TEXT: dict[Lang, dict[str, str]] = {
         "no_model": "nijedan model nije dostupan",
         "bad_plan": "model nije vratio ispravan plan",
         "done": "gotovo",
+        "late": "plan je stigao prekasno, ništa nije menjano",
         "missing": "ne postoji",
     },
     "en": {
@@ -192,6 +193,7 @@ TEXT: dict[Lang, dict[str, str]] = {
         "no_model": "no model is available",
         "bad_plan": "the model did not return a valid plan",
         "done": "done",
+        "late": "the plan came too late, nothing was changed",
         "missing": "does not exist",
     },
 }

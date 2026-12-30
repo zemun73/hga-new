@@ -16,6 +16,7 @@ from custom_components.home_generative_agent.hga_new.model_router.defaults impor
     freellmapi_specs,
 )
 from custom_components.home_generative_agent.hga_new.scenes import (
+    asked_for_scene,
     build_goal,
     lamp_candidates,
     restore_calls,
@@ -105,3 +106,12 @@ def test_snapshot_and_restore() -> None:
 def test_goal_language() -> None:
     assert build_goal("x", "en").startswith("Create")
     assert build_goal("x", "sr").startswith("Napravi")
+
+
+def test_a_scene_only_when_the_sentence_asked_for_it() -> None:
+    assert not asked_for_scene(("Kupane televizor.", 100.0), 104.0)
+    assert not asked_for_scene(("upali televizor i zvučnik", 100.0), 104.0)
+    assert asked_for_scene(("napravi scenu za večeru", 100.0), 104.0)
+    assert asked_for_scene(("gledaćemo nešto strašno", 100.0), 104.0)
+    assert asked_for_scene(("Kupane televizor.", 100.0), 400.0)  # long ago
+    assert asked_for_scene(None, 5.0)  # a button, an automation

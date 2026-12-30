@@ -209,6 +209,16 @@ async def test_no_model_available_fails_cleanly(home) -> None:
     assert audit.records()[-1]["status"] == "neuspesno"
 
 
+async def test_a_late_plan_is_not_carried_out(home) -> None:
+    oc = ScriptedOpenCode({"iceman-free": [plan(OFF)]})
+    agent, _, _ = make_agent(home, oc)
+    task = IcemanTask("ugasi lampu 3", ["light.lampa_3"], within_s=-1.0)
+    res = await agent.async_run(task)
+    assert res.status is TaskStatus.FAILED
+    assert res.results == []
+    assert home.states.get("light.lampa_3").state == "on"
+
+
 async def test_question_back_to_user(home) -> None:
     oc = ScriptedOpenCode({"iceman-free": [plan(needs_user="Koju lampu?")]})
     agent, _, _ = make_agent(home, oc)

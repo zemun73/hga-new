@@ -9,6 +9,8 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- "Upali televizor" switches the television on at once and nothing else, also when the speech-to-text spoils the verb ("Kupane televizor").
+- The model may build a lighting scene only when the sentence asked for one, and a scene that takes longer than 20 seconds to plan is not carried out.
 - "Zašto si ugasio klimu", "ko je upalio svetlo u kuhinji": the brain answers from its log who decided (Nano, the big model, the house rules, you by voice), when and why, and says so when it was not the brain.
 - Nano no longer collects a player's pauses between songs, or what an automation did, as the user's corrections; the false ones already stored are dropped.
 - The memory keeps the newest 20 routine records per action and device, so it has room for what is learned; reading them for bookkeeping no longer counts as use.

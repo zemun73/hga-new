@@ -102,6 +102,7 @@ class AgentOrchestrator:
         self.routes: dict[str, int] = {}
         self.outcomes: dict[str, deque[bool]] = {}
         self.unrouted = 0
+        self.last_unrouted: tuple[str, float] | None = None  # (sentence, when)
         self._last: tuple[str, float] | None = None  # (request, when)
         self.heard = HeardFixer()
 
@@ -193,6 +194,7 @@ class AgentOrchestrator:
                 self._remember(text, agent.name)
             return reply
         self.unrouted += 1
+        self.last_unrouted = (text, time.monotonic())
         self._audit.record("orchestrator_unrouted", source=source, text=text[:120])
         return BrainReply(handled=False)
 
