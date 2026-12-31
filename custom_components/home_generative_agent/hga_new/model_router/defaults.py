@@ -185,39 +185,6 @@ def freellmapi_specs(plan_model: str, quick_model: str = "auto") -> list[ModelSp
     ]
 
 
-# OVHcloud AI Endpoints: open access without an account, two requests a minute
-# for each model, run in France, prompts not stored. Best first.
-OVH_PROVIDER = "ovh"
-OVH_BASE_URL = "https://oai.endpoints.kepler.ai.cloud.ovh.net/v1"
-OVH_RPM = 2
-OVH_FIRST = 3
-OVH_MODELS = (
-    "gpt-oss-120b",
-    "Qwen3.8-27B",
-    "DeepSeek-V4.1-Flash-1017",
-    "Qwen3.5-397B-A17B",
-    "Mistral-Small-3.2-24B-Instruct-2506",
-    "Meta-Llama-3_3-70B-Instruct",
-)
-
-
-def ovh_specs(*, base_priority: int = 0) -> list[ModelSpec]:
-    """Return OVHcloud's open models; each has its own small allowance."""
-    return [
-        ModelSpec(
-            provider=OVH_PROVIDER,
-            model=model,
-            # The first three answer before the other providers, the rest after.
-            priority=base_priority + n + (0 if n < OVH_FIRST else 10),
-            profiles=TEXT_ONLY,
-            supports_tools=False,
-            rpm=OVH_RPM,
-            timeout_s=45.0,
-        )
-        for n, model in enumerate(OVH_MODELS)
-    ]
-
-
 def opencode_free_specs(
     listed: list[dict[str, Any]], *, base_priority: int = 120
 ) -> list[ModelSpec]:

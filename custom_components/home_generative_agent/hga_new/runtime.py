@@ -110,13 +110,7 @@ from .model_router import (
     OpenAICompatibleAdapter,
     QuotaTracker,
 )
-from .model_router.defaults import (
-    OVH_BASE_URL,
-    OVH_PROVIDER,
-    build_specs,
-    freellmapi_specs,
-    ovh_specs,
-)
+from .model_router.defaults import build_specs, freellmapi_specs
 from .model_router.discovery import discover_reserve_models
 from .model_router.router import ModelSpec, TaskProfile
 from .music.adapter import MusicAssistantAdapter
@@ -437,7 +431,6 @@ def model_specs(data: dict[str, Any]) -> list[ModelSpec]:
     wanted = {primary, fallback} - {""}
     out = []
     if free_router:
-        out.extend(ovh_specs())
         out.extend(freellmapi_specs(free_router[2]))
     for spec in specs:
         if spec.provider != "opencode":
@@ -483,9 +476,6 @@ async def async_setup_hga_new(  # noqa: PLR0915
     if free_router := freellmapi_settings(data):
         adapters["freellmapi"] = OpenAICompatibleAdapter(
             "freellmapi", free_router[1], transport, base_url=free_router[0]
-        )
-        adapters[OVH_PROVIDER] = OpenAICompatibleAdapter(
-            OVH_PROVIDER, "", transport, base_url=OVH_BASE_URL
         )
     router = ModelRouter(
         adapters,
