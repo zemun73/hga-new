@@ -9,6 +9,7 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- With FreeLLMAPI set up, two free Kilo models (no account) answer the brain's background questions when every other model has failed. Kilo may log and train on what it is sent, which includes the state of the house, so they are never asked before that.
 - The brain's model router uses every free OpenCode model, and a model that has not answered within 3 seconds no longer holds the request up: the next one is asked beside it and the first good answer wins.
 - "Upali televizor" switches the television on at once and nothing else, also when the speech-to-text spoils the verb ("Kupane televizor").
 - The model may build a lighting scene only when the sentence asked for one, and a scene that takes longer than 45 seconds to plan is not carried out.

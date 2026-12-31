@@ -7,6 +7,7 @@ request, supports what it needs (tools) and is not cooling down. A failure
 moves to the next candidate with the same messages, so the task keeps its
 state. The number of attempts per request is bounded. A slow model does not hold
 the request up either: after ``hedge_s`` the next one is asked side by side.
+A ``last_resort`` model is asked only when no other model is left to ask.
 """
 
 from __future__ import annotations
@@ -85,6 +86,8 @@ class ModelSpec:
     max_request_tokens: int | None = None
     timeout_s: float = 60.0
     limit_group: str | None = None  # models that share one free allowance
+    # Its provider may keep what it is sent: only when every other model failed.
+    last_resort: bool = False
 
     @property
     def key(self) -> str:
@@ -233,6 +236,8 @@ class ModelRouter:
         for spec in self._specs:
             if profile not in spec.profiles or spec.key in avoid:
                 continue
+            if spec.last_resort and avoid:
+                continue  # a second opinion is no reason to use a last resort
             if needs_tools and spec.supports_tools is False:
                 skipped.append(Attempt(spec.key, "skipped", "no tool support"))
                 continue
@@ -248,12 +253,12 @@ class ModelRouter:
                 continue
             usable.append(spec)
 
-        def order(s: ModelSpec) -> tuple[int, int, int, int]:
+        def order(s: ModelSpec) -> tuple[bool, int, int, int, int]:
             unknown_tools = 1 if needs_tools and s.supports_tools is None else 0
             ratio = self.bad_ratio(s.key)
             unreliable = 1 if ratio is not None and ratio > BAD_RATIO_LIMIT else 0
             wanted = 0 if any(p in s.key for p in prefer) else 1
-            return (unknown_tools, unreliable, wanted, s.priority)
+            return (s.last_resort, unknown_tools, unreliable, wanted, s.priority)
 
         usable.sort(key=order)
         return usable, skipped
@@ -277,7 +282,7 @@ class ModelRouter:
                 spec.model, messages, max_tokens=max_tokens, timeout=timeout
             )
 
-    async def complete(
+    async def complete(  # noqa: PLR0915
         self,
         profile: TaskProfile,
         messages: list[dict[str, Any]],
@@ -297,6 +302,7 @@ class ModelRouter:
         waiting = deque(usable)
         running: dict[asyncio.Task[ChatResult], ModelSpec] = {}
         tries = 0
+        untried = False  # an ordinary model was left out by the attempt budget
 
         async def ask(spec: ModelSpec) -> ChatResult:
             async with self._sems[spec.provider]:
@@ -311,10 +317,17 @@ class ModelRouter:
                 )
 
         def start_next() -> bool:
-            nonlocal tries
+            nonlocal tries, untried
             while waiting:
+                if waiting[0].last_resort and running:
+                    return False  # someone may still answer
                 spec = waiting.popleft()
-                if tries >= self._max_attempts:
+                if spec.last_resort:
+                    if untried:
+                        attempts.append(Attempt(spec.key, "skipped", "last resort"))
+                        continue
+                elif tries >= self._max_attempts:
+                    untried = True
                     attempts.append(Attempt(spec.key, "skipped", "attempt budget used"))
                     continue
                 # Another request may have cooled this model down meanwhile.
@@ -330,7 +343,11 @@ class ModelRouter:
 
         try:
             while running or start_next():
-                more = len(running) < MAX_AT_ONCE and self._hedge_s and waiting
+                more = (
+                    self._hedge_s
+                    and len(running) < MAX_AT_ONCE
+                    and any(not s.last_resort for s in waiting)
+                )
                 done, _ = await asyncio.wait(
                     running,
                     timeout=self._hedge_s if more else None,

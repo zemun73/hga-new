@@ -185,6 +185,30 @@ def freellmapi_specs(plan_model: str, quick_model: str = "auto") -> list[ModelSp
     ]
 
 
+# Kilo Gateway: free models without an account, 200 requests an hour for the
+# whole house. Kilo may log prompts and train on them, and they carry the state
+# of the house, so these are asked only when every other model has failed.
+KILO_PROVIDER = "kilo"
+KILO_BASE_URL = "https://api.kilo.ai/api/gateway"
+KILO_MODELS = ("kilo-auto/free", "upstage/solar-mini-4-5-free")
+
+
+def kilo_specs(*, base_priority: int = 900) -> list[ModelSpec]:
+    """Return Kilo's free models, the last resort."""
+    return [
+        ModelSpec(
+            provider=KILO_PROVIDER,
+            model=model,
+            priority=base_priority + n,
+            profiles=ALL,
+            supports_tools=True,
+            timeout_s=45.0,
+            last_resort=True,
+        )
+        for n, model in enumerate(KILO_MODELS)
+    ]
+
+
 def opencode_free_specs(
     listed: list[dict[str, Any]], *, base_priority: int = 120
 ) -> list[ModelSpec]:

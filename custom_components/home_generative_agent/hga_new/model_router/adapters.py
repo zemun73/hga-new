@@ -198,6 +198,8 @@ class OpenAICompatibleAdapter:
         return f"OpenAICompatibleAdapter({self.provider!r}, {self._base!r})"
 
     def _headers(self) -> dict[str, str]:
+        if not self._key:  # open access, no account (Kilo)
+            return dict(self._extra)
         return {"Authorization": f"Bearer {self._key}", **self._extra}
 
     async def chat(

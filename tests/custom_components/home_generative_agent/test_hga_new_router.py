@@ -23,10 +23,12 @@ from custom_components.home_generative_agent.hga_new.model_router import (
     TransientError,
 )
 from custom_components.home_generative_agent.hga_new.model_router.adapters import (
+    OpenAICompatibleAdapter,
     parse_retry_after,
 )
 from custom_components.home_generative_agent.hga_new.model_router.defaults import (
     build_specs,
+    kilo_specs,
     opencode_free_specs,
     openrouter_free_specs,
 )
@@ -416,3 +418,62 @@ def test_only_the_free_opencode_models_are_added() -> None:
     ]
     assert {s.limit_group for s in specs} == {"opencode-zen"}
     assert all(TaskProfile.TOOL_CALLING not in s.profiles for s in specs)
+
+
+def last(model: str, prio: int = 0) -> ModelSpec:
+    return spec("p", model, prio, last_resort=True)
+
+
+async def test_a_last_resort_waits_for_a_slow_model() -> None:
+    adapter = SlowAdapter("p", {"slow": [0.1]})
+    router = ModelRouter(
+        {"p": adapter}, [last("k"), spec("p", "slow", 5)], QuotaTracker(), hedge_s=0.01
+    )
+    res = await router.complete(TaskProfile.FAST, MSG, prefer=("p/k",))
+    assert res.model_key == "p/slow"
+    assert [c[0] for c in adapter.calls] == ["slow"]
+
+
+async def test_a_last_resort_answers_when_all_others_failed() -> None:
+    adapter = FakeAdapter(
+        "p", {"a": [TransientError("x")], "b": [RateLimitedError("y")]}
+    )
+    router = ModelRouter(
+        {"p": adapter},
+        [last("k"), spec("p", "a", 1), spec("p", "b", 2)],
+        QuotaTracker(),
+        max_attempts=2,
+        hedge_s=1.0,
+    )
+    res = await router.complete(TaskProfile.FAST, MSG)
+    assert res.model_key == "p/k"
+    assert [c[0] for c in adapter.calls] == ["a", "b", "k"]
+
+
+async def test_a_last_resort_rests_while_another_model_is_untried() -> None:
+    adapter = FakeAdapter("p", {"a": [TransientError("x")]})
+    router = ModelRouter(
+        {"p": adapter},
+        [last("k"), spec("p", "a", 1), spec("p", "b", 2)],
+        QuotaTracker(),
+        max_attempts=1,
+    )
+    with pytest.raises(NoModelAvailableError):
+        await router.complete(TaskProfile.FAST, MSG)
+    assert [c[0] for c in adapter.calls] == ["a"]
+
+
+async def test_a_second_opinion_never_uses_a_last_resort() -> None:
+    adapter = FakeAdapter("p", {})
+    router = ModelRouter({"p": adapter}, [last("k"), spec("p", "a", 1)], QuotaTracker())
+    with pytest.raises(NoModelAvailableError):
+        await router.complete(TaskProfile.FAST, MSG, avoid=frozenset({"p/a"}))
+    assert adapter.calls == []
+
+
+def test_kilo_is_only_a_last_resort_and_sends_no_key() -> None:
+    assert all(s.last_resort for s in kilo_specs())
+    open_one = OpenAICompatibleAdapter("kilo", "", None, base_url="https://x/v1")
+    assert open_one._headers() == {}
+    keyed = OpenAICompatibleAdapter("y", "k", None, base_url="https://x/v1")
+    assert keyed._headers() == {"Authorization": "Bearer k"}

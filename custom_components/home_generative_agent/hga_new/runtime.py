@@ -110,7 +110,13 @@ from .model_router import (
     OpenAICompatibleAdapter,
     QuotaTracker,
 )
-from .model_router.defaults import build_specs, freellmapi_specs
+from .model_router.defaults import (
+    KILO_BASE_URL,
+    KILO_PROVIDER,
+    build_specs,
+    freellmapi_specs,
+    kilo_specs,
+)
 from .model_router.discovery import discover_reserve_models
 from .model_router.router import ModelSpec, TaskProfile
 from .music.adapter import MusicAssistantAdapter
@@ -432,6 +438,7 @@ def model_specs(data: dict[str, Any]) -> list[ModelSpec]:
     out = []
     if free_router:
         out.extend(freellmapi_specs(free_router[2]))
+        out.extend(kilo_specs())
     for spec in specs:
         if spec.provider != "opencode":
             out.append(spec)  # a reserve: listed only when its key is set
@@ -476,6 +483,9 @@ async def async_setup_hga_new(  # noqa: PLR0915
     if free_router := freellmapi_settings(data):
         adapters["freellmapi"] = OpenAICompatibleAdapter(
             "freellmapi", free_router[1], transport, base_url=free_router[0]
+        )
+        adapters[KILO_PROVIDER] = OpenAICompatibleAdapter(
+            KILO_PROVIDER, "", transport, base_url=KILO_BASE_URL
         )
     router = ModelRouter(
         adapters,
