@@ -24,6 +24,7 @@ from typing import TYPE_CHECKING, Any
 from .devices import dev
 from .gateway.policy import DEFAULT_PROTECTED
 from .lightcmd import AGENT, BUDGET_POOL, STEP, parse_percent
+from .memory.past import tells_past
 from .memory.semantic import fold
 from .orchestrator import BrainReply
 from .types import ToolCall, new_task_id
@@ -72,12 +73,14 @@ _OTHER = re.compile(
 )
 _OFF = re.compile(r"\b(ugasi\w*|gasi\w*|iskljuci\w*|skini)\b")
 _ON = re.compile(r"\b(upali\w*|pali\w*|ukljuci\w*)\b")
-_UP = re.compile(r"\b(pojaca\w*|povecaj\w*|jace|svetlije|toplije)\b")
-_DOWN = re.compile(r"\b(smanji\w*|zatamni\w*|prigusi\w*|slabije|tamnije|hladnije)\b")
+# "pojačalo" is a device and "pojačao" the past: neither asks for more
+_UP = re.compile(r"\b(pojaca(?!l|n|o\b)\w*|povecaj\w*|jace|svetlije|toplije)\b")
+_DOWN = re.compile(
+    r"\b(smanji\w*|zatamni\w*|prigusi\w*|stisaj\w*|utisaj\w*|slabije|tamnije|"
+    r"hladnije)\b"
+)
 _PAUSE = re.compile(r"\b(pauziraj\w*|zaustavi\w*|stopiraj\w*)\b")
 _PLAY = re.compile(r"\b(nastavi\w*|vrati\s+zvuk)\b")
-_VOL_UP = re.compile(r"\b(pojaca\w*|glasnije)\b")
-_VOL_DOWN = re.compile(r"\b(stisaj\w*|smanji\w*\s+zvuk|tisje)\b")
 _TEMP = re.compile(r"\b(?:na\s+)?(\d{2}(?:[.,]\d)?)\s*(?:stepen\w*|c\b|°)")
 _LISTING = re.compile(
     r"\b(sta|koja|koje)\b.*\b(upaljen\w*|ukljucen\w*|radi|gori|svetli)\b"
@@ -318,7 +321,7 @@ class EntityCatalog:
 def verb_of(text: str) -> str | None:
     """Return the kind of request in a sentence, or None when it is not one."""
     t = fold(text)
-    if _QUESTION.search(t) or _OTHER.search(t):
+    if _QUESTION.search(t) or _OTHER.search(t) or tells_past(t):
         return None
     for name, pattern in (
         ("off", _OFF),

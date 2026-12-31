@@ -195,6 +195,7 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Fixed
 
+- A sentence that only mentions the amplifier ("pojačalo") was taken for "pojačaj", so a question about it, "smanji pojačalo" and "stišaj pojačalo" all turned the volume up. A question about the past ("kada si upalio lampu") no longer switches the device.
 - **"Pusti nešto iz moje biblioteke" worked only in words.** The `pusti_iz_biblioteke` script sent `favorite: false` to Music Assistant 2.11, which answers that with an empty list, so the script always stopped with "Biblioteka nema rezultata" while the voice model still said it was playing a mix. `favorite` is now sent only when favourites are asked for.
 
 ### Added

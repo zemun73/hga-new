@@ -3,6 +3,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from custom_components.home_generative_agent.hga_new.catalog import (
     CatalogCommandAgent,
     EntityCatalog,
@@ -142,3 +144,44 @@ async def test_the_amplifier_volume_is_the_streamers(hass) -> None:
     assert calls[0].service == "volume_set"
     assert calls[0].entity_ids == ["media_player.cambrige_strimer"]
     assert calls[0].data == {"volume_level": 0.6}
+
+
+@pytest.mark.parametrize(
+    ("text", "verb"),
+    [
+        ("pojačaj pojačalo", "up"),
+        ("pojačalo pojačaj", "up"),
+        ("možeš li da pojačaš pojačalo", "up"),
+        ("smanji pojačalo", "down"),
+        ("stišaj pojačalo", "down"),
+        ("utišaj pojačalo", "down"),
+        ("pojačalo na 40 posto", "set"),
+        ("ugasi pojačalo", "off"),
+        ("upali pojačalo", "on"),
+        ("upali lampu u kuhinji kao juče", "on"),
+        ("sećaš li se kada je bio problem sa pojačalom", None),
+        ("pojačalo je preglasno", None),
+        ("kada je Dušan pojačao pojačalo", None),
+        ("sećaš li se kada si ugasio pojačalo", None),
+        ("juče se pojačalo nije upalilo", None),
+        ("kada si upalio lampu u kuhinji", None),
+    ],
+)
+def test_the_amplifier_is_not_a_command_and_neither_is_the_past(text, verb) -> None:
+    assert verb_of(text) == verb
+
+
+def test_a_past_question_is_no_light_command() -> None:
+    assert not is_command("kada si upalio svetlo u kuhinji na 40 posto")
+    assert is_command("upali svetlo u kuhinji na 40 posto")
+    assert is_command("pojačaj svetlo u kuhinji")
+
+
+async def test_a_question_about_the_amplifier_sends_nothing(hass) -> None:
+    hass.states.async_set("switch.pojacalo", "on", {"friendly_name": "Pojačalo"})
+    cat = EntityCatalog(
+        hass, lambda: [{"name": "Dnevna soba", "entities": ["switch.pojacalo"]}]
+    )
+    agent = CatalogCommandAgent(hass, None, cat)  # type: ignore[arg-type]
+    assert not agent.wants("sećaš li se kada je bio problem sa pojačalom")
+    assert agent.wants("smanji pojačalo")

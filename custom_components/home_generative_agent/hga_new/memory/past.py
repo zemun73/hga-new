@@ -78,6 +78,23 @@ def is_history(question: str) -> bool:
     return route(_WHY.sub(" ", plain).strip()).intent in _INTENTS
 
 
+# 'kada si upalio lampu' tells what was done; 'upali lampu' asks for it.
+_DID = re.compile(
+    r"\b(?:po)?(?:ugasi|gasi|iskljuci|upali|pali|ukljuci|osvetli|pojaca|poveca|"
+    r"smanji|zatamni|prigusi|utisa|stisa|pauzira|zaustavi|stopira)(?:o|l[aoie])\b"
+)
+_DO = re.compile(
+    r"\b(?:ugasi|iskljuci|upali|ukljuci|osvetli|pojacaj|povecaj|smanji|zatamni|"
+    r"prigusi|utisaj|stisaj|pauziraj|zaustavi|stopiraj)(?:te)?\b"
+)
+
+
+def tells_past(text: str) -> bool:
+    """Return whether the sentence is about what was done, and asks for nothing."""
+    plain = fold(text)
+    return bool(_DID.search(plain)) and not _DO.search(plain) and is_history(text)
+
+
 def past_notes(
     memory: MemoryStore | None, question: str, *, now: datetime | None = None
 ) -> list[str]:

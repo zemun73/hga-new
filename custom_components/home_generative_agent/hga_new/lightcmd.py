@@ -18,6 +18,7 @@ import re
 from typing import TYPE_CHECKING, Any
 
 from .devices import dev
+from .memory.past import tells_past
 from .memory.semantic import fold
 from .orchestrator import BrainReply
 from .types import AgentIdentity, PermissionLevel, ToolCall, new_task_id
@@ -83,7 +84,8 @@ _OTHER = re.compile(
 )
 _OFF = re.compile(r"\b(ugasi\w*|gasi\w*|iskljuci\w*|skini)\b")
 _ON = re.compile(r"\b(upali\w*|pali\w*|ukljuci\w*|osvetli\w*)\b")
-_UP = re.compile(r"\b(pojaca\w*|povecaj\w*|jace|pojacati|svetlije)\b")
+# "pojačalo" is a device and "pojačao" the past: neither asks for more
+_UP = re.compile(r"\b(pojaca(?!l|n|o\b)\w*|povecaj\w*|jace|pojacati|svetlije)\b")
 _DOWN = re.compile(r"\b(smanji\w*|zatamni\w*|prigusi\w*|slabije|tamnije|stisaj\w*)\b")
 _MAX = re.compile(r"\b(maksimum\w*|maksimalno|do kraja|punom? sjaju|puno)\b")
 _MIN = re.compile(r"\b(minimum\w*|minimalno|najslabije|jedva)\b")
@@ -185,7 +187,7 @@ def is_command(text: str) -> bool:
     t = fold(text)
     if _BULB.search(t):
         return False  # one named bulb or a colour: the house catalog does it
-    if _QUESTION.search(t) or _OTHER.search(t):
+    if _QUESTION.search(t) or _OTHER.search(t) or tells_past(t):
         return False  # a question, or a sentence that also asks for something else
     verb = (
         _OFF.search(t)
