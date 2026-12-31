@@ -105,6 +105,7 @@ class OpenCodeClient:
         self._permissions = permissions if permissions is not None else DENY_ALL
         self._poll = poll_interval_s
         self._clock = clock
+        self._stopping: set[asyncio.Future[None]] = set()
 
     def __repr__(self) -> str:
         """Never show the password."""
@@ -228,8 +229,15 @@ class OpenCodeClient:
             raise BadRequestError(msg, provider=PROVIDER)
         started = self._clock()
         sid = await self.create_session(model, title="HGA ICEMAN task")
-        await self.prompt(sid, render_messages(messages))
-        msg = await self._wait(sid, timeout)
+        try:
+            await self.prompt(sid, render_messages(messages))
+            msg = await self._wait(sid, timeout)
+        except asyncio.CancelledError:
+            # Another model answered first: do not leave this one working.
+            stop = asyncio.ensure_future(self.interrupt(sid))
+            self._stopping.add(stop)
+            stop.add_done_callback(self._stopping.discard)
+            raise
         if msg.get("error"):
             err = msg["error"]
             text = str(err.get("message") if isinstance(err, dict) else err)

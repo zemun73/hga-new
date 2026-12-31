@@ -115,6 +115,11 @@ class QuotaTracker:
         st.last_error = "rate limited"
         return wait
 
+    def hold(self, key: str, wait_s: float) -> None:
+        """Rest a model because another one used up the allowance they share."""
+        st = self._get(key)
+        st.cooldown_until = max(st.cooldown_until, self._clock() + wait_s)
+
     def record_transient(self, key: str, error: str) -> bool:
         """Count a transient failure; return True when the circuit just opened."""
         st = self._get(key)

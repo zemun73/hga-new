@@ -66,6 +66,7 @@ class ModelInfo:
     context_window: int | None = None
     supports_tools: bool | None = None  # None: the provider does not say
     free: bool | None = None
+    available: bool | None = None  # FreeLLMAPI: usable with the keys it has
 
 
 @dataclass(slots=True)
@@ -311,6 +312,7 @@ class OpenAICompatibleAdapter:
                     if isinstance(params, list)
                     else None,
                     free=free,
+                    available=item.get("available"),
                 )
             )
         return out

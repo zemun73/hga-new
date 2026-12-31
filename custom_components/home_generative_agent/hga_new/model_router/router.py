@@ -5,7 +5,8 @@ Pick a model for a task, call it, and fall back without looping forever.
 A request goes to the first candidate that serves the task profile, fits the
 request, supports what it needs (tools) and is not cooling down. A failure
 moves to the next candidate with the same messages, so the task keeps its
-state. The number of attempts per request is bounded.
+state. The number of attempts per request is bounded. A slow model does not hold
+the request up either: after ``hedge_s`` the next one is asked side by side.
 """
 
 from __future__ import annotations
@@ -24,7 +25,6 @@ from .errors import (
     NoModelAvailableError,
     ProviderError,
     RateLimitedError,
-    TransientError,
 )
 
 if TYPE_CHECKING:
@@ -84,6 +84,7 @@ class ModelSpec:
     rpd: int | None = None
     max_request_tokens: int | None = None
     timeout_s: float = 60.0
+    limit_group: str | None = None  # models that share one free allowance
 
     @property
     def key(self) -> str:
@@ -96,7 +97,8 @@ class Attempt:
     """One try (or skip) recorded for audit and diagnostics."""
 
     model_key: str
-    outcome: str  # ok | skipped | rate_limited | transient | auth | bad_request | gone
+    # ok | slow | skipped | rate_limited | transient | auth | bad_request | gone
+    outcome: str
     detail: str | None = None
 
 
@@ -117,6 +119,7 @@ def estimate_tokens(messages: list[dict[str, Any]], tools: list | None = None) -
     return size // 4 + 1
 
 
+MAX_AT_ONCE = 2  # models asked side by side when the first is slow
 GRADE_WINDOW = 20  # last answers kept per model
 GRADE_MIN = 5  # fewer than this: no verdict yet
 BAD_RATIO_LIMIT = 0.4  # above it the model goes behind the reliable ones
@@ -133,8 +136,15 @@ class ModelRouter:
         *,
         max_attempts: int = 4,
         max_parallel_per_provider: int = 2,
+        hedge_s: float | None = None,
     ) -> None:
-        """Only specs whose provider has an adapter are routable."""
+        """
+        Only specs whose provider has an adapter are routable.
+
+        ``hedge_s``: a model that has not answered by then is not waited for
+        alone; the next one is asked too and the first good answer wins.
+        """
+        self._hedge_s = hedge_s
         self._adapters = adapters
         self._specs = [s for s in specs if s.provider in adapters]
         self._quota = quota
@@ -162,6 +172,10 @@ class ModelRouter:
             k: {"answers": len(g), "bad": sum(1 for x in g if not x)}
             for k, g in self._grades.items()
         }
+
+    def adapter(self, provider: str) -> ChatAdapter | None:
+        """Return the adapter of a provider, if it is set up."""
+        return self._adapters.get(provider)
 
     @property
     def quota(self) -> QuotaTracker:
@@ -280,64 +294,108 @@ class ModelRouter:
         usable, attempts = self.candidates(
             profile, needs_tools=bool(tools), est_tokens=est, avoid=avoid, prefer=prefer
         )
+        waiting = deque(usable)
+        running: dict[asyncio.Task[ChatResult], ModelSpec] = {}
         tries = 0
-        for spec in usable:
-            if tries >= self._max_attempts:
-                attempts.append(Attempt(spec.key, "skipped", "attempt budget used"))
-                continue
-            # A parallel request may have cooled this model down meanwhile.
-            ok, why = self._quota.can_use(spec.key, rpm=spec.rpm, rpd=spec.rpd)
-            if not ok:
-                attempts.append(Attempt(spec.key, "skipped", why))
-                continue
-            tries += 1
-            adapter = self._adapters[spec.provider]
-            self._quota.record_request(spec.key)
-            try:
-                async with self._sems[spec.provider]:
-                    result = await adapter.chat(
-                        spec.model,
-                        messages,
-                        tools=tools,
-                        max_tokens=max_tokens,
-                        temperature=temperature,
-                        response_json=response_json,
-                        timeout=spec.timeout_s,
-                    )
-            except RateLimitedError as err:
-                wait = self._quota.record_rate_limit(spec.key, err.retry_after)
-                attempts.append(
-                    Attempt(spec.key, "rate_limited", f"cooldown {wait:.0f}s")
+
+        async def ask(spec: ModelSpec) -> ChatResult:
+            async with self._sems[spec.provider]:
+                return await self._adapters[spec.provider].chat(
+                    spec.model,
+                    messages,
+                    tools=tools,
+                    max_tokens=max_tokens,
+                    temperature=temperature,
+                    response_json=response_json,
+                    timeout=spec.timeout_s,
                 )
-                continue
-            except AuthError as err:
-                # The key is per provider: every model of it is unusable.
-                for other in self._specs:
-                    if other.provider == spec.provider:
-                        self._quota.disable(other.key, f"auth: {err}")
-                attempts.append(Attempt(spec.key, "auth", str(err)[:200]))
-                continue
-            except ModelGoneError as err:
-                self._quota.disable(spec.key, f"model gone: {err}")
-                attempts.append(Attempt(spec.key, "gone", str(err)[:200]))
-                continue
-            except BadRequestError as err:
-                if tools and "tool" in str(err).lower():
-                    spec.supports_tools = False
-                self._quota.record_transient(spec.key, f"bad request: {err}")
-                attempts.append(Attempt(spec.key, "bad_request", str(err)[:200]))
-                continue
-            except (TransientError, ProviderError) as err:
-                self._quota.record_transient(spec.key, str(err))
-                attempts.append(Attempt(spec.key, "transient", str(err)[:200]))
-                continue
-            tokens = (result.prompt_tokens or 0) + (result.completion_tokens or 0)
-            self._quota.record_success(
-                spec.key, tokens=tokens or None, latency_s=result.latency_s
-            )
-            if tools and result.tool_calls and spec.supports_tools is None:
-                spec.supports_tools = True
-            attempts.append(Attempt(spec.key, "ok"))
-            return RoutedResult(result=result, model_key=spec.key, attempts=attempts)
+
+        def start_next() -> bool:
+            nonlocal tries
+            while waiting:
+                spec = waiting.popleft()
+                if tries >= self._max_attempts:
+                    attempts.append(Attempt(spec.key, "skipped", "attempt budget used"))
+                    continue
+                # Another request may have cooled this model down meanwhile.
+                ok, why = self._quota.can_use(spec.key, rpm=spec.rpm, rpd=spec.rpd)
+                if not ok:
+                    attempts.append(Attempt(spec.key, "skipped", why))
+                    continue
+                tries += 1
+                self._quota.record_request(spec.key)
+                running[asyncio.ensure_future(ask(spec))] = spec
+                return True
+            return False
+
+        try:
+            while running or start_next():
+                more = len(running) < MAX_AT_ONCE and self._hedge_s and waiting
+                done, _ = await asyncio.wait(
+                    running,
+                    timeout=self._hedge_s if more else None,
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                if not done:
+                    start_next()  # slow, not failed: ask the next one alongside
+                    continue
+                # Finished together: the one asked first wins.
+                for task in [t for t in running if t in done]:
+                    spec = running.pop(task)
+                    err = task.exception()
+                    if err is not None:
+                        attempts.append(self._failed(spec, err, tools=bool(tools)))
+                        continue
+                    result = task.result()
+                    self._answered(spec, result, tools=bool(tools))
+                    attempts.extend(
+                        Attempt(s.key, "slow", "another model answered first")
+                        for s in running.values()
+                    )
+                    attempts.append(Attempt(spec.key, "ok"))
+                    return RoutedResult(
+                        result=result, model_key=spec.key, attempts=attempts
+                    )
+        finally:
+            for task in running:
+                task.cancel()
+            if running:
+                await asyncio.gather(*running, return_exceptions=True)
         msg = f"no model could answer the {profile.value} request"
         raise NoModelAvailableError(msg, attempts)
+
+    def _answered(self, spec: ModelSpec, result: ChatResult, *, tools: bool) -> None:
+        """Count a good answer."""
+        tokens = (result.prompt_tokens or 0) + (result.completion_tokens or 0)
+        self._quota.record_success(
+            spec.key, tokens=tokens or None, latency_s=result.latency_s
+        )
+        if tools and result.tool_calls and spec.supports_tools is None:
+            spec.supports_tools = True
+
+    def _failed(self, spec: ModelSpec, err: BaseException, *, tools: bool) -> Attempt:
+        """Count a failure and say what it was; anything unexpected is raised."""
+        if isinstance(err, RateLimitedError):
+            wait = self._quota.record_rate_limit(spec.key, err.retry_after)
+            for other in self._specs:
+                if spec.limit_group and other.limit_group == spec.limit_group:
+                    self._quota.hold(other.key, wait)
+            return Attempt(spec.key, "rate_limited", f"cooldown {wait:.0f}s")
+        if isinstance(err, AuthError):
+            # The key is per provider: every model of it is unusable.
+            for other in self._specs:
+                if other.provider == spec.provider:
+                    self._quota.disable(other.key, f"auth: {err}")
+            return Attempt(spec.key, "auth", str(err)[:200])
+        if isinstance(err, ModelGoneError):
+            self._quota.disable(spec.key, f"model gone: {err}")
+            return Attempt(spec.key, "gone", str(err)[:200])
+        if isinstance(err, BadRequestError):
+            if tools and "tool" in str(err).lower():
+                spec.supports_tools = False
+            self._quota.record_transient(spec.key, f"bad request: {err}")
+            return Attempt(spec.key, "bad_request", str(err)[:200])
+        if isinstance(err, ProviderError):
+            self._quota.record_transient(spec.key, str(err))
+            return Attempt(spec.key, "transient", str(err)[:200])
+        raise err

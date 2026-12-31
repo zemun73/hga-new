@@ -63,7 +63,7 @@ DEFAULT_SCENE_LAMPS: tuple[str, ...] = (
     dev("light.wiz_rgbw_tunable_fd54fe"),
 )
 _MAX_SNAPSHOT_AGE_S = 12 * 3600
-SCENE_WITHIN_S = 20.0  # later than this the lights would change "by themselves"
+SCENE_WITHIN_S = 45.0  # later than this the lights would change "by themselves"
 _JUST_SAID_S = 90.0  # a scene this soon after a sentence is the answer to it
 # what somebody who wants the lights changed for a mood says
 _SCENE_WORDS = re.compile(

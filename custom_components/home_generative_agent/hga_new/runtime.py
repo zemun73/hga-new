@@ -404,6 +404,10 @@ def find_subentry(entry: ConfigEntry) -> ConfigSubentry | None:
     return None
 
 
+MODEL_SLOW_S = 3.0  # a model slower than this gets a second one beside it
+MODEL_ATTEMPTS = 6
+
+
 def model_specs(data: dict[str, Any]) -> list[ModelSpec]:
     """Primary and fallback OpenCode models, plus the reserves that have a key."""
     primary = str(data.get(CONF_PRIMARY_MODEL) or DEFAULT_PRIMARY_MODEL).strip()
@@ -473,11 +477,16 @@ async def async_setup_hga_new(  # noqa: PLR0915
         adapters["freellmapi"] = OpenAICompatibleAdapter(
             "freellmapi", free_router[1], transport, base_url=free_router[0]
         )
-    router = ModelRouter(adapters, model_specs(data), QuotaTracker())
-    if len(adapters) > 1:
-        entry.async_create_background_task(
-            hass, discover_reserve_models(router, adapters), "hga_new_reserve_models"
-        )
+    router = ModelRouter(
+        adapters,
+        model_specs(data),
+        QuotaTracker(),
+        max_attempts=MODEL_ATTEMPTS,
+        hedge_s=MODEL_SLOW_S,
+    )
+    entry.async_create_background_task(
+        hass, discover_reserve_models(router, adapters), "hga_new_reserve_models"
+    )
     audit = AuditLog(hass)
     entry.async_on_unload(install_log_redaction())
     await audit.async_load()

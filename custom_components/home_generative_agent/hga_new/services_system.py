@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import voluptuous as vol
 from homeassistant.core import SupportsResponse
@@ -230,7 +230,17 @@ def register(  # noqa: PLR0915, C901 - one handler per service
         except ProviderError as err:
             msg = f"OpenCode did not list its models: {err}"
             raise HomeAssistantError(msg) from err
-        return {"models": models}
+        out: dict[str, Any] = {"models": models}
+        free = rt.router.adapter("freellmapi")
+        if free is not None:
+            try:
+                out["freellmapi"] = [
+                    {"model": m.model_id, "available": m.available}
+                    for m in await cast("Any", free).list_models()
+                ]
+            except ProviderError as err:
+                out["freellmapi_error"] = str(err)[:200]
+        return out
 
     reg(
         SERVICE_OPENCODE_MODELS,

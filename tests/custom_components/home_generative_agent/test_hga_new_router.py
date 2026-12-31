@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from typing import Any
 
 import pytest
@@ -26,6 +27,7 @@ from custom_components.home_generative_agent.hga_new.model_router.adapters impor
 )
 from custom_components.home_generative_agent.hga_new.model_router.defaults import (
     build_specs,
+    opencode_free_specs,
     openrouter_free_specs,
 )
 
@@ -305,3 +307,112 @@ def test_parse_retry_after(headers: dict[str, str], expected: float | None) -> N
         assert got is None
     else:
         assert got == pytest.approx(expected)
+
+
+class SlowAdapter(FakeAdapter):
+    """A number in the script is how long the model takes to answer."""
+
+    def __init__(self, provider: str, script: dict[str, list[Any]]) -> None:
+        super().__init__(provider, script)
+        self.cancelled: list[str] = []
+
+    async def chat(self, model, messages, *, tools=None, **kw: Any) -> ChatResult:
+        step = self.script.get(model, ["ok"])[0]
+        if isinstance(step, float):
+            self.calls.append((model, tools))
+            try:
+                await asyncio.sleep(step)
+            except asyncio.CancelledError:
+                self.cancelled.append(model)
+                raise
+            return ChatResult(text=model, model=model)
+        return await super().chat(model, messages, tools=tools, **kw)
+
+
+async def test_a_slow_model_gets_a_second_one_beside_it() -> None:
+    adapter = SlowAdapter("p", {"slow": [30.0], "next": [0.01]})
+    router = ModelRouter(
+        {"p": adapter},
+        [spec("p", "slow", 0), spec("p", "next", 1), spec("p", "third", 2)],
+        QuotaTracker(),
+        hedge_s=0.02,
+    )
+    res = await asyncio.wait_for(router.complete(TaskProfile.FAST, MSG), 5)
+    assert res.model_key == "p/next"
+    assert adapter.cancelled == ["slow"]
+    assert [c[0] for c in adapter.calls] == ["slow", "next"]  # never all at once
+    assert [(a.model_key, a.outcome) for a in res.attempts] == [
+        ("p/slow", "slow"),
+        ("p/next", "ok"),
+    ]
+    assert router.quota.snapshot()["p/slow"]["failures"] == 0
+
+
+async def test_a_slow_model_still_wins_when_the_second_fails() -> None:
+    adapter = SlowAdapter("p", {"slow": [0.1], "bad": [TransientError("x")]})
+    router = ModelRouter(
+        {"p": adapter},
+        [spec("p", "slow", 0), spec("p", "bad", 1)],
+        QuotaTracker(),
+        hedge_s=0.01,
+    )
+    res = await router.complete(TaskProfile.FAST, MSG)
+    assert res.model_key == "p/slow"
+
+
+async def test_a_quick_model_is_asked_alone() -> None:
+    adapter = SlowAdapter("p", {})
+    router = ModelRouter(
+        {"p": adapter},
+        [spec("p", "a", 0), spec("p", "b", 1)],
+        QuotaTracker(),
+        hedge_s=1.0,
+    )
+    await router.complete(TaskProfile.FAST, MSG)
+    assert [c[0] for c in adapter.calls] == ["a"]
+
+
+async def test_cancelling_the_request_stops_the_models() -> None:
+    adapter = SlowAdapter("p", {"slow": [30.0]})
+    router = ModelRouter({"p": adapter}, [spec("p", "slow", 0)], QuotaTracker())
+    task = asyncio.ensure_future(router.complete(TaskProfile.FAST, MSG))
+    await asyncio.sleep(0.01)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert adapter.cancelled == ["slow"]
+
+
+async def test_a_shared_allowance_rests_the_whole_group() -> None:
+    adapter = FakeAdapter("p", {"a": [RateLimitedError("used up")]})
+    router = ModelRouter(
+        {"p": adapter},
+        [
+            spec("p", "a", 0, limit_group="zen"),
+            spec("p", "b", 1, limit_group="zen"),
+            spec("p", "c", 2),
+        ],
+        QuotaTracker(),
+    )
+    res = await router.complete(TaskProfile.FAST, MSG)
+    assert res.model_key == "p/c"
+    assert [c[0] for c in adapter.calls] == ["a", "c"]
+
+
+def test_only_the_free_opencode_models_are_added() -> None:
+    listed = [
+        {"model": "opencode/big-pickle", "enabled": True, "free": True},
+        {"model": "opencode/x-free", "enabled": True, "free": True},
+        {"model": "opencode/hy-flash-free", "enabled": True, "free": True},
+        {"model": "opencode/off-free", "enabled": False, "free": True},
+        {"model": "opencode/paid", "enabled": True, "free": True},
+        {"model": "opencode-go/big", "enabled": True, "free": True},
+    ]
+    specs = opencode_free_specs(listed)
+    assert [s.model for s in specs] == [
+        "opencode/hy-flash-free",
+        "opencode/big-pickle",
+        "opencode/x-free",
+    ]
+    assert {s.limit_group for s in specs} == {"opencode-zen"}
+    assert all(TaskProfile.TOOL_CALLING not in s.profiles for s in specs)

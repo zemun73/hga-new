@@ -23,6 +23,8 @@ ALL = frozenset(TaskProfile)
 TEXT_ONLY = frozenset(TaskProfile) - {TaskProfile.TOOL_CALLING}
 
 OPENCODE_PROVIDER = "opencode"
+ZEN_PICKLE = "opencode/big-pickle"
+ZEN_GROUP = "opencode-zen"
 # Added to OpenCode's priorities when free-tier providers are configured, so
 # they answer first and OpenCode (nearly unlimited tokens) is the last resort.
 OPENCODE_LAST_SHIFT = 100
@@ -180,6 +182,39 @@ def freellmapi_specs(plan_model: str, quick_model: str = "auto") -> list[ModelSp
             supports_tools=True,
             timeout_s=150.0,
         ),
+    ]
+
+
+def opencode_free_specs(
+    listed: list[dict[str, Any]], *, base_priority: int = 120
+) -> list[ModelSpec]:
+    """
+    Turn the OpenCode app's list into specs for its free models.
+
+    Only OpenCode Zen's own free models (named ``-free``, and ``big-pickle``):
+    other providers in the app may belong to a paid plan even when no price is
+    shown. They share one free allowance, so when it is used up all rest.
+    """
+    ids = [
+        str(m.get("model"))
+        for m in listed
+        if m.get("enabled") is not False
+        and str(m.get("model")).startswith("opencode/")
+        and (str(m.get("model")).endswith("-free") or m["model"] == ZEN_PICKLE)
+    ]
+    quick = ("flash", "lightning")
+    ids.sort(key=lambda i: (not any(q in i for q in quick), i))
+    return [
+        ModelSpec(
+            provider=OPENCODE_PROVIDER,
+            model=model,
+            profiles=TEXT_ONLY,
+            priority=base_priority + n,
+            supports_tools=False,
+            timeout_s=60.0,
+            limit_group=ZEN_GROUP,
+        )
+        for n, model in enumerate(ids)
     ]
 
 
