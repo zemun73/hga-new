@@ -9,6 +9,7 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- A quick question of the brain goes to a swarm: up to three independent free models at once. The first usable answer wins, the others are stopped, and one that is out of its allowance is replaced by the next in line. Climate decisions and planning still ask the best model first.
 - With FreeLLMAPI set up, two free Kilo models (no account) answer the brain's background questions when every other model has failed. Kilo may log and train on what it is sent, which includes the state of the house, so they are never asked before that.
 - The brain's model router uses every free OpenCode model, and a model that has not answered within 3 seconds no longer holds the request up: the next one is asked beside it and the first good answer wins.
 - "Upali televizor" switches the television on at once and nothing else, also when the speech-to-text spoils the verb ("Kupane televizor").

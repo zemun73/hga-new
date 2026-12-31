@@ -412,6 +412,7 @@ def find_subentry(entry: ConfigEntry) -> ConfigSubentry | None:
 
 MODEL_SLOW_S = 3.0  # a model slower than this gets a second one beside it
 MODEL_ATTEMPTS = 6
+MODEL_SWARM = 3  # models a quick question goes to at once
 
 
 def model_specs(data: dict[str, Any]) -> list[ModelSpec]:
@@ -493,6 +494,7 @@ async def async_setup_hga_new(  # noqa: PLR0915
         QuotaTracker(),
         max_attempts=MODEL_ATTEMPTS,
         hedge_s=MODEL_SLOW_S,
+        swarm=MODEL_SWARM,
     )
     entry.async_create_background_task(
         hass, discover_reserve_models(router, adapters), "hga_new_reserve_models"

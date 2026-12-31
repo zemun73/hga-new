@@ -477,3 +477,73 @@ def test_kilo_is_only_a_last_resort_and_sends_no_key() -> None:
     assert open_one._headers() == {}
     keyed = OpenAICompatibleAdapter("y", "k", None, base_url="https://x/v1")
     assert keyed._headers() == {"Authorization": "Bearer k"}
+
+
+def swarm(script: dict[str, list[Any]], *specs: ModelSpec):
+    adapters = {s.provider: SlowAdapter(s.provider, script) for s in specs}
+    return ModelRouter(adapters, list(specs), QuotaTracker(), swarm=3), adapters
+
+
+async def test_the_quickest_of_the_swarm_wins_and_the_others_stop() -> None:
+    router, ad = swarm(
+        {"a": [30.0], "b": [0.02], "c": [30.0]},
+        spec("p", "a", 0),
+        spec("q", "b", 1),
+        spec("r", "c", 2),
+        spec("s", "d", 3),
+    )
+    res = await asyncio.wait_for(router.complete(TaskProfile.FAST, MSG), 5)
+    assert res.model_key == "q/b"
+    assert (ad["p"].cancelled, ad["r"].cancelled) == (["a"], ["c"])
+    assert ad["s"].calls == []  # three at once, not everyone
+
+
+async def test_a_swarm_takes_one_model_per_allowance_and_no_last_resort() -> None:
+    router, ad = swarm(
+        {"a": [0.05], "c": [0.05]},
+        spec("p", "a", 0, limit_group="zen"),
+        spec("p", "b", 1, limit_group="zen"),
+        spec("q", "c", 2),
+        spec("k", "kilo", 3, last_resort=True),
+    )
+    await router.complete(TaskProfile.FAST, MSG)
+    assert [c[0] for c in ad["p"].calls] == ["a"]
+    assert [c[0] for c in ad["q"].calls] == ["c"]
+    assert ad["k"].calls == []
+
+
+async def test_the_next_in_line_replaces_one_out_of_its_allowance() -> None:
+    router, ad = swarm(
+        {"a": [RateLimitedError("used up")], "b": [30.0], "c": [30.0], "d": [0.02]},
+        *(spec(p, m, n) for n, (p, m) in enumerate(["pa", "qb", "rc", "sd"])),
+    )
+    res = await asyncio.wait_for(router.complete(TaskProfile.FAST, MSG), 5)
+    assert res.model_key == "s/d"
+    assert ad["q"].cancelled == ["b"]
+
+
+async def test_an_unusable_quick_answer_does_not_win() -> None:
+    router, _ = swarm({"b": [0.05]}, spec("p", "a", 0), spec("q", "b", 1))
+    res = await router.complete(TaskProfile.FAST, MSG, accept=lambda t: t == "b")
+    assert res.model_key == "q/b"
+    assert router.scores() == {"p/a": {"answers": 1, "bad": 1}}
+
+
+async def test_no_usable_answer_goes_to_the_caller_not_to_a_last_resort() -> None:
+    router, ad = swarm(
+        {"b": [0.05]},
+        spec("p", "a", 0),
+        spec("q", "b", 1),
+        spec("k", "kilo", 2, last_resort=True),
+    )
+    res = await router.complete(TaskProfile.FAST, MSG, accept=lambda _: False)
+    assert res.model_key == "q/b"
+    assert ad["k"].calls == []
+
+
+async def test_planning_and_preferred_models_get_no_swarm() -> None:
+    router, ad = swarm({}, spec("p", "a", 0), spec("q", "b", 1))
+    await router.complete(TaskProfile.PLAN, MSG)
+    await router.complete(TaskProfile.FAST, MSG, prefer=("p/a",))
+    assert len(ad["p"].calls) == 2
+    assert ad["q"].calls == []

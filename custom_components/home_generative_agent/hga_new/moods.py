@@ -387,7 +387,12 @@ class MoodAgent:
         for profile in (TaskProfile.FAST, TaskProfile.FAST):
             try:
                 routed = await asyncio.wait_for(
-                    self._router.complete(profile, messages, max_tokens=3000),
+                    self._router.complete(
+                        profile,
+                        messages,
+                        max_tokens=3000,
+                        accept=lambda text: parse_plan(text, lamps) is not None,
+                    ),
                     self._timeout,
                 )
             except (TimeoutError, NoModelAvailableError, ProviderError):

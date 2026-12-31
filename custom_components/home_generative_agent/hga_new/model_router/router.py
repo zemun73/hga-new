@@ -7,6 +7,8 @@ request, supports what it needs (tools) and is not cooling down. A failure
 moves to the next candidate with the same messages, so the task keeps its
 state. The number of attempts per request is bounded. A slow model does not hold
 the request up either: after ``hedge_s`` the next one is asked side by side.
+A quick question goes to a swarm instead: several independent models at once, the
+first usable answer wins and the others are stopped.
 A ``last_resort`` model is asked only when no other model is left to ask.
 """
 
@@ -29,6 +31,8 @@ from .errors import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from .adapters import ChatResult, ModelInfo
     from .quota import QuotaTracker
 
@@ -100,7 +104,8 @@ class Attempt:
     """One try (or skip) recorded for audit and diagnostics."""
 
     model_key: str
-    # ok | slow | skipped | rate_limited | transient | auth | bad_request | gone
+    # ok | slow | unusable | skipped | rate_limited | transient | auth
+    # | bad_request | gone
     outcome: str
     detail: str | None = None
 
@@ -122,6 +127,7 @@ def estimate_tokens(messages: list[dict[str, Any]], tools: list | None = None) -
     return size // 4 + 1
 
 
+SWARM_PROFILES = frozenset({TaskProfile.FAST})
 MAX_AT_ONCE = 2  # models asked side by side when the first is slow
 GRADE_WINDOW = 20  # last answers kept per model
 GRADE_MIN = 5  # fewer than this: no verdict yet
@@ -140,14 +146,17 @@ class ModelRouter:
         max_attempts: int = 4,
         max_parallel_per_provider: int = 2,
         hedge_s: float | None = None,
+        swarm: int = 1,
     ) -> None:
         """
         Only specs whose provider has an adapter are routable.
 
         ``hedge_s``: a model that has not answered by then is not waited for
         alone; the next one is asked too and the first good answer wins.
+        ``swarm``: how many models a quick question goes to at once.
         """
         self._hedge_s = hedge_s
+        self._swarm = max(1, swarm)
         self._adapters = adapters
         self._specs = [s for s in specs if s.provider in adapters]
         self._quota = quota
@@ -263,6 +272,28 @@ class ModelRouter:
         usable.sort(key=order)
         return usable, skipped
 
+    def _swarm_first(self, usable: list[ModelSpec]) -> tuple[list[ModelSpec], int]:
+        """
+        Put the swarm in front and return its size.
+
+        One model per allowance: two that share one would only spend it twice.
+        A last resort, or a model that often answers badly, is never in it.
+        """
+        members: list[ModelSpec] = []
+        taken: set[tuple[str, str | None]] = set()
+        for spec in usable:
+            source = (spec.provider, spec.limit_group)
+            if spec.last_resort or source in taken:
+                continue
+            if (self.bad_ratio(spec.key) or 0.0) > BAD_RATIO_LIMIT:
+                continue
+            members.append(spec)
+            taken.add(source)
+            if len(members) == self._swarm:
+                break
+        keys = {s.key for s in members}
+        return members + [s for s in usable if s.key not in keys], len(members)
+
     async def ask_model(
         self,
         key: str,
@@ -282,7 +313,7 @@ class ModelRouter:
                 spec.model, messages, max_tokens=max_tokens, timeout=timeout
             )
 
-    async def complete(  # noqa: PLR0915
+    async def complete(  # noqa: PLR0912, PLR0915
         self,
         profile: TaskProfile,
         messages: list[dict[str, Any]],
@@ -293,12 +324,24 @@ class ModelRouter:
         response_json: bool = False,
         avoid: frozenset[str] = frozenset(),
         prefer: tuple[str, ...] = (),
+        accept: Callable[[str], bool] | None = None,
     ) -> RoutedResult:
-        """Answer with the first model that succeeds; raise when none does."""
+        """
+        Answer with the first model that succeeds; raise when none does.
+
+        ``accept`` says whether a swarm member's text is usable (default: not
+        empty). When no answer is, the last one is returned for the caller to judge.
+        A caller that prefers certain models wants quality, so it gets no swarm.
+        """
         est = estimate_tokens(messages, tools)
         usable, attempts = self.candidates(
             profile, needs_tools=bool(tools), est_tokens=est, avoid=avoid, prefer=prefer
         )
+        size = 0
+        if self._swarm > 1 and profile in SWARM_PROFILES and not (prefer or tools):
+            usable, size = self._swarm_first(usable)
+        swarming = size > 1
+        refused: RoutedResult | None = None
         waiting = deque(usable)
         running: dict[asyncio.Task[ChatResult], ModelSpec] = {}
         tries = 0
@@ -323,7 +366,7 @@ class ModelRouter:
                     return False  # someone may still answer
                 spec = waiting.popleft()
                 if spec.last_resort:
-                    if untried:
+                    if untried or refused:
                         attempts.append(Attempt(spec.key, "skipped", "last resort"))
                         continue
                 elif tries >= self._max_attempts:
@@ -342,6 +385,8 @@ class ModelRouter:
             return False
 
         try:
+            for _ in range(size if swarming else 0):
+                start_next()
             while running or start_next():
                 more = (
                     self._hedge_s
@@ -362,9 +407,20 @@ class ModelRouter:
                     err = task.exception()
                     if err is not None:
                         attempts.append(self._failed(spec, err, tools=bool(tools)))
+                        if swarming:
+                            start_next()  # the next in line takes its place
                         continue
                     result = task.result()
                     self._answered(spec, result, tools=bool(tools))
+                    if swarming and not (accept or str.strip)(result.text or ""):
+                        attempts.append(Attempt(spec.key, "unusable"))
+                        if refused:
+                            self.grade(refused.model_key, good=False)
+                        refused = RoutedResult(result, spec.key, attempts)
+                        start_next()
+                        continue
+                    if refused:
+                        self.grade(refused.model_key, good=False)
                     attempts.extend(
                         Attempt(s.key, "slow", "another model answered first")
                         for s in running.values()
@@ -378,6 +434,8 @@ class ModelRouter:
                 task.cancel()
             if running:
                 await asyncio.gather(*running, return_exceptions=True)
+        if refused:
+            return refused
         msg = f"no model could answer the {profile.value} request"
         raise NoModelAvailableError(msg, attempts)
 

@@ -58,6 +58,7 @@ async def critique(
                     messages,
                     max_tokens=1500,
                     avoid=frozenset({proposer}),
+                    accept=lambda text: parse_json_object(text) is not None,
                 ),
                 timeout,
             )

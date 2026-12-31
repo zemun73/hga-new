@@ -188,7 +188,13 @@ async def ask_json(
     for profile in profiles:
         try:
             routed = await asyncio.wait_for(
-                router.complete(profile, messages, max_tokens=2500, prefer=prefer),
+                router.complete(
+                    profile,
+                    messages,
+                    max_tokens=2500,
+                    prefer=prefer,
+                    accept=lambda text: parse_json_object(text) is not None,
+                ),
                 timeout,
             )
         except (TimeoutError, NoModelAvailableError, ProviderError) as e:
