@@ -9,6 +9,7 @@ their own. See [RELEASING.md](RELEASING.md).
 
 ### Added
 
+- With FreeLLMAPI set up, the brain also uses OVHcloud's open models (no account, prompts not stored); they answer background questions first.
 - The brain's model router uses every free OpenCode model, and a model that has not answered within 3 seconds no longer holds the request up: the next one is asked beside it and the first good answer wins.
 - "Upali televizor" switches the television on at once and nothing else, also when the speech-to-text spoils the verb ("Kupane televizor").
 - The model may build a lighting scene only when the sentence asked for one, and a scene that takes longer than 45 seconds to plan is not carried out.

@@ -23,12 +23,14 @@ from custom_components.home_generative_agent.hga_new.model_router import (
     TransientError,
 )
 from custom_components.home_generative_agent.hga_new.model_router.adapters import (
+    OpenAICompatibleAdapter,
     parse_retry_after,
 )
 from custom_components.home_generative_agent.hga_new.model_router.defaults import (
     build_specs,
     opencode_free_specs,
     openrouter_free_specs,
+    ovh_specs,
 )
 
 ALL = frozenset(TaskProfile)
@@ -416,3 +418,17 @@ def test_only_the_free_opencode_models_are_added() -> None:
     ]
     assert {s.limit_group for s in specs} == {"opencode-zen"}
     assert all(TaskProfile.TOOL_CALLING not in s.profiles for s in specs)
+
+
+def test_open_models_come_around_freellmapi_and_keep_their_limit() -> None:
+    specs = ovh_specs()
+    assert [s.model for s in specs if s.priority < 5][:1] == ["gpt-oss-120b"]
+    assert any(s.priority > 5 for s in specs)
+    assert {s.rpm for s in specs} == {2}
+
+
+def test_no_key_means_no_authorization_header() -> None:
+    open_one = OpenAICompatibleAdapter("ovh", "", None, base_url="https://x/v1")
+    assert open_one._headers() == {}
+    keyed = OpenAICompatibleAdapter("y", "k", None, base_url="https://x/v1")
+    assert keyed._headers() == {"Authorization": "Bearer k"}
